@@ -15,7 +15,9 @@ body{
 }
 .serif{font-family:"Noto Serif SC","Songti SC","SimSun",serif}
 .kai{font-family:"Kaiti SC","KaiTi","STKaiti",serif}
-#app{max-width:520px;margin:0 auto;padding:18px 16px 132px}
+#app{max-width:520px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top,0px)) 16px 150px}
+/* 原生 App 全屏沉浸时状态栏会压住顶部，强制留出避让 */
+html.native #app{padding-top:calc(18px + max(env(safe-area-inset-top,0px),34px))}
 .seal{display:inline-flex;width:42px;height:42px;border:1.5px solid var(--red);color:var(--red);
   border-radius:3px;align-items:center;justify-content:center;font-size:19px;font-weight:900;
   transform:rotate(-3deg);background:rgba(217,72,31,.05);animation:pop .45s cubic-bezier(.34,1.56,.64,1) both}
