@@ -1,4 +1,5 @@
 import { todayStr } from "../core/seed";
+import { effectiveProteinTarget } from "../core/logic";
 import { FoodSheet } from "../components/sheets";
 import { useApp } from "../store";
 
@@ -9,7 +10,7 @@ const REFERENCE: [string, string][] = [
 
 export function FoodPage() {
   const { state, proteinToday: p, openSheet, deleteFood } = useApp();
-  const target = state.settings.proteinTarget;
+  const target = effectiveProteinTarget(state);
   const list = state.food.filter((f) => f.date === todayStr());
   return (
     <>
@@ -17,10 +18,10 @@ export function FoodPage() {
         <div className="cheer cheer-inside">好吃就是没味</div>
         <span className="tag">今日蛋白质</span>
         <div className="big serif" style={{ margin: "8px 0" }}>
-          {p}<small style={{ fontSize: 16 }}> / {target} g</small>
+          {p}<small style={{ fontSize: 16 }}>{target > 0 ? ` / ${target} g` : " g"}</small>
         </div>
-        <div className="bar"><i style={{ width: `${Math.min(100, (p / target) * 100)}%` }} /></div>
-        <p className="muted">增肌先吃够：蛋白质 {target}g/天，再加一餐 400–500 大卡。</p>
+        <div className="bar"><i style={{ width: `${target > 0 ? Math.min(100, (p / target) * 100) : 0}%` }} /></div>
+        <p className="muted">{target > 0 ? `先吃够：蛋白质 ${target}g/天${state.settings.proteinTarget > 0 ? "" : "（按体重自动算）"}。` : "先记一次体重，蛋白质目标按体重×1.8 自动算。"}</p>
         <button className="btn redbtn" onClick={() => openSheet(<FoodSheet />)}>记一餐</button>
       </div>
       <div className="card">

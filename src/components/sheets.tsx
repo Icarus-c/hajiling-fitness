@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { plateCalc } from "../core/logic";
+import { effectiveProteinTarget, plateCalc } from "../core/logic";
 import { APP_VERSION, WEEK } from "../core/seed";
 import { useApp } from "../store";
 import {
@@ -14,14 +14,16 @@ export function TrendSVG() {
   if (w.length < 2) return <p className="muted">再记一次体重，这里会出现趋势线。</p>;
   const vals = w.map((x) => x.weight);
   const min = Math.min(...vals) - 1;
-  const max = Math.max(...vals, state.settings.targetWeight) + 0.5;
+  const max = Math.max(...vals, state.settings.targetWeight || 0) + 0.5;
   const pts = w
     .map((x, i) => `${(i / (w.length - 1)) * 300 + 10},${78 - ((x.weight - min) / (max - min)) * 66}`)
     .join(" ");
   const ty = 78 - ((state.settings.targetWeight - min) / (max - min)) * 66;
   return (
     <svg className="trend" viewBox="0 0 320 90">
-      <line x1="10" x2="310" y1={ty} y2={ty} stroke="#b23a2e" strokeDasharray="5 5" />
+      {state.settings.targetWeight > 0 && (
+        <line x1="10" x2="310" y1={ty} y2={ty} stroke="#b23a2e" strokeDasharray="5 5" />
+      )}
       <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="3" />
     </svg>
   );
@@ -108,7 +110,7 @@ export function FoodSheet() {
 export function WeightSheet() {
   const { latestWeight, saveWeight, toast } = useApp();
   const unit = loadPrefs().unit;
-  const [val, setVal] = useState(String(convertWeight(latestWeight, unit)));
+  const [val, setVal] = useState(latestWeight > 0 ? String(convertWeight(latestWeight, unit)) : "");
   return (
     <>
       <h2 className="serif">记体重</h2>
@@ -142,10 +144,10 @@ export function TrendSheet() {
       <div className="sheettitle serif">趋势与设置<span className="period">。</span></div>
       <TrendSVG />
       <ul className="ledger">
-        <li><span>当前体重</span><span className="dots" /><span className="val">{formatWeight(latestWeight, loadPrefs().unit)}</span></li>
-        <li><span>目标体重</span><span className="dots" /><span className="val">{formatWeight(state.settings.targetWeight, loadPrefs().unit)}</span></li>
-        <li><span>身高</span><span className="dots" /><span className="val">{state.settings.heightCm} cm</span></li>
-        <li><span>蛋白质目标</span><span className="dots" /><span className="val">{state.settings.proteinTarget} g/天</span></li>
+        <li><span>当前体重</span><span className="dots" /><span className="val">{latestWeight > 0 ? formatWeight(latestWeight, loadPrefs().unit) : "未记"}</span></li>
+        <li><span>目标体重</span><span className="dots" /><span className="val">{state.settings.targetWeight > 0 ? formatWeight(state.settings.targetWeight, loadPrefs().unit) : "未设"}</span></li>
+        <li><span>身高</span><span className="dots" /><span className="val">{state.settings.heightCm > 0 ? `${state.settings.heightCm} cm` : "未填"}</span></li>
+        <li><span>蛋白质目标</span><span className="dots" /><span className="val">{effectiveProteinTarget(state) > 0 ? `${effectiveProteinTarget(state)} g/天` : "记体重后自动算"}</span></li>
         <li><span>组间休息</span><span className="dots" /><span className="val">{state.settings.restSec} 秒</span></li>
       </ul>
       <div style={{ height: 12 }} />
@@ -209,7 +211,7 @@ export function QuickLogSheet() {
   const dow = ((now.getDay() + 6) % 7) + 1;
   const sorted = state.routines.slice().sort((a, b) => a.weekday - b.weekday);
   const next = sorted.find((r) => r.weekday === dow) || sorted.find((r) => r.weekday > dow) || sorted[0];
-  const when = next.weekday === dow ? "今天" : (next.weekday - dow + 7) % 7 === 1 ? "明天" : WEEK[next.weekday];
+  const when = !next ? "" : next.weekday === dow ? "今天" : (next.weekday - dow + 7) % 7 === 1 ? "明天" : WEEK[next.weekday];
 
   return (
     <>
@@ -219,22 +221,22 @@ export function QuickLogSheet() {
         <button className="tile" onClick={() => openSheet(<WeightSheet />)}>
           <svg className="ic-red" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v3M5 6h14M12 6v12M8 21h8M5 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L5 6zM19 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L19 6z" /></svg>
           <div className="t serif">记体重</div>
-          <div className="s">现在 {formatWeight(latestWeight, loadPrefs().unit)} · 目标 {formatWeight(state.settings.targetWeight, loadPrefs().unit)}</div>
+          <div className="s">{latestWeight > 0 ? `现在 ${formatWeight(latestWeight, loadPrefs().unit)}` : "还没记过"}{state.settings.targetWeight > 0 ? ` · 目标 ${formatWeight(state.settings.targetWeight, loadPrefs().unit)}` : ""}</div>
         </button>
         <button className="tile" onClick={() => openSheet(<FoodSheet />)}>
           <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 3c3.2 0 6.5 5.2 6.5 10a6.5 6.5 0 1 1-13 0C5.5 8.2 8.8 3 12 3z" /><circle cx="12" cy="13.5" r="3" /></svg>
           <div className="t serif">记一餐</div>
-          <div className="s">今日蛋白质 {proteinToday} / {state.settings.proteinTarget} g</div>
+          <div className="s">今日蛋白质 {proteinToday}{effectiveProteinTarget(state) > 0 ? ` / ${effectiveProteinTarget(state)}` : ""} g</div>
         </button>
-        <button className="tile" onClick={() => { closeSheet(); startWorkout(next.id); }}>
+        <button className="tile" onClick={() => { closeSheet(); if (next) startWorkout(next.id); else go("plan"); }}>
           <svg className="ic-red" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11" /></svg>
           <div className="t serif">开始训练</div>
-          <div className="s">{when} · 全身 {next.letter}</div>
+          <div className="s">{next ? `${when} · ${next.name}` : "先去选一套计划"}</div>
         </button>
         <button className="tile" onClick={() => fileRef.current?.click()}>
           <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 17v-6M9.5 13.5L12 11l2.5 2.5" /></svg>
-          <div className="t serif">导入 openGym</div>
-          <div className="s">计划 / 备份 JSON</div>
+          <div className="t serif">导入我的数据</div>
+          <div className="s">备份 / openGym / 计划 JSON</div>
         </button>
       </div>
       <button className="dashitem" onClick={() => openSheet(<TrendSheet />)}>

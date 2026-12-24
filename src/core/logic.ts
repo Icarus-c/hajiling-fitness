@@ -1,5 +1,5 @@
 import type {
-  ExerciseDef, PR, Routine, Session, SessionEntry, SetEntry, Suggestion,
+  AppState, ExerciseDef, PR, Routine, Session, SessionEntry, SetEntry, Suggestion,
 } from "./types";
 
 export function epley1RM(w: number, reps: number): number {
@@ -64,7 +64,9 @@ export function suggest(
   if (!hist.length) {
     return {
       weight: exercise.startWeight, reps: exercise.reps, kind: "first",
-      reason: `首次训练：按你 ${bodyweight}kg 体重与零基础保守估算，留约 RIR 3（还能再做 3 次的余量）。做完填实际次数，下次自动调整。`,
+      reason: bodyweight > 0
+        ? `首次训练：按你 ${bodyweight}kg 体重保守估算，留约 RIR 3（还能再做 3 次的余量）。做完填实际次数，下次自动调整。`
+        : "首次训练：保守起步，留约 RIR 3（还能再做 3 次的余量）。做完填实际次数，下次自动调整。",
     };
   }
   const last = workingSets(hist[0].entry);
@@ -126,10 +128,27 @@ export function detectPR(
   return null;
 }
 
-export function nextRoutine(routines: Routine[], date: Date): Routine {
+export function nextRoutine(routines: Routine[], date: Date): Routine | null {
+  if (!routines.length) return null;
   const dow = ((date.getDay() + 6) % 7) + 1; // 周一=1
   const sorted = routines.slice().sort((a, b) => a.weekday - b.weekday);
   return sorted.find((r) => r.weekday === dow) || sorted.find((r) => r.weekday > dow) || sorted[0];
+}
+
+/** 最近一次体重（kg），没记过返回 0。 */
+export function latestWeightOf(state: AppState): number {
+  const w = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
+  return w.length ? w[w.length - 1].weight : 0;
+}
+
+/**
+ * 生效的蛋白质目标（g/天）：手动设过用手动的；
+ * 未设（0）按最近体重×1.8 自动算；没体重返回 0（界面引导先记体重）。
+ */
+export function effectiveProteinTarget(state: AppState): number {
+  if (state.settings.proteinTarget > 0) return state.settings.proteinTarget;
+  const bw = latestWeightOf(state);
+  return bw > 0 ? Math.round(bw * 1.8) : 0;
 }
 
 export function isTrainingDay(routines: Routine[], date: Date): boolean {

@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { APP_VERSION } from "../core/seed";
 import {
   loadPrefs, updatePrefs, convertWeight, fromDisplayWeight, unitLabel,
-  providerKey, providerModel, DEFAULT_MODELS,
+  DEFAULT_MODELS,
   type AiProvider, type Prefs,
 } from "../core/prefs";
 import {
@@ -10,6 +10,9 @@ import {
   type ResolvedTheme, type ThemeMode,
 } from "../core/theme";
 import { UpdateSheet } from "../components/sheets";
+import { PlanImportBox } from "../components/planTools";
+import { effectiveProteinTarget } from "../core/logic";
+import { applyAppearance } from "../core/appearance";
 import { testAiConnection } from "../core/ai";
 import { useApp } from "../store";
 
@@ -24,20 +27,173 @@ const MODES: { id: "custom" | "system"; label: string }[] = [
   { id: "system", label: "跟随系统" },
 ];
 
+type MealKeyField = "zhipuKey" | "qwenKey" | "geminiKey" | "customKey";
+type MealModelField = "zhipuModel" | "qwenModel" | "geminiModel" | "customModel";
+type CoachKeyField = "coachZhipuKey" | "coachQwenKey" | "coachGeminiKey" | "coachCustomKey";
+type CoachModelField = "coachZhipuModel" | "coachQwenModel" | "coachGeminiModel" | "coachCustomModel";
+
 const PROVIDERS: {
   id: AiProvider; label: string;
-  keyField: "zhipuKey" | "qwenKey" | "geminiKey" | "customKey";
-  modelField: "zhipuModel" | "qwenModel" | "geminiModel" | "customModel"; apply: string;
+  keyField: MealKeyField; modelField: MealModelField;
+  coachKeyField: CoachKeyField; coachModelField: CoachModelField; apply: string;
 }[] = [
   { id: "zhipu", label: "智谱", keyField: "zhipuKey", modelField: "zhipuModel",
+    coachKeyField: "coachZhipuKey", coachModelField: "coachZhipuModel",
     apply: "免费 Key 在 open.bigmodel.cn 申请" },
   { id: "qwen", label: "通义", keyField: "qwenKey", modelField: "qwenModel",
+    coachKeyField: "coachQwenKey", coachModelField: "coachQwenModel",
     apply: "免费 Key 在 bailian.console.aliyun.com 申请" },
   { id: "gemini", label: "Gemini", keyField: "geminiKey", modelField: "geminiModel",
+    coachKeyField: "coachGeminiKey", coachModelField: "coachGeminiModel",
     apply: "免费 Key 在 aistudio.google.com 申请" },
   { id: "custom", label: "自定义", keyField: "customKey", modelField: "customModel",
+    coachKeyField: "coachCustomKey", coachModelField: "coachCustomModel",
     apply: "填任意 OpenAI 兼容接口的地址、模型名和 Key" },
 ];
+
+/** 二选一玻璃切换（记一餐方式 / 教练模式共用）。 */
+function Seg2({
+  label, options, activeIdx, onPick,
+}: {
+  label: string;
+  options: [string, string];
+  activeIdx: 0 | 1;
+  onPick: (i: 0 | 1) => void;
+}) {
+  return (
+    <div className="glassseg setseg" role="tablist" aria-label={label}>
+      <span className="glassseg-lens" style={{ transform: `translateX(${activeIdx * 100}%)` }} />
+      {options.map((t, i) => (
+        <button
+          key={t}
+          type="button" role="tab" aria-selected={activeIdx === i}
+          className={activeIdx === i ? "on" : ""}
+          onClick={() => onPick(i as 0 | 1)}
+        >
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 一套 AI 服务商配置（服务商/接口地址/Key/模型/测试连接）。
+ * 拍照识别与教练各用一份，字段互不影响；scope 决定读写哪侧 prefs。
+ */
+function ProviderConfig({
+  scope, prefs, patch, toast,
+}: {
+  scope: "meal" | "coach";
+  prefs: Prefs;
+  patch: (p: Partial<Prefs>) => void;
+  toast: (msg: string) => void;
+}) {
+  const [showKey, setShowKey] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const provider = scope === "meal" ? prefs.provider : prefs.coachProvider;
+  const meta = PROVIDERS.find((x) => x.id === provider)!;
+  const keyField = scope === "meal" ? meta.keyField : meta.coachKeyField;
+  const modelField = scope === "meal" ? meta.modelField : meta.coachModelField;
+  const baseUrl = scope === "meal" ? prefs.customBaseUrl : prefs.coachCustomBaseUrl;
+  const key = prefs[keyField];
+  const model = prefs[modelField];
+  const setProvider = (id: AiProvider) =>
+    patch(scope === "meal" ? { provider: id } : { coachProvider: id });
+  const setBaseUrl = (v: string) =>
+    patch(scope === "meal" ? { customBaseUrl: v } : { coachCustomBaseUrl: v });
+
+  return (
+    <>
+      <StackRow label="服务商" sub="智谱 GLM-4V-Flash 免费，国内直连">
+        <div className="glassseg setseg four" role="tablist" aria-label="AI 服务商">
+          <span
+            className="glassseg-lens"
+            style={{ transform: `translateX(${PROVIDERS.findIndex((x) => x.id === provider) * 100}%)` }}
+          />
+          {PROVIDERS.map((x) => (
+            <button
+              key={x.id}
+              type="button" role="tab" aria-selected={provider === x.id}
+              className={provider === x.id ? "on" : ""}
+              onClick={() => setProvider(x.id)}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
+      </StackRow>
+      {provider === "custom" && (
+        <StackRow label="接口地址" sub="填任意 OpenAI 兼容接口的地址、模型名和 Key">
+          <span className="aiinput">
+            <input
+              type="url"
+              value={baseUrl}
+              placeholder="https://api.example.com/v1"
+              autoComplete="off"
+              onChange={(e) => setBaseUrl(e.target.value)}
+              onBlur={(e) => setBaseUrl(e.target.value.trim())}
+              aria-label="自定义接口地址"
+            />
+          </span>
+        </StackRow>
+      )}
+      <StackRow label="API Key" sub={`${meta.apply} · 只存这台手机，不上传、不进备份`}>
+        <span className="aiinput">
+          <input
+            type={showKey ? "text" : "password"}
+            value={key}
+            placeholder="粘贴你的 Key"
+            autoComplete="off"
+            onChange={(e) => patch({ [keyField]: e.target.value.trim() })}
+            aria-label={`${meta.label} API Key`}
+          />
+          <button type="button" className="aieye" onClick={() => setShowKey(!showKey)}>
+            {showKey ? "隐藏" : "显示"}
+          </button>
+        </span>
+        <small className="keystatus">{key ? `已填 · 共 ${key.length} 位` : "未填"}</small>
+      </StackRow>
+      <StackRow
+        label="模型"
+        sub={provider === "custom" ? "服务商给的模型名" : `默认 ${DEFAULT_MODELS[provider]}`}
+      >
+        <span className="aiinput">
+          <input
+            type="text"
+            value={model}
+            placeholder={provider === "custom" ? "模型名" : undefined}
+            autoComplete="off"
+            onChange={(e) => patch({ [modelField]: e.target.value })}
+            onBlur={(e) =>
+              patch({ [modelField]: e.target.value.trim() || DEFAULT_MODELS[provider] })
+            }
+            aria-label={`${meta.label} 模型名`}
+          />
+        </span>
+      </StackRow>
+      <LinkRow
+        label={testing ? "测试中…" : "测试连接"}
+        sub="发一个最小请求验证 Key 和模型"
+        onClick={async () => {
+          if (testing) return;
+          if (!key) { toast("先填 API Key"); return; }
+          if (provider === "custom" && !baseUrl.trim()) { toast("先填接口地址"); return; }
+          if (provider === "custom" && !model.trim()) { toast("先填模型名"); return; }
+          setTesting(true);
+          try {
+            await testAiConnection(provider, key, model, baseUrl);
+            toast(scope === "meal" ? "连上了，拍照识别可用" : "连上了，AI 教练可用");
+          } catch (e) {
+            toast(e instanceof Error ? e.message : "连接失败");
+          } finally {
+            setTesting(false);
+          }
+        }}
+      />
+    </>
+  );
+}
 
 function Section({
   no, name, seal, children,
@@ -73,6 +229,25 @@ function Row({
         {sub && <small>{sub}</small>}
       </span>
       <span className="dots" />
+      {children}
+    </div>
+  );
+}
+
+/** 上下排设置行：标题+说明整行，控件下一行占满宽度（AI 配置章用，防说明被挤成竖列）。 */
+function StackRow({
+  label, sub, children,
+}: {
+  label: string;
+  sub?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="setrow stackrow">
+      <span className="setlab">
+        {label}
+        {sub && <small>{sub}</small>}
+      </span>
       {children}
     </div>
   );
@@ -117,7 +292,7 @@ function ThemeRow() {
   };
 
   return (
-    <Row label="主题" sub="自定义时用首页小舷窗切浅深">
+    <StackRow label="主题" sub="自定义时用首页小舷窗切浅深">
       <div className="glassseg setseg" role="tablist" aria-label="主题模式">
         <span
           className="glassseg-lens"
@@ -136,7 +311,7 @@ function ThemeRow() {
           </button>
         ))}
       </div>
-    </Row>
+    </StackRow>
   );
 }
 
@@ -200,14 +375,16 @@ function LinkRow({
 }
 
 export function SettingsPage() {
-  const { state, updateSettings, exportBackup, importOpenGym, openSheet, toast } = useApp();
+  const { state, updateSettings, exportBackup, importOpenGym, openSheet, toast, setShowOnboarding } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
-  const [showKey, setShowKey] = useState(false);
-  const [testing, setTesting] = useState(false);
   const s = state.settings;
 
-  const patch = (p: Partial<Prefs>) => setPrefs(updatePrefs(p));
+  const patch = (p: Partial<Prefs>) => {
+    const next = updatePrefs(p);
+    setPrefs(next);
+    applyAppearance(next);
+  };
 
   return (
     <>
@@ -218,6 +395,13 @@ export function SettingsPage() {
             label="首页励志语"
             on={prefs.showQuote}
             onChange={(v) => patch({ showQuote: v })}
+          />
+        </Row>
+        <Row label="简洁模式" sub="视觉变素：藏励志语与徽章、减纹理动画">
+          <Toggle
+            label="简洁模式"
+            on={prefs.simpleMode}
+            onChange={(v) => patch({ simpleMode: v })}
           />
         </Row>
       </Section>
@@ -240,7 +424,7 @@ export function SettingsPage() {
             onChange={(v) => patch({ keepAwake: v })}
           />
         </Row>
-        <Row label="训练日提醒" sub="周一 / 周三 / 周五提醒，开练后接入通知">
+        <Row label="训练日提醒" sub="按你的计划训练日提醒，通知后续接入">
           <Toggle
             label="训练日提醒"
             on={prefs.workoutReminder}
@@ -251,20 +435,44 @@ export function SettingsPage() {
 
       <Section no="三" name="目标" seal="标">
         <SettingField label="目标体重"
-          sub={prefs.unit === "jin" ? "110.4 → 130.4 斤，正好二十斤" : "55.2 → 65.2，正好二十斤"}
+          sub={s.targetWeight > 0 ? "朝着这个数字吃和练" : "还没设，填一个目标"}
           unit={unitLabel(prefs.unit)}
           value={convertWeight(s.targetWeight, prefs.unit)}
           step={prefs.unit === "jin" ? 0.2 : 0.1}
           min={prefs.unit === "jin" ? 80 : 40}
           max={prefs.unit === "jin" ? 300 : 150}
           onSave={(v) => updateSettings({ targetWeight: fromDisplayWeight(v, prefs.unit) })} />
-        <SettingField label="蛋白质目标" sub="增肌先吃够" unit="g/天"
-          value={s.proteinTarget} step={5} min={40} max={300}
+        <SettingField label="蛋白质目标"
+          sub={s.proteinTarget > 0 ? "手动设定" : effectiveProteinTarget(state) > 0 ? `按体重自动算：${effectiveProteinTarget(state)}g/天，改这里就固定` : "记体重后按×1.8自动算"}
+          unit="g/天"
+          value={effectiveProteinTarget(state)} step={5} min={40} max={300}
           onSave={(v) => updateSettings({ proteinTarget: Math.round(v) })} />
         <SettingField label="身高" unit="cm"
           value={s.heightCm} step={1} min={120} max={220}
           onSave={(v) => updateSettings({ heightCm: Math.round(v) })} />
-        <Row label="体重单位" sub="显示与输入都跟着换，数据仍按 kg 存">
+        <StackRow label="性别" sub="影响模板强化选项，女生不显示胸强化">
+          <div className="glassseg setseg unitseg" role="tablist" aria-label="性别">
+            <span
+              className="glassseg-lens"
+              style={{ transform: `translateX(${prefs.gender === "female" ? 100 : 0}%)` }}
+            />
+            <button
+              type="button" role="tab" aria-selected={prefs.gender === "male"}
+              className={prefs.gender === "male" ? "on" : ""}
+              onClick={() => patch({ gender: "male" })}
+            >
+              男
+            </button>
+            <button
+              type="button" role="tab" aria-selected={prefs.gender === "female"}
+              className={prefs.gender === "female" ? "on" : ""}
+              onClick={() => patch({ gender: "female" })}
+            >
+              女
+            </button>
+          </div>
+        </StackRow>
+        <StackRow label="体重单位" sub="显示与输入都跟着换，数据仍按 kg 存">
           <div className="glassseg setseg unitseg" role="tablist" aria-label="体重单位">
             <span
               className="glassseg-lens"
@@ -285,14 +493,18 @@ export function SettingsPage() {
               斤
             </button>
           </div>
-        </Row>
+        </StackRow>
       </Section>
 
       <Section no="四" name="数据" seal="账">
         <LinkRow label="导出备份" sub="完整 JSON，换手机或防丢时用" onClick={exportBackup} />
-        <LinkRow label="导入 openGym" sub="计划 / 备份 JSON，覆盖当前计划"
+        <LinkRow label="导入我的数据" sub="备份 / openGym / 计划 JSON，自动识别"
           onClick={() => fileRef.current?.click()} />
-        <Row label="同步" sub="本地存储 · Supabase 开练前接入">
+        <LinkRow label="导入计划（粘贴）" sub="任意 AI 转格式后粘贴，或复制提示词"
+          onClick={() => openSheet(<><h2 className="serif">导入计划</h2><PlanImportBox /></>)} />
+        <LinkRow label="重新走新手向导" sub="不删数据，重新选计划和目标"
+          onClick={() => setShowOnboarding(true)} />
+        <Row label="同步" sub="本地存储 · 云同步后续接入">
           <span className="setval">本机</span>
         </Row>
         <input
@@ -309,7 +521,7 @@ export function SettingsPage() {
       </Section>
 
       <Section no="五" name="关于" seal="斤">
-        <Row label="二十斤" sub="55.2 → 65.2kg，正好二十斤">
+        <Row label="二十斤" sub="健身手账 · 记录每一次进步">
           <span className="setval">v{APP_VERSION}</span>
         </Row>
         <LinkRow label="检查更新" sub="正式版打开自动检查"
@@ -317,151 +529,31 @@ export function SettingsPage() {
       </Section>
 
       <Section no="六" name="AI 配置" seal="智">
-        <Row label="服务商" sub="智谱 GLM-4V-Flash 免费，国内直连">
-          <div className="glassseg setseg four" role="tablist" aria-label="AI 服务商">
-            <span
-              className="glassseg-lens"
-              style={{
-                transform: `translateX(${PROVIDERS.findIndex((x) => x.id === prefs.provider) * 100}%)`,
-              }}
-            />
-            {PROVIDERS.map((x) => (
-              <button
-                key={x.id}
-                type="button" role="tab" aria-selected={prefs.provider === x.id}
-                className={prefs.provider === x.id ? "on" : ""}
-                onClick={() => patch({ provider: x.id })}
-              >
-                {x.label}
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="记一餐方式" sub="拍照识别走所选服务商免费额度，结果可改再保存">
-          <div className="glassseg setseg" role="tablist" aria-label="记一餐方式">
-            <span
-              className="glassseg-lens"
-              style={{ transform: `translateX(${prefs.mealMode === "photo" ? 100 : 0}%)` }}
-            />
-            <button
-              type="button" role="tab" aria-selected={prefs.mealMode === "manual"}
-              className={prefs.mealMode === "manual" ? "on" : ""}
-              onClick={() => patch({ mealMode: "manual" })}
-            >
-              手填
-            </button>
-            <button
-              type="button" role="tab" aria-selected={prefs.mealMode === "photo"}
-              className={prefs.mealMode === "photo" ? "on" : ""}
-              onClick={() => patch({ mealMode: "photo" })}
-            >
-              拍照识别
-            </button>
-          </div>
-        </Row>
-        <Row label="教练模式" sub="AI 教练用上面选的服务商和 Key，按你的训练饮食数据生成建议；会把训练饮食摘要发给所选服务商">
-          <div className="glassseg setseg" role="tablist" aria-label="教练模式">
-            <span
-              className="glassseg-lens"
-              style={{ transform: `translateX(${prefs.coachMode === "ai" ? 100 : 0}%)` }}
-            />
-            <button
-              type="button" role="tab" aria-selected={prefs.coachMode === "offline"}
-              className={prefs.coachMode === "offline" ? "on" : ""}
-              onClick={() => patch({ coachMode: "offline" })}
-            >
-              离线规则
-            </button>
-            <button
-              type="button" role="tab" aria-selected={prefs.coachMode === "ai"}
-              className={prefs.coachMode === "ai" ? "on" : ""}
-              onClick={() => patch({ coachMode: "ai" })}
-            >
-              AI 教练
-            </button>
-          </div>
-        </Row>
-        {(() => {
-          const meta = PROVIDERS.find((x) => x.id === prefs.provider)!;
-          return (
-            <>
-              {prefs.provider === "custom" && (
-                <Row label="接口地址" sub="填任意 OpenAI 兼容接口的地址、模型名和 Key">
-                  <span className="aiinput">
-                    <input
-                      type="url"
-                      value={prefs.customBaseUrl}
-                      placeholder="https://api.example.com/v1"
-                      autoComplete="off"
-                      onChange={(e) => patch({ customBaseUrl: e.target.value })}
-                      onBlur={(e) => patch({ customBaseUrl: e.target.value.trim() })}
-                      aria-label="自定义接口地址"
-                    />
-                  </span>
-                </Row>
-              )}
-              <Row label="API Key" sub={`${meta.apply} · 只存这台手机，不上传、不进备份`}>
-                <span className="aiinput">
-                  <input
-                    type={showKey ? "text" : "password"}
-                    value={prefs[meta.keyField]}
-                    placeholder="粘贴你的 Key"
-                    autoComplete="off"
-                    onChange={(e) => patch({ [meta.keyField]: e.target.value.trim() })}
-                    aria-label={`${meta.label} API Key`}
-                  />
-                  <button type="button" className="aieye" onClick={() => setShowKey(!showKey)}>
-                    {showKey ? "隐藏" : "显示"}
-                  </button>
-                </span>
-              </Row>
-              <Row
-                label="模型"
-                sub={prefs.provider === "custom" ? "服务商给的模型名" : `默认 ${DEFAULT_MODELS[prefs.provider]}`}
-              >
-                <span className="aiinput">
-                  <input
-                    type="text"
-                    value={prefs[meta.modelField]}
-                    placeholder={prefs.provider === "custom" ? "模型名" : undefined}
-                    autoComplete="off"
-                    onChange={(e) => patch({ [meta.modelField]: e.target.value })}
-                    onBlur={(e) =>
-                      patch({
-                        [meta.modelField]:
-                          e.target.value.trim() || DEFAULT_MODELS[prefs.provider],
-                      })
-                    }
-                    aria-label={`${meta.label} 模型名`}
-                  />
-                </span>
-              </Row>
-            </>
-          );
-        })()}
-        <LinkRow
-          label={testing ? "测试中…" : "测试连接"}
-          sub="发一个最小请求验证 Key 和模型"
-          onClick={async () => {
-            if (testing) return;
-            if (!providerKey(prefs)) { toast("先填 API Key"); return; }
-            if (prefs.provider === "custom" && !prefs.customBaseUrl.trim()) {
-              toast("先填接口地址"); return;
-            }
-            if (prefs.provider === "custom" && !providerModel(prefs).trim()) {
-              toast("先填模型名"); return;
-            }
-            setTesting(true);
-            try {
-              await testAiConnection(prefs.provider, providerKey(prefs), providerModel(prefs), prefs.customBaseUrl);
-              toast("连上了，拍照识别可用");
-            } catch (e) {
-              toast(e instanceof Error ? e.message : "连接失败");
-            } finally {
-              setTesting(false);
-            }
-          }}
-        />
+        <div className="aiblock-head">记一餐 · 拍照识别</div>
+        <StackRow label="记一餐方式" sub="拍照识别走下面这套配置，结果可改再保存">
+          <Seg2
+            label="记一餐方式"
+            options={["手填", "拍照识别"]}
+            activeIdx={prefs.mealMode === "photo" ? 1 : 0}
+            onPick={(i) => patch({ mealMode: i === 1 ? "photo" : "manual" })}
+          />
+        </StackRow>
+        {prefs.mealMode === "photo" && (
+          <ProviderConfig scope="meal" prefs={prefs} patch={patch} toast={toast} />
+        )}
+
+        <div className="aiblock-head">教练</div>
+        <StackRow label="教练模式" sub="离线规则本地算，不联网；AI 教练用下面这套配置，会把训练饮食摘要发给所选服务商">
+          <Seg2
+            label="教练模式"
+            options={["离线规则", "AI 教练"]}
+            activeIdx={prefs.coachMode === "ai" ? 1 : 0}
+            onPick={(i) => patch({ coachMode: i === 1 ? "ai" : "offline" })}
+          />
+        </StackRow>
+        {prefs.coachMode === "ai" && (
+          <ProviderConfig scope="coach" prefs={prefs} patch={patch} toast={toast} />
+        )}
       </Section>
     </>
   );

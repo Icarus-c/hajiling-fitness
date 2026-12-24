@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { markCoachSeen } from "../core/coachBadge";
 import { aiCoachPrompt, coachReport, reviewText } from "../core/coach";
+import { effectiveProteinTarget } from "../core/logic";
 import { askAiCoach } from "../core/ai";
 import { useApp } from "../store";
-import { convertWeight, formatWeight, loadPrefs, providerKey, providerModel, unitLabel } from "../core/prefs";
+import { convertWeight, formatWeight, loadPrefs, coachProviderKey, coachProviderModel, unitLabel } from "../core/prefs";
 
 /**
  * 教练页：离线规则教练（本地计算）+ 找哈基灵复盘（复制文本）。
@@ -19,18 +20,18 @@ export function CoachPage() {
   const [aiLoading, setAiLoading] = useState(false);
   const askAi = async () => {
     if (aiLoading) return;
-    if (!providerKey(prefs)) { toast("先去设置 · AI 配置填 API Key"); return; }
-    if (prefs.provider === "custom" && !prefs.customBaseUrl.trim()) {
-      toast("先去设置 · AI 配置填接口地址"); return;
+    if (!coachProviderKey(prefs)) { toast("先去设置 · AI 配置的教练块填 API Key"); return; }
+    if (prefs.coachProvider === "custom" && !prefs.coachCustomBaseUrl.trim()) {
+      toast("先去设置 · AI 配置的教练块填接口地址"); return;
     }
-    if (prefs.provider === "custom" && !providerModel(prefs).trim()) {
-      toast("先去设置 · AI 配置填模型名"); return;
+    if (prefs.coachProvider === "custom" && !coachProviderModel(prefs).trim()) {
+      toast("先去设置 · AI 配置的教练块填模型名"); return;
     }
     setAiLoading(true);
     try {
       setAiText(await askAiCoach(
-        prefs.provider, providerKey(prefs), providerModel(prefs),
-        aiCoachPrompt(state), prefs.customBaseUrl,
+        prefs.coachProvider, coachProviderKey(prefs), coachProviderModel(prefs),
+        aiCoachPrompt(state), prefs.coachCustomBaseUrl,
       ));
     } catch (e) {
       toast(e instanceof Error ? e.message : "AI 教练没回话，先看离线建议吧");
@@ -99,7 +100,7 @@ export function CoachPage() {
             </div>
             <div className="sub">
               {r.proteinDaysRecorded
-                ? `日均 ${r.proteinDailyAvg}g / 目标 ${state.settings.proteinTarget}g`
+                ? `日均 ${r.proteinDailyAvg}g${effectiveProteinTarget(state) > 0 ? ` / 目标 ${effectiveProteinTarget(state)}g` : ""}`
                 : "本周没记录"}
             </div>
           </div>
@@ -116,14 +117,17 @@ export function CoachPage() {
           </div>
           <div className="reviewcell">
             <div className="lab">距目标</div>
-            <div className="val serif">{convertWeight(r.gapToTarget, unit)}<small style={{ fontSize: 14 }}> {unitLabel(unit)}</small></div>
-            <div className="sub">当前 {formatWeight(r.latestWeight, unit)} → 目标 {formatWeight(r.targetWeight, unit)}</div>
+            <div className="val serif">{r.targetWeight > 0 && r.latestWeight > 0 ? <>{convertWeight(r.gapToTarget, unit)}<small style={{ fontSize: 14 }}> {unitLabel(unit)}</small></> : "—"}</div>
+            <div className="sub">{r.latestWeight > 0 ? `当前 ${formatWeight(r.latestWeight, unit)}${r.targetWeight > 0 ? ` → 目标 ${formatWeight(r.targetWeight, unit)}` : "，目标未设"}` : "还没记体重"}</div>
           </div>
         </div>
       </div>
 
       <div className="card">
         <h3 className="serif">动作诊断</h3>
+        {diagnoses.length === 0 && (
+          <p className="muted">还没选计划。去计划页挑一套模板，动作诊断就会出现在这里。</p>
+        )}
         {diagnoses.map((d) => (
           <div className="diag" key={d.exId}>
             <span className={`klabel ${d.kind}`}>{d.label}</span>

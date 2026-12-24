@@ -29,6 +29,45 @@ const PROMPT =
   "这是我这一餐的照片。估算这餐的蛋白质总克数。" +
   '只返回 JSON，不要任何其他文字：{"name":"食物名（简短中文）","protein":蛋白质克数数字,"note":"估算依据一句话"}';
 
+
+/**
+ * 把服务商错误响应翻成具体报错：HTTP 状态码 + 服务端 message。
+ * 兼容智谱/通义/自定义（OpenAI 式 error.message、通义顶层 code/message）
+ * 与 Gemini（error.message/status）。绝不回显 Key（出现就打码），超长截断。
+ */
+export function aiErrorMessage(status: number, body: string, key = ""): string {
+  let msg = "";
+  try {
+    const j = JSON.parse(body) as Record<string, unknown>;
+    const err = j.error as Record<string, unknown> | string | undefined;
+    if (err && typeof err === "object") {
+      if (typeof err.message === "string") msg = err.message;
+      const code = err.status ?? err.code;
+      if (msg && code !== undefined && String(code) !== String(status)) {
+        msg = `${msg}（${String(code)}）`;
+      }
+    } else if (typeof err === "string") {
+      msg = err;
+    }
+    if (!msg && typeof j.message === "string") {
+      msg = j.message;
+      if (j.code !== undefined) msg = `${msg}（${String(j.code)}）`;
+    }
+    if (!msg && typeof j.msg === "string") msg = j.msg;
+  } catch {
+    /* 非 JSON 响应不硬凑，下面按状态码给提示 */
+  }
+  msg = msg.trim();
+  if (key && msg.includes(key)) msg = msg.split(key).join("***");
+  if (msg.length > 160) msg = `${msg.slice(0, 160)}…`;
+  if (msg) return `AI 服务报错（HTTP ${status}）：${msg}`;
+  if (status === 400) return "AI 服务报错（HTTP 400）：请求或模型名不对，去设置里检查一下";
+  if (status === 401 || status === 403) return `AI 服务报错（HTTP ${status}）：Key 不对或没权限，去设置里检查一下`;
+  if (status === 404) return "AI 服务报错（HTTP 404）：接口地址或模型名不对，去设置里检查一下";
+  if (status === 429) return "AI 服务报错（HTTP 429）：免费额度用完了或太频繁，稍后再试";
+  return `AI 服务报错（HTTP ${status}），稍后再试`;
+}
+
 /** 从模型返回文本里抠出 JSON 并校验（容忍代码块包裹）。 */
 export function parseMealJson(text: string): MealRecognition {
   const m = text.match(/\{[\s\S]*\}/);
@@ -108,11 +147,8 @@ async function generate(
     throw new Error("连不上 AI 服务，检查一下网络");
   }
   if (!res.ok) {
-    if (res.status === 400 || res.status === 401 || res.status === 403) {
-      throw new Error("Key 或模型名不对，去设置里检查一下");
-    }
-    if (res.status === 429) throw new Error("免费额度用完了，稍后再试");
-    throw new Error(`AI 服务返回 ${res.status}，稍后再试`);
+    const body = await res.text().catch(() => "");
+    throw new Error(aiErrorMessage(res.status, body, key));
   }
   const data = (await res.json()) as {
     choices?: { message?: { content?: string } }[];

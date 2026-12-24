@@ -28,13 +28,6 @@ export function MorePage() {
         </button>
       </div>
       <div className="card">
-        <h3 className="serif">设置</h3>
-        <button className="menuitem" onClick={() => go("settings")}>
-          <span>主题与目标<small>舷窗遮光板切换浅/深，休息、蛋白质、目标体重</small></span>
-          <span>→</span>
-        </button>
-      </div>
-      <div className="card">
         <h3 className="serif">网页重后台入口</h3>
         <p className="muted">这些放网页版，App 里点开跳转，更新不用发版。原型阶段先占位。</p>
         {WEB_ENTRIES.map(([name, desc]) => (
@@ -51,7 +44,7 @@ export function MorePage() {
           <span>→</span>
         </button>
         <button className="menuitem" onClick={() => openSheet(<WeightSheet />)}>
-          <span>记体重<small>当前 {formatWeight(latestWeight, loadPrefs().unit)}，目标 {formatWeight(state.settings.targetWeight, loadPrefs().unit)}</small></span>
+          <span>记体重<small>{latestWeight > 0 ? `当前 ${formatWeight(latestWeight, loadPrefs().unit)}` : "还没记过"}{state.settings.targetWeight > 0 ? `，目标 ${formatWeight(state.settings.targetWeight, loadPrefs().unit)}` : ""}</small></span>
           <span>→</span>
         </button>
         <button className="menuitem" onClick={() => openSheet(<UpdateSheet />)}>
@@ -86,7 +79,7 @@ export function MorePage() {
           1 月开练前一周注册再接入，避免免费项目 7 天无活动被暂停。数据格式兼容 openGym JSON。
         </p>
         <div className="grid2">
-          <button className="btn ghost" onClick={() => fileRef.current?.click()}>导入 openGym</button>
+          <button className="btn ghost" onClick={() => fileRef.current?.click()}>导入我的数据</button>
           <button className="btn ghost" onClick={exportOpenGym}>导出 openGym 计划</button>
         </div>
         <div style={{ height: 10 }} />

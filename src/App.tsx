@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { loadCoachSeen, shouldShowCoachBadge } from "./core/coachBadge";
 import { loadPrefs } from "./core/prefs";
+import { applyAppearance } from "./core/appearance";
+import { FESTIVAL_THEME_EMOJI, festivalThemeOf } from "./core/festival";
 import { loadThemeMode, resolveTheme, setThemeMode, systemPrefersDark } from "./core/theme";
 import { dailyQuote } from "./core/seed";
 import { LOGO_DATA_URI } from "./core/logo";
@@ -13,6 +15,7 @@ import { MorePage } from "./pages/More";
 import { PlanPage } from "./pages/Plan";
 import { SettingsPage } from "./pages/Settings";
 import { TrainPage } from "./pages/Train";
+import { Onboarding } from "./pages/Onboarding";
 import { AppProvider, useApp, type Page } from "./store";
 
 const PAGE_TITLES: Partial<Record<Page, string>> = {
@@ -32,7 +35,7 @@ function Splash() {
   return (
     <div className="splash" aria-hidden="true">
       <img className="splash-logo" src={LOGO_DATA_URI} alt="" />
-      <div className="splash-word serif">健身手账 · 55.2 → 65.2kg</div>
+      <div className="splash-word serif">健身手账 · 记录每一次进步</div>
       
     </div>
   );
@@ -85,7 +88,22 @@ function Masthead() {
               </button>
             </span>
           </div>
-          {loadPrefs().showQuote && (
+          {(() => {
+            const prefs = loadPrefs();
+            const found = festivalThemeOf(new Date());
+            const ft = found && (!prefs.simpleMode || found.themeId === "spring")
+              ? found
+              : null;
+            return ft ? (
+              <div className="festivalbadge-row">
+                <span className="festivalbadge">
+                  {FESTIVAL_THEME_EMOJI[ft.themeId]} {ft.festival.name}
+                  {ft.daysUntil === 0 ? "快乐" : `将至 · 还有 ${ft.daysUntil} 天`}
+                </span>
+              </div>
+            ) : null;
+          })()}
+          {loadPrefs().showQuote && !loadPrefs().simpleMode && (
             <h1 className="serif quote">
               {dailyQuote()}
               <span className="period">。</span>
@@ -103,10 +121,20 @@ function Masthead() {
           <span className="mono">健身手账 · TRAINING JOURNAL</span>
           <span className="mono">VOL. 01</span>
         </div>
-        <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
+        <div className="titlerow">
+          {page === "settings" && (
+            <button className="backbtn" onClick={() => go("home")} aria-label="返回首页">←</button>
+          )}
+          <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
+        </div>
       </div>
     </header>
   );
+}
+
+function OnboardingGate() {
+  const { showOnboarding } = useApp();
+  return showOnboarding ? <Onboarding /> : null;
 }
 
 function Pages() {
@@ -125,6 +153,18 @@ function Pages() {
 }
 
 export default function App() {
+  // 跨天后节日主题/简洁模式属性自动刷新（每分钟查一次日期变化）
+  useEffect(() => {
+    let day = new Date().getDate();
+    const t = window.setInterval(() => {
+      const now = new Date();
+      if (now.getDate() !== day) {
+        day = now.getDate();
+        applyAppearance();
+      }
+    }, 60_000);
+    return () => window.clearInterval(t);
+  }, []);
   return (
     <AppProvider>
       <div id="app">
@@ -137,6 +177,7 @@ export default function App() {
           本地优先，Supabase 同步开练前一周接入
         </footer>
       </div>
+      <OnboardingGate />
       <GlassTabBar />
       <RestTimer />
       <SheetHost />

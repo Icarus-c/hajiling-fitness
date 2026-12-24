@@ -1,18 +1,53 @@
+import { useState } from "react";
 import { nextRoutine } from "../core/logic";
 import { WEEK } from "../core/seed";
 import { LedgerExercises } from "../components/bits";
+import { PlanImportBox, TemplateLibrary } from "../components/planTools";
 import { useApp } from "../store";
 
 export function PlanPage() {
-  const { state, selectedRoutine, setSelectedRoutine, startWorkout } = useApp();
+  const { state, selectedRoutine, setSelectedRoutine, startWorkout, openSheet } = useApp();
+  const [showTemplates, setShowTemplates] = useState(false);
   const next = nextRoutine(state.routines, new Date());
-  const selected = selectedRoutine ?? next.id;
+  const selected = selectedRoutine ?? next?.id;
+
+  if (!state.routines.length && !showTemplates) {
+    return (
+      <>
+        <div className="card">
+          <span className="tag">还没计划</span>
+          <h2 className="serif" style={{ marginTop: 8 }}>选一套开始</h2>
+          <p className="muted">新手全身、老手分化，现成模板一键采用；有自己的计划也能导入。</p>
+          <button className="btn redbtn" onClick={() => setShowTemplates(true)}>看模板库</button>
+          <div style={{ height: 10 }} />
+          <button className="btn ghost"
+            onClick={() => openSheet(<><h2 className="serif">导入计划</h2><PlanImportBox /></>)}>
+            导入我的计划
+          </button>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
-      <p className="muted" style={{ margin: "0 2px 12px" }}>
-        周一 / 周三 / 周五全身 A·B·C，点一张卡选中，再开练。
-      </p>
-      {state.routines.map((r) => {
+      <div className="row between" style={{ margin: "0 2px 12px" }}>
+        <p className="muted" style={{ margin: 0 }}>
+          {showTemplates ? "模板库：新手/老手两组，点「用这套」替换当前计划。" : "点一张卡选中，再开练。"}
+        </p>
+        <button className="chip" onClick={() => setShowTemplates(!showTemplates)}>
+          {showTemplates ? "← 我的计划" : "模板库"}
+        </button>
+      </div>
+      {showTemplates ? (
+        <>
+          <TemplateLibrary />
+          <div className="card">
+            <h3 className="serif">导入自己的计划</h3>
+            <PlanImportBox />
+          </div>
+        </>
+      ) : state.routines.map((r) => {
         const sel = r.id === selected;
         return (
           <div
@@ -29,7 +64,7 @@ export function PlanPage() {
                     {r.exercises.reduce((a, e) => a + e.sets, 0)} 组
                   </div>
                   <div className="serif" style={{ fontSize: 19, fontWeight: 900 }}>{r.name}</div>
-                  {r.id === next.id && <span className="tag">下一次</span>}
+                  {next && r.id === next.id && <span className="tag">下一次</span>}
                 </div>
               </div>
               <span className="seal serif">{WEEK[r.weekday].slice(1)}</span>

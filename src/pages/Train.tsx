@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { epley1RM, nextRoutine } from "../core/logic";
+import { effectiveProteinTarget, epley1RM, nextRoutine } from "../core/logic";
 import { WEEK } from "../core/seed";
 import type { ActiveEntry } from "../core/types";
 import { LedgerExercises } from "../components/bits";
@@ -131,8 +131,19 @@ export function TrainPage() {
 
   if (!a) {
     const next = nextRoutine(state.routines, new Date());
+    if (!next) {
+      return (
+        <div className="card">
+          <span className="tag">还没计划</span>
+          <h2 className="serif" style={{ marginTop: 8 }}>先选一套训练计划</h2>
+          <p className="muted">新手全身、老手分化都有现成模板，也能导入你自己的计划。</p>
+          <button className="btn redbtn" onClick={() => go("plan")}>去选计划</button>
+        </div>
+      );
+    }
     const advice = coachReport(state).advice.slice(0, 2);
-    const proteinLeft = Math.max(0, state.settings.proteinTarget - proteinToday);
+    const pTarget = effectiveProteinTarget(state);
+    const proteinLeft = Math.max(0, pTarget - proteinToday);
     return (
       <div className="trainpre">
       <div className="card coachnote">
@@ -143,9 +154,11 @@ export function TrainPage() {
         </div>
         <ul className="coachnote-list">
           {advice.map((t) => <li key={t}>{t}</li>)}
-          <li>{proteinLeft > 0
-            ? `今天蛋白质还差 ${proteinLeft}g，练完补一餐，把账记上。`
-            : "今天蛋白质已达标，练完正常吃一餐就行。"}</li>
+          <li>{pTarget === 0
+            ? "记一次体重，蛋白质目标会自动算出来。"
+            : proteinLeft > 0
+              ? `今天蛋白质还差 ${proteinLeft}g，练完补一餐，把账记上。`
+              : "今天蛋白质已达标，练完正常吃一餐就行。"}</li>
         </ul>
       </div>
       <div className="card trainstart">

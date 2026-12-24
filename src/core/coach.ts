@@ -1,4 +1,4 @@
-import { historyFor, suggest, workingSets } from "./logic";
+import { effectiveProteinTarget, historyFor, suggest, workingSets } from "./logic";
 import { dateKey, WEEK } from "./seed";
 import type { AppState } from "./types";
 
@@ -62,7 +62,7 @@ function avg(nums: number[]): number | null {
 
 export function latestWeight(state: AppState): number {
   const w = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
-  return w.length ? w[w.length - 1].weight : 55.2;
+  return w.length ? w[w.length - 1].weight : 0;
 }
 
 export function weekReview(state: AppState, now = new Date()): WeekReview {
@@ -88,7 +88,8 @@ export function weekReview(state: AppState, now = new Date()): WeekReview {
     }
   });
   const proteinValues = [...proteinByDay.values()];
-  const proteinDaysMet = proteinValues.filter((v) => v >= state.settings.proteinTarget).length;
+  const pTarget = effectiveProteinTarget(state);
+  const proteinDaysMet = pTarget > 0 ? proteinValues.filter((v) => v >= pTarget).length : 0;
 
   const thisWeekWeights = state.weighIns
     .filter((w) => w.date >= startKey && w.date <= endKey)
@@ -174,10 +175,12 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
 
 export function coachAdvice(state: AppState, review: WeekReview, diagnoses: ExerciseDiagnosis[]): string[] {
   const advice: string[] = [];
-  const target = state.settings.proteinTarget;
+  const target = effectiveProteinTarget(state);
 
   if (review.doneSessions === 0 && state.sessions.length === 0) {
-    advice.push("还没开练，别的先不谈：1 月和兄弟一起去，第一周只做一件事——把动作做标准，重量宁轻勿重。");
+    advice.push(state.routines.length === 0
+      ? "还没选计划：去计划页挑一套模板，或导入你自己的计划，选好就能开练。"
+      : "还没开练，别的先不谈：第一周只做一件事——把动作做标准，重量宁轻勿重。");
   } else if (review.doneSessions < review.plannedSessions) {
     advice.push(
       `本周练了 ${review.doneSessions}/${review.plannedSessions} 次。下周先把次数补齐，漏一次不用加倍补，按${state.routines.map((r) => WEEK[r.weekday]).join("/")}的节奏走就行。`,
@@ -187,7 +190,9 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
   }
 
   if (review.proteinDaysRecorded === 0) {
-    advice.push(`蛋白质这周没记。增肌期先吃够 ${target}g/天，记一餐花十秒，不记我没法判断你吃没吃够。`);
+    advice.push(target > 0
+      ? `蛋白质这周没记。先吃够 ${target}g/天，记一餐花十秒，不记我没法判断你吃没吃够。`
+      : "蛋白质这周没记。先记一次体重，目标按体重×1.8 自动算，再开始记餐。");
   } else if (review.proteinDaysMet < review.proteinDaysRecorded) {
     advice.push(
       `蛋白质达标 ${review.proteinDaysMet}/${review.proteinDaysRecorded} 天，日均 ${review.proteinDailyAvg}g，离 ${target}g 还差一截。差的那部分用一勺蛋白粉或一盒牛奶补，别指望正餐硬塞。`,
@@ -240,11 +245,13 @@ export function reviewText(state: AppState, now = new Date()): string {
   );
   lines.push(
     r.proteinDaysRecorded
-      ? `蛋白质：达标 ${r.proteinDaysMet}/${r.proteinDaysRecorded} 天，日均 ${r.proteinDailyAvg}g（目标 ${state.settings.proteinTarget}g）。`
-      : `蛋白质：本周没记录（目标 ${state.settings.proteinTarget}g/天）。`,
+      ? `蛋白质：达标 ${r.proteinDaysMet}/${r.proteinDaysRecorded} 天，日均 ${r.proteinDailyAvg}g（目标 ${effectiveProteinTarget(state)}g）。`
+      : `蛋白质：本周没记录（目标 ${effectiveProteinTarget(state)}g/天）。`,
   );
   lines.push(
-    `体重：当前 ${r.latestWeight}kg，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg` +
+    (r.latestWeight > 0
+      ? `体重：当前 ${r.latestWeight}kg${r.targetWeight > 0 ? `，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg` : "，目标未设"}`
+      : "体重：还没记录") +
       (r.weightChange !== null
         ? `；周均 ${r.weightPrevWeekAvg} → ${r.weightWeekAvg}kg（${r.weightChange >= 0 ? "+" : ""}${r.weightChange}kg）。`
         : "；周均数据不足。"),
@@ -273,14 +280,14 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
   const { review: r, diagnoses, advice } = coachReport(state, now);
   const lines: string[] = [];
   lines.push(
-    "你是我的健身教练，我在增肌。用中文像教练当面说话一样回复，给我下周的具体安排：" +
+    "你是我的健身教练。用中文像教练当面说话一样回复，给我下周的具体安排：" +
       "练几次、主要动作各用多少重量做几次、每天吃多少蛋白质和热量。" +
       "不超过 300 字，别说空话，别重复我给你的数据。",
   );
   lines.push("");
   lines.push("我的情况摘要：");
   lines.push(
-    `- 身高 ${state.settings.heightCm}cm，体重 ${r.latestWeight}kg，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg；计划每周 ${state.routines.length} 练（全身 A/B/C）。`,
+    `- ${state.settings.heightCm > 0 ? `身高 ${state.settings.heightCm}cm，` : ""}体重 ${r.latestWeight > 0 ? `${r.latestWeight}kg` : "未记录"}${r.targetWeight > 0 ? `，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg` : ""}；计划每周 ${state.routines.length} 练。`,
   );
   const since28 = dateKey(addDays(now, -28));
   const recent = state.sessions.filter((s) => s.date >= since28);
@@ -306,8 +313,8 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
   const pvals = [...proteinByDay.values()];
   lines.push(
     pvals.length
-      ? `- 蛋白质近 7 天记了 ${pvals.length} 天，日均 ${avg(pvals)}g（目标 ${state.settings.proteinTarget}g/天）。`
-      : `- 蛋白质近 7 天没记录（目标 ${state.settings.proteinTarget}g/天）。`,
+      ? `- 蛋白质近 7 天记了 ${pvals.length} 天，日均 ${avg(pvals)}g（目标 ${effectiveProteinTarget(state)}g/天）。`
+      : `- 蛋白质近 7 天没记录（目标 ${effectiveProteinTarget(state)}g/天）。`,
   );
   lines.push(
     r.weightChange !== null

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCustomEndpoint, parseMealJson, testAiConnection } from "../src/core/ai";
+import { aiErrorMessage, normalizeCustomEndpoint, parseMealJson, testAiConnection } from "../src/core/ai";
 
 describe("拍照识别 JSON 解析", () => {
   it("标准 JSON", () => {
@@ -39,5 +39,29 @@ describe("自定义接口地址补全", () => {
     await expect(testAiConnection("custom", "k", "m", "")).rejects.toThrow("接口地址");
     await expect(testAiConnection("custom", "k", "  ", "https://api.example.com/v1"))
       .rejects.toThrow("模型名");
+  });
+});
+
+describe("AI 错误报错具体化", () => {
+  it("智谱/OpenAI 式 error.message 带状态码与错误码", () => {
+    const body = JSON.stringify({ error: { code: "1211", message: "模型不存在" } });
+    expect(aiErrorMessage(400, body)).toBe("AI 服务报错（HTTP 400）：模型不存在（1211）");
+  });
+  it("通义顶层 code/message", () => {
+    const body = JSON.stringify({ code: "InvalidApiKey", message: "Invalid API-key provided." });
+    expect(aiErrorMessage(401, body)).toContain("HTTP 401");
+    expect(aiErrorMessage(401, body)).toContain("Invalid API-key provided.（InvalidApiKey）");
+  });
+  it("Gemini error.message/status", () => {
+    const body = JSON.stringify({ error: { code: 400, message: "API key not valid", status: "INVALID_ARGUMENT" } });
+    expect(aiErrorMessage(400, body)).toContain("API key not valid（INVALID_ARGUMENT）");
+  });
+  it("绝不回显 Key，非 JSON 按状态码提示", () => {
+    const body = JSON.stringify({ error: { message: "bad key sk-secret123" } });
+    const out = aiErrorMessage(401, body, "sk-secret123");
+    expect(out).not.toContain("sk-secret123");
+    expect(out).toContain("***");
+    expect(aiErrorMessage(429, "<html>busy</html>")).toContain("HTTP 429");
+    expect(aiErrorMessage(404, "")).toContain("接口地址或模型名");
   });
 });

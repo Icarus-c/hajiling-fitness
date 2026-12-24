@@ -4,8 +4,10 @@ import {
 } from "react";
 import { detectPR, suggest } from "./core/logic";
 import { parseOpenGym, toOpenGymPlan, type OpenGymFile } from "./core/opengym";
+import { parsePlanImport } from "./core/planImport";
+import { loadPrefs, updatePrefs } from "./core/prefs";
 import { todayStr } from "./core/seed";
-import type { AppState, Settings } from "./core/types";
+import type { AppState, Routine, Settings } from "./core/types";
 import { repository } from "./data/repository";
 import {
   cancelRestNotification, scheduleRestNotification, vibrateRestDone, vibrateTap,
@@ -48,6 +50,17 @@ interface AppContextValue {
   saveWeight: (w: number) => void;
   updateSettings: (patch: Partial<Settings>) => void;
   importOpenGym: (file: File) => void;
+  /** 统一导入：备份 JSON / openGym / 简单计划格式，自动识别。成功返回 true。 */
+  importAnyText: (text: string) => boolean;
+  /** 采用计划（模板/导入）：替换 routines，训练记录保留。 */
+  applyRoutines: (routines: Routine[]) => void;
+  /** 向导完成：写身高/体重/目标/蛋白质（可空）+ 计划（可空），标记 onboarded。 */
+  completeOnboarding: (data: {
+    routines?: Routine[]; heightCm?: number; weight?: number;
+    targetWeight?: number; proteinTarget?: number;
+  }) => void;
+  showOnboarding: boolean;
+  setShowOnboarding: (v: boolean) => void;
   exportOpenGym: () => void;
   exportBackup: () => void;
 }
@@ -76,6 +89,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ReactNode | null>(null);
   const [selectedRoutine, setSelectedRoutine] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    const init = repository.load();
+    const hasData = init.routines.length > 0 || init.sessions.length > 0
+      || init.weighIns.length > 0;
+    return !loadPrefs().onboarded && !hasData;
+  });
   const [trainIndex, setTrainIndex] = useState(0);
   const [timer, setTimer] = useState<TimerState | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -108,7 +127,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const latestWeight = (() => {
     const w = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
-    return w.length ? w[w.length - 1].weight : 55.2;
+    return w.length ? w[w.length - 1].weight : 0;
   })();
 
   const proteinToday = state.food
@@ -396,10 +415,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [update]);
 
   /* ---------- 导入导出 ---------- */
-  const importOpenGym = useCallback((file: File) => {
-    file.text().then((t) => {
-      try {
-        const parsed = parseOpenGym(JSON.parse(t) as OpenGymFile);
+  const applyRoutines = useCallback((routines: Routine[]) => {
+    update((draft) => { draft.routines = routines; });
+    setSelectedRoutine(null);
+  }, [update]);
+
+  const completeOnboarding = useCallback((data: {
+    routines?: Routine[]; heightCm?: number; weight?: number;
+    targetWeight?: number; proteinTarget?: number;
+  }) => {
+    update((draft) => {
+      if (data.routines?.length) draft.routines = data.routines;
+      if (data.heightCm) draft.settings.heightCm = data.heightCm;
+      if (data.targetWeight) draft.settings.targetWeight = data.targetWeight;
+      if (data.proteinTarget) draft.settings.proteinTarget = data.proteinTarget;
+      if (data.weight) {
+        draft.weighIns = draft.weighIns.filter((x) => x.date !== todayStr());
+        draft.weighIns.push({ id: Date.now(), date: todayStr(), weight: data.weight });
+      }
+    });
+    updatePrefs({ onboarded: true });
+    setSelectedRoutine(null);
+    setShowOnboarding(false);
+  }, [update]);
+
+  /** 统一导入识别：自家备份 / openGym / 简单计划格式。 */
+  const importAnyText = useCallback((text: string): boolean => {
+    try {
+      const json = JSON.parse(text) as Record<string, unknown>;
+      // 自家完整备份：有 settings + sessions 数组
+      if (json && Array.isArray(json.routines) && json.settings
+        && Array.isArray(json.sessions)) {
+        const backup = json as unknown as AppState;
+        update((draft) => { Object.assign(draft, structuredClone(backup)); });
+        setSelectedRoutine(null);
+        closeSheet();
+        toast("导入成功：完整备份已恢复");
+        return true;
+      }
+      // openGym：有 week 排期
+      if (json && Array.isArray(json.routines) && json.week) {
+        const parsed = parseOpenGym(json as unknown as OpenGymFile);
         update((draft) => {
           draft.routines = parsed.routines;
           if (parsed.weighIns.length) draft.weighIns = parsed.weighIns;
@@ -410,11 +466,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSelectedRoutine(null);
         closeSheet();
         toast(`导入成功：${parsed.routines.length} 个训练日`);
-      } catch (e) {
-        toast(`导入失败：${e instanceof Error ? e.message : String(e)}`);
+        return true;
       }
-    });
-  }, [update, closeSheet, toast]);
+    } catch { /* 不是纯 JSON，落到简单格式宽容解析 */ }
+    try {
+      const routines = parsePlanImport(text);
+      applyRoutines(routines);
+      closeSheet();
+      toast(`导入成功：${routines.length} 个训练日`);
+      return true;
+    } catch (e) {
+      toast(`导入失败：${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }, [update, closeSheet, toast, applyRoutines]);
+
+  const importOpenGym = useCallback((file: File) => {
+    file.text().then((t) => { importAnyText(t); });
+  }, [importAnyText]);
 
   const exportOpenGym = useCallback(() => {
     download(`opengym-plan-${todayStr()}.json`, toOpenGymPlan(stateRef.current));
@@ -434,7 +503,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startWorkout, toggleSet, setField, addSet, advanceAfterFly,
     finishWorkout, discardWorkout,
     addFood, deleteFood, saveWeight,
-    updateSettings, importOpenGym, exportOpenGym, exportBackup,
+    updateSettings, importOpenGym, importAnyText, applyRoutines,
+    completeOnboarding, showOnboarding, setShowOnboarding,
+    exportOpenGym, exportBackup,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

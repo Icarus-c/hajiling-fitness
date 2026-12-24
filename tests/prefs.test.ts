@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   convertWeight, DEFAULT_PREFS, formatWeight, fromDisplayWeight, loadPrefs, parsePrefs,
-  PREFS_KEY, providerKey, providerModel, savePrefs, updatePrefs,
+  PREFS_KEY, providerKey, providerModel, coachProviderKey, coachProviderModel, savePrefs, updatePrefs,
 } from "../src/core/prefs";
 
 function stubStorage() {
@@ -16,6 +16,16 @@ function stubStorage() {
 
 afterEach(() => {
   delete (globalThis as Record<string, unknown>).localStorage;
+});
+
+describe("性别偏好", () => {
+  it("默认未选，坏值回退，合法值保留", async () => {
+    const { parsePrefs, DEFAULT_PREFS } = await import("../src/core/prefs");
+    expect(DEFAULT_PREFS.gender).toBe("");
+    expect(parsePrefs(JSON.stringify({ gender: "x" })).gender).toBe("");
+    expect(parsePrefs(JSON.stringify({ gender: "female" })).gender).toBe("female");
+    expect(parsePrefs(JSON.stringify({ gender: "male" })).gender).toBe("male");
+  });
 });
 
 describe("prefs 默认值与容错", () => {
@@ -145,5 +155,46 @@ describe("体重单位换算", () => {
   it("formatWeight 带单位", () => {
     expect(formatWeight(55.2, "kg")).toBe("55.2 kg");
     expect(formatWeight(55.2, "jin")).toBe("110.4 斤");
+  });
+  it("教练侧配置与拍照侧互相独立", () => {
+    const p = parsePrefs(JSON.stringify({
+      provider: "zhipu", zhipuKey: "meal-key",
+      coachProvider: "qwen", coachQwenKey: "coach-key", coachQwenModel: "qwen-max",
+    }));
+    expect(providerKey(p)).toBe("meal-key");
+    expect(coachProviderKey(p)).toBe("coach-key");
+    expect(coachProviderModel(p)).toBe("qwen-max");
+    expect(p.coachZhipuKey).toBe("");
+  });
+  it("教练侧坏值回退：服务商智谱、模型默认、key 清空", () => {
+    const p = parsePrefs(JSON.stringify({
+      coachProvider: "openai", coachZhipuKey: 7, coachQwenModel: " ",
+      coachCustomModel: null, coachCustomBaseUrl: ["x"],
+    }));
+    expect(p.coachProvider).toBe("zhipu");
+    expect(p.coachZhipuKey).toBe("");
+    expect(p.coachQwenModel).toBe("qwen-vl-max");
+    expect(p.coachCustomModel).toBe("");
+    expect(p.coachCustomBaseUrl).toBe("");
+    expect(DEFAULT_PREFS.coachProvider).toBe("zhipu");
+    expect(DEFAULT_PREFS.coachMode).toBe("offline");
+  });
+});
+
+describe("prefs 节日主题与简洁模式", () => {
+  it("默认节日主题开、简洁模式关", () => {
+    expect(DEFAULT_PREFS.festivalTheme).toBe(true);
+    expect(DEFAULT_PREFS.simpleMode).toBe(false);
+    const p = parsePrefs(null);
+    expect(p.festivalTheme).toBe(true);
+    expect(p.simpleMode).toBe(false);
+  });
+  it("坏值逐项回退，合法值保留", () => {
+    const p = parsePrefs(JSON.stringify({ festivalTheme: "off", simpleMode: 1 }));
+    expect(p.festivalTheme).toBe(true);
+    expect(p.simpleMode).toBe(false);
+    const q = parsePrefs(JSON.stringify({ festivalTheme: false, simpleMode: true }));
+    expect(q.festivalTheme).toBe(false);
+    expect(q.simpleMode).toBe(true);
   });
 });

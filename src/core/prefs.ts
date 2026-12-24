@@ -7,6 +7,9 @@ export const PREFS_KEY = "hajiling-fitness-prefs";
 
 export type WeightUnit = "kg" | "jin";
 
+/** 性别：向导开头选，影响强化选项（女性不显示胸强化）；空 = 未选 */
+export type Gender = "male" | "female" | "";
+
 /** 记一餐方式：手填 / 拍照识别（Gemini） */
 export type MealMode = "manual" | "photo";
 
@@ -28,6 +31,14 @@ export const DEFAULT_MODELS: Record<AiProvider, string> = {
 export interface Prefs {
   /** 首页励志语大标题 */
   showQuote: boolean;
+  /** 新手向导是否走完（跳过也算走完） */
+  onboarded: boolean;
+  /** 性别（向导开头选，坏值回退未选） */
+  gender: Gender;
+  /** 节日主题：节日前 3 天自动换装，节后换回（默认开） */
+  festivalTheme: boolean;
+  /** 简洁模式：视觉变素，节日主题不生效（默认关，优先于节日主题） */
+  simpleMode: boolean;
   /** 计时振动（打卡轻震 + 休息结束震动） */
   vibration: boolean;
   /** 训练时屏幕常亮 */
@@ -55,10 +66,25 @@ export interface Prefs {
   customModel: string;
   /** 自定义 OpenAI 兼容接口地址（默认空） */
   customBaseUrl: string;
+  /** 教练侧 AI 配置（与拍照识别互相独立，字段同构） */
+  coachProvider: AiProvider;
+  coachZhipuKey: string;
+  coachQwenKey: string;
+  coachGeminiKey: string;
+  coachCustomKey: string;
+  coachZhipuModel: string;
+  coachQwenModel: string;
+  coachGeminiModel: string;
+  coachCustomModel: string;
+  coachCustomBaseUrl: string;
 }
 
 export const DEFAULT_PREFS: Prefs = {
   showQuote: true,
+  onboarded: false,
+  gender: "",
+  festivalTheme: true,
+  simpleMode: false,
   vibration: true,
   keepAwake: false,
   workoutReminder: false,
@@ -75,6 +101,16 @@ export const DEFAULT_PREFS: Prefs = {
   geminiModel: DEFAULT_GEMINI_MODEL,
   customModel: "",
   customBaseUrl: "",
+  coachProvider: "zhipu",
+  coachZhipuKey: "",
+  coachQwenKey: "",
+  coachGeminiKey: "",
+  coachCustomKey: "",
+  coachZhipuModel: DEFAULT_MODELS.zhipu,
+  coachQwenModel: DEFAULT_MODELS.qwen,
+  coachGeminiModel: DEFAULT_GEMINI_MODEL,
+  coachCustomModel: "",
+  coachCustomBaseUrl: "",
 };
 
 function modelOr(v: unknown, fallback: string): string {
@@ -100,6 +136,10 @@ export function parsePrefs(raw: string | null): Prefs {
   const o = obj as Record<string, unknown>;
   return {
     showQuote: boolOr(o.showQuote, DEFAULT_PREFS.showQuote),
+    onboarded: boolOr(o.onboarded, DEFAULT_PREFS.onboarded),
+    gender: o.gender === "male" || o.gender === "female" ? o.gender : "",
+    festivalTheme: boolOr(o.festivalTheme, DEFAULT_PREFS.festivalTheme),
+    simpleMode: boolOr(o.simpleMode, DEFAULT_PREFS.simpleMode),
     vibration: boolOr(o.vibration, DEFAULT_PREFS.vibration),
     keepAwake: boolOr(o.keepAwake, DEFAULT_PREFS.keepAwake),
     workoutReminder: boolOr(o.workoutReminder, DEFAULT_PREFS.workoutReminder),
@@ -119,6 +159,19 @@ export function parsePrefs(raw: string | null): Prefs {
     geminiModel: modelOr(o.geminiModel, DEFAULT_GEMINI_MODEL),
     customModel: typeof o.customModel === "string" ? o.customModel.trim() : "",
     customBaseUrl: typeof o.customBaseUrl === "string" ? o.customBaseUrl.trim() : "",
+    coachProvider:
+      o.coachProvider === "qwen" || o.coachProvider === "gemini" || o.coachProvider === "custom"
+        ? o.coachProvider
+        : "zhipu",
+    coachZhipuKey: typeof o.coachZhipuKey === "string" ? o.coachZhipuKey.trim() : "",
+    coachQwenKey: typeof o.coachQwenKey === "string" ? o.coachQwenKey.trim() : "",
+    coachGeminiKey: typeof o.coachGeminiKey === "string" ? o.coachGeminiKey.trim() : "",
+    coachCustomKey: typeof o.coachCustomKey === "string" ? o.coachCustomKey.trim() : "",
+    coachZhipuModel: modelOr(o.coachZhipuModel, DEFAULT_MODELS.zhipu),
+    coachQwenModel: modelOr(o.coachQwenModel, DEFAULT_MODELS.qwen),
+    coachGeminiModel: modelOr(o.coachGeminiModel, DEFAULT_GEMINI_MODEL),
+    coachCustomModel: typeof o.coachCustomModel === "string" ? o.coachCustomModel.trim() : "",
+    coachCustomBaseUrl: typeof o.coachCustomBaseUrl === "string" ? o.coachCustomBaseUrl.trim() : "",
   };
 }
 
@@ -169,7 +222,7 @@ export function formatWeight(kg: number, unit: WeightUnit): string {
   return `${convertWeight(kg, unit)} ${unitLabel(unit)}`;
 }
 
-/** 当前服务商的 Key / 模型名（设置与识别共用）。 */
+/** 拍照侧当前服务商的 Key / 模型名。 */
 export function providerKey(p: Prefs): string {
   return p.provider === "zhipu" ? p.zhipuKey
     : p.provider === "qwen" ? p.qwenKey
@@ -181,4 +234,18 @@ export function providerModel(p: Prefs): string {
     : p.provider === "qwen" ? p.qwenModel
     : p.provider === "gemini" ? p.geminiModel
     : p.customModel;
+}
+
+/** 教练侧当前服务商的 Key / 模型名（与拍照侧互相独立）。 */
+export function coachProviderKey(p: Prefs): string {
+  return p.coachProvider === "zhipu" ? p.coachZhipuKey
+    : p.coachProvider === "qwen" ? p.coachQwenKey
+    : p.coachProvider === "gemini" ? p.coachGeminiKey
+    : p.coachCustomKey;
+}
+export function coachProviderModel(p: Prefs): string {
+  return p.coachProvider === "zhipu" ? p.coachZhipuModel
+    : p.coachProvider === "qwen" ? p.coachQwenModel
+    : p.coachProvider === "gemini" ? p.coachGeminiModel
+    : p.coachCustomModel;
 }

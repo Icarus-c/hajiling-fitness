@@ -116,15 +116,15 @@ describe("nextRoutine / isTrainingDay", () => {
   it("周四 → 下一次周五全身C", () => {
     const thu = new Date(2026, 11, 24); // 2026-12-24 周四
     expect(isTrainingDay(SEED_ROUTINES, thu)).toBe(false);
-    expect(nextRoutine(SEED_ROUTINES, thu).letter).toBe("C");
+    expect(nextRoutine(SEED_ROUTINES, thu)?.letter).toBe("C");
   });
   it("周一 → 全身A 且是训练日", () => {
     const mon = new Date(2026, 11, 21); // 2026-12-21 周一
     expect(isTrainingDay(SEED_ROUTINES, mon)).toBe(true);
-    expect(nextRoutine(SEED_ROUTINES, mon).letter).toBe("A");
+    expect(nextRoutine(SEED_ROUTINES, mon)?.letter).toBe("A");
   });
   it("周六 → 下周一全身A", () => {
     const sat = new Date(2026, 11, 26);
-    expect(nextRoutine(SEED_ROUTINES, sat).letter).toBe("A");
+    expect(nextRoutine(SEED_ROUTINES, sat)?.letter).toBe("A");
   });
 });
