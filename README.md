@@ -86,3 +86,5 @@ tests/          vitest 单元测试
 android/        Capacitor 生成的 Android 工程（纳入仓库）
 .github/        GitHub Actions 云端打包
 ```
+
+<!-- signed release -->
