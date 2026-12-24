@@ -78,7 +78,10 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONObject;
 
@@ -97,11 +100,33 @@ import org.json.JSONObject;
  * 普通常驻通知，不影响训练。正式上岛仍可能受小米场景白名单限制，
  * 是否真上岛只能真机验证。
  */
-@CapacitorPlugin(name = "Island")
+@CapacitorPlugin(name = "Island", permissions = {
+    @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications")
+})
 public class IslandPlugin extends Plugin {
     // v2：旧渠道 IMPORTANCE_LOW 已在设备上创建无法程序升级，换新 id 用 DEFAULT
     private static final String CHANNEL_ID = "training_island_v2";
     private static final int NOTIFICATION_ID = 2001;
+
+    /** 插件加载即建渠道：系统设置通知类别里能看到「训练进行中」，便于诊断。 */
+    @Override
+    public void load() {
+        createChannel();
+    }
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager)
+            getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        NotificationChannel channel = new NotificationChannel(
+            CHANNEL_ID, "训练进行中", NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setDescription("训练进度与组间休息倒计时（灵动岛/焦点通知）");
+        channel.setShowBadge(false);
+        channel.setSound(null, null);
+        channel.enableVibration(false);
+        nm.createNotificationChannel(channel);
+    }
 
     @PluginMethod
     public void show(PluginCall call) { post(call); }
@@ -111,13 +136,36 @@ public class IslandPlugin extends Plugin {
 
     @PluginMethod
     public void hide(PluginCall call) {
-        NotificationManager nm = (NotificationManager)
-            getContext().getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.cancel(NOTIFICATION_ID);
-        call.resolve();
+        try {
+            NotificationManager nm = (NotificationManager)
+                getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIFICATION_ID);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("撤通知失败: " + e, e);
+        }
     }
 
     private void post(PluginCall call) {
+        // 权限未授：走 Capacitor 权限流程请求，授权回调里补发，不再请求完就丢弃
+        if (Build.VERSION.SDK_INT >= 33
+                && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "notificationPermissionCallback");
+            return;
+        }
+        doPost(call);
+    }
+
+    @PermissionCallback
+    private void notificationPermissionCallback(PluginCall call) {
+        if (getPermissionState("notifications") == PermissionState.GRANTED) {
+            doPost(call);
+        } else {
+            call.reject("通知权限未授予，去系统设置里给二十斤开通知");
+        }
+    }
+
+    private void doPost(PluginCall call) {
         try {
             Context ctx = getContext();
             String title = call.getString("title", "训练进行中");
@@ -125,25 +173,10 @@ public class IslandPlugin extends Plugin {
             String subText = call.getString("subText", "");
             int progress = call.getInt("progress", -1);
 
-            if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
-                    && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                        != PackageManager.PERMISSION_GRANTED) {
-                getActivity().requestPermissions(
-                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2001);
-            }
-
             NotificationManager nm = (NotificationManager)
                 ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null) { call.resolve(); return; }
-            if (Build.VERSION.SDK_INT >= 26) {
-                NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "训练进行中", NotificationManager.IMPORTANCE_DEFAULT);
-                channel.setDescription("训练进度与组间休息倒计时（灵动岛/焦点通知）");
-                channel.setShowBadge(false);
-                channel.setSound(null, null);
-                channel.enableVibration(false);
-                nm.createNotificationChannel(channel);
-            }
+            if (nm == null) { call.reject("系统通知服务不可用"); return; }
+            createChannel();
 
             int iconRes = ctx.getResources().getIdentifier(
                 "ic_launcher", "mipmap", ctx.getPackageName());
@@ -195,9 +228,11 @@ public class IslandPlugin extends Plugin {
             notification.extras.putString("miui.focus.param",
                 buildFocusParam(title, text, subText));
             nm.notify(NOTIFICATION_ID, notification);
-            call.resolve(new JSObject().put("shown", true));
+            call.resolve(new JSObject()
+                .put("shown", true)
+                .put("notificationsEnabled", nm.areNotificationsEnabled()));
         } catch (Exception e) {
-            call.resolve(new JSObject().put("shown", false));
+            call.reject("发通知失败: " + e, e);
         }
     }
 
@@ -321,11 +356,14 @@ if _perms:
 _main = _java_dir / "MainActivity.java"
 if _main.exists():
     _atext = _main.read_text()
+    # 旧版注入把 registerPlugin 放在 super.onCreate 之后：Bridge 在 super 里
+    # 就已创建，之后注册无效（插件根本没加载）。先清掉旧行再按正确顺序注入。
+    _atext = _atext.replace("        registerPlugin(IslandPlugin.class);\n", "")
     if "IslandPlugin" not in _atext:
-        if "onCreate" in _atext:
+        if "super.onCreate" in _atext:
             _atext = re.sub(
                 r"(super\.onCreate\([^)]*\);)",
-                r"\1\n        registerPlugin(IslandPlugin.class);",
+                r"registerPlugin(IslandPlugin.class);\n        \1",
                 _atext, count=1,
             )
         else:

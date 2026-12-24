@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatMmSs, hideIsland, islandContentForWorkout,
-  showTrainingIsland, updateIsland,
+  showTrainingIsland, testIslandNotification, updateIsland,
 } from "../src/native/island";
 import type { ActiveWorkout } from "../src/core/types";
 
@@ -61,9 +61,13 @@ describe("formatMmSs", () => {
 });
 
 describe("JS 桥非原生 no-op", () => {
-  it("Web/Node 环境 show/update/hide 静默 resolve", async () => {
+  it("Web/Node 环境 show 返回失败结果、update/hide 静默 resolve", async () => {
     const c = islandContentForWorkout(active(), 0, null);
-    await expect(showTrainingIsland(c)).resolves.toBeUndefined();
+    const r = await showTrainingIsland(c);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("网页预览");
+    const t = await testIslandNotification();
+    expect(t.ok).toBe(false);
     await expect(updateIsland(c)).resolves.toBeUndefined();
     await expect(hideIsland()).resolves.toBeUndefined();
   });

@@ -15,7 +15,7 @@ import { effectiveProteinTarget } from "../core/logic";
 import { applyAppearance } from "../core/appearance";
 import { testAiConnection } from "../core/ai";
 import { useApp } from "../store";
-import { hideIsland } from "../native/island";
+import { hideIsland, testIslandNotification } from "../native/island";
 
 /**
  * 设置页：手账目录式。六章（一外观/二训练/三目标/四数据/五关于/六AI配置），
@@ -432,6 +432,18 @@ export function SettingsPage() {
             onChange={(v) => { patch({ islandNotification: v }); if (!v) void hideIsland(); }}
           />
         </Row>
+        <LinkRow label="测试上岛通知" sub="发一条测试通知，看通知栏/灵动岛"
+          onClick={() => {
+            void testIslandNotification().then((r) => {
+              if (r.ok && r.notificationsEnabled === false) {
+                toast("已发送但系统通知被关，去系统设置开通知");
+              } else if (r.ok) {
+                toast("已发送，看通知栏/岛上");
+              } else {
+                toast(`发送失败：${r.error ?? "未知错误"}`);
+              }
+            });
+          }} />
         <Row label="训练日提醒" sub="按你的计划训练日提醒，通知后续接入">
           <Toggle
             label="训练日提醒"

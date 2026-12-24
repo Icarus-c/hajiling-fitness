@@ -17,10 +17,21 @@ export interface IslandContent {
   progress: number;
 }
 
+interface IslandShowResult {
+  shown: boolean;
+  notificationsEnabled?: boolean;
+}
+
 interface IslandPlugin {
-  show(options: IslandContent): Promise<void>;
-  update(options: IslandContent): Promise<void>;
+  show(options: IslandContent): Promise<IslandShowResult>;
+  update(options: IslandContent): Promise<IslandShowResult>;
   hide(): Promise<void>;
+}
+
+export interface IslandResult {
+  ok: boolean;
+  error?: string;
+  notificationsEnabled?: boolean;
 }
 
 const Island = registerPlugin<IslandPlugin>("Island");
@@ -73,9 +84,28 @@ export function islandContentForWorkout(
   };
 }
 
-export async function showTrainingIsland(content: IslandContent): Promise<void> {
-  if (!isNative()) return;
-  try { await Island.show(content); } catch { /* 静默：上不了岛不影响训练 */ }
+/**
+ * 发上岛通知并返回结果。训练中调用方忽略失败不打扰；
+ * 设置页测试按钮用返回值报错定位。
+ */
+export async function showTrainingIsland(content: IslandContent): Promise<IslandResult> {
+  if (!isNative()) return { ok: false, error: "网页预览没有原生通知，装 App 后再测" };
+  try {
+    const r = await Island.show(content);
+    return { ok: true, notificationsEnabled: r?.notificationsEnabled };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** 设置页「测试上岛通知」：发一条测试常驻通知。 */
+export async function testIslandNotification(): Promise<IslandResult> {
+  return showTrainingIsland({
+    title: "二十斤 · 测试",
+    text: "上岛通知测试",
+    subText: "看到这条说明通知通道通了",
+    progress: 50,
+  });
 }
 
 export async function updateIsland(content: IslandContent): Promise<void> {
