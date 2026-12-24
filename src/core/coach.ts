@@ -1,0 +1,265 @@
+import { historyFor, suggest, workingSets } from "./logic";
+import { dateKey, WEEK } from "./seed";
+import type { AppState } from "./types";
+
+/**
+ * 离线规则教练：全部本地计算，不接任何 AI API。
+ * 判断复用 suggest 的双重递进逻辑，理由与训练页建议保持一致。
+ */
+
+export type DiagnosisKind = "add" | "steady" | "stuck" | "nodata";
+
+export interface ExerciseDiagnosis {
+  exId: string;
+  name: string;
+  kind: DiagnosisKind;
+  label: string;
+  reason: string;
+  lastDate: string | null;
+  lastSummary: string | null; // 如 "20kg × 10/10/9"
+}
+
+export interface WeekReview {
+  weekStart: string;
+  weekEnd: string;
+  plannedSessions: number;
+  doneSessions: number;
+  totalSets: number;
+  proteinDaysMet: number;
+  proteinDaysRecorded: number;
+  proteinDailyAvg: number; // 按有记录的天数算；无记录为 0
+  weightWeekAvg: number | null;
+  weightPrevWeekAvg: number | null;
+  weightChange: number | null; // 本周周均 - 上周周均
+  latestWeight: number;
+  targetWeight: number;
+  gapToTarget: number;
+}
+
+export interface CoachReport {
+  review: WeekReview;
+  diagnoses: ExerciseDiagnosis[];
+  advice: string[];
+}
+
+function mondayOf(date: Date): Date {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+
+function addDays(d: Date, n: number): Date {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+function avg(nums: number[]): number | null {
+  if (!nums.length) return null;
+  return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10;
+}
+
+export function latestWeight(state: AppState): number {
+  const w = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
+  return w.length ? w[w.length - 1].weight : 55.2;
+}
+
+export function weekReview(state: AppState, now = new Date()): WeekReview {
+  const monday = mondayOf(now);
+  const sunday = addDays(monday, 6);
+  const prevMonday = addDays(monday, -7);
+  const startKey = dateKey(monday);
+  const endKey = dateKey(sunday);
+  const prevStartKey = dateKey(prevMonday);
+
+  const weekSessions = state.sessions.filter((s) => s.date >= startKey && s.date <= endKey);
+  const totalSets = weekSessions.reduce(
+    (n, s) => n + s.entries.reduce((m, e) => m + workingSets(e).length, 0),
+    0,
+  );
+
+  // 蛋白质：只统计本周已过去（含今天）的天
+  const todayKey = dateKey(now);
+  const proteinByDay = new Map<string, number>();
+  state.food.forEach((f) => {
+    if (f.date >= startKey && f.date <= todayKey) {
+      proteinByDay.set(f.date, (proteinByDay.get(f.date) || 0) + (+f.protein || 0));
+    }
+  });
+  const proteinValues = [...proteinByDay.values()];
+  const proteinDaysMet = proteinValues.filter((v) => v >= state.settings.proteinTarget).length;
+
+  const thisWeekWeights = state.weighIns
+    .filter((w) => w.date >= startKey && w.date <= endKey)
+    .map((w) => w.weight);
+  const prevWeekWeights = state.weighIns
+    .filter((w) => w.date >= prevStartKey && w.date < startKey)
+    .map((w) => w.weight);
+  const weightWeekAvg = avg(thisWeekWeights);
+  const weightPrevWeekAvg = avg(prevWeekWeights);
+  const weightChange =
+    weightWeekAvg !== null && weightPrevWeekAvg !== null
+      ? Math.round((weightWeekAvg - weightPrevWeekAvg) * 10) / 10
+      : null;
+
+  const lw = latestWeight(state);
+  return {
+    weekStart: startKey,
+    weekEnd: endKey,
+    plannedSessions: state.routines.length,
+    doneSessions: weekSessions.length,
+    totalSets,
+    proteinDaysMet,
+    proteinDaysRecorded: proteinValues.length,
+    proteinDailyAvg: avg(proteinValues) ?? 0,
+    weightWeekAvg,
+    weightPrevWeekAvg,
+    weightChange,
+    latestWeight: lw,
+    targetWeight: state.settings.targetWeight,
+    gapToTarget: Math.round((state.settings.targetWeight - lw) * 10) / 10,
+  };
+}
+
+const KIND_LABEL: Record<DiagnosisKind, string> = {
+  add: "可加重",
+  steady: "稳步推进",
+  stuck: "卡住了",
+  nodata: "还没数据",
+};
+
+/** 每个动作一条诊断（A/B/C 里重复的动作只报一次）。 */
+export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
+  const seen = new Set<string>();
+  const out: ExerciseDiagnosis[] = [];
+  const bw = latestWeight(state);
+  for (const routine of state.routines) {
+    for (const exercise of routine.exercises) {
+      if (seen.has(exercise.exId)) continue;
+      seen.add(exercise.exId);
+      const hist = historyFor(exercise, state.sessions);
+      if (!hist.length) {
+        out.push({
+          exId: exercise.exId,
+          name: exercise.name,
+          kind: "nodata",
+          label: KIND_LABEL.nodata,
+          reason: `还没练过这个动作。第一次按建议 ${exercise.startWeight}kg × ${exercise.reps} 次起步，留 RIR 3，先把动作做标准。`,
+          lastDate: null,
+          lastSummary: null,
+        });
+        continue;
+      }
+      const sug = suggest(exercise, state.sessions, bw);
+      const last = workingSets(hist[0].entry);
+      const lastWeight = Math.max(...last.map((s) => +s.weight || 0));
+      const kind: DiagnosisKind =
+        sug.kind === "add" ? "add" : sug.kind === "deload" ? "stuck" : "steady";
+      out.push({
+        exId: exercise.exId,
+        name: exercise.name,
+        kind,
+        label: KIND_LABEL[kind],
+        reason: sug.reason,
+        lastDate: hist[0].date,
+        lastSummary: `${lastWeight}kg × ${last.map((s) => s.reps).join("/")}`,
+      });
+    }
+  }
+  // 卡住的排最前，其次可加重，再稳步，最后没数据
+  const order: Record<DiagnosisKind, number> = { stuck: 0, add: 1, steady: 2, nodata: 3 };
+  return out.sort((a, b) => order[a.kind] - order[b.kind]);
+}
+
+export function coachAdvice(state: AppState, review: WeekReview, diagnoses: ExerciseDiagnosis[]): string[] {
+  const advice: string[] = [];
+  const target = state.settings.proteinTarget;
+
+  if (review.doneSessions === 0 && state.sessions.length === 0) {
+    advice.push("还没开练，别的先不谈：1 月和兄弟一起去，第一周只做一件事——把动作做标准，重量宁轻勿重。");
+  } else if (review.doneSessions < review.plannedSessions) {
+    advice.push(
+      `本周练了 ${review.doneSessions}/${review.plannedSessions} 次。下周先把次数补齐，漏一次不用加倍补，按${state.routines.map((r) => WEEK[r.weekday]).join("/")}的节奏走就行。`,
+    );
+  } else {
+    advice.push(`本周 ${review.plannedSessions} 次全勤，节奏对了。下周保持这个频率，别因为状态好就额外加练。`);
+  }
+
+  if (review.proteinDaysRecorded === 0) {
+    advice.push(`蛋白质这周没记。增肌期先吃够 ${target}g/天，记一餐花十秒，不记我没法判断你吃没吃够。`);
+  } else if (review.proteinDaysMet < review.proteinDaysRecorded) {
+    advice.push(
+      `蛋白质达标 ${review.proteinDaysMet}/${review.proteinDaysRecorded} 天，日均 ${review.proteinDailyAvg}g，离 ${target}g 还差一截。差的那部分用一勺蛋白粉或一盒牛奶补，别指望正餐硬塞。`,
+    );
+  } else {
+    advice.push(`蛋白质天天达标（日均 ${review.proteinDailyAvg}g），吃这块没问题，继续。`);
+  }
+
+  if (review.weightChange !== null) {
+    if (review.weightChange < 0.1) {
+      advice.push(
+        `体重周均${review.weightChange <= 0 ? "没涨" : `只涨了 ${review.weightChange}kg`}。训练量够的话就是热量不够，每天再加一餐 400–500 大卡，一周后再看周均，别盯单日。`,
+      );
+    } else if (review.weightChange > 0.6) {
+      advice.push(
+        `体重周均涨了 ${review.weightChange}kg，偏快了，多半是脂肪。热量先别再加，维持两周看力量涨不涨。`,
+      );
+    } else {
+      advice.push(`体重周均 +${review.weightChange}kg，这个速度正好，离目标还差 ${review.gapToTarget}kg，照这个节奏走。`);
+    }
+  } else {
+    advice.push("体重记录太少，算不出周均变化。每周固定两三天早上称一下，我才能判断吃得够不够。");
+  }
+
+  const stuck = diagnoses.filter((d) => d.kind === "stuck");
+  if (stuck.length) {
+    advice.push(
+      `${stuck.map((d) => d.name).join("、")}卡住了，按建议减载 10% 重新爬，别硬顶。卡住多半是吃和睡没跟上，这周先保证睡够。`,
+    );
+  } else if (diagnoses.some((d) => d.kind === "add")) {
+    advice.push("有动作可以加重了，下次按建议加。加重后次数掉回下限是正常的，别慌。");
+  }
+
+  return advice.slice(0, 4);
+}
+
+export function coachReport(state: AppState, now = new Date()): CoachReport {
+  const review = weekReview(state, now);
+  const diagnoses = diagnoseExercises(state);
+  return { review, diagnoses, advice: coachAdvice(state, review, diagnoses) };
+}
+
+/** 生成可复制的复盘文本，用户粘贴到 Muse 聊天里找哈基灵复盘。 */
+export function reviewText(state: AppState, now = new Date()): string {
+  const { review: r, diagnoses, advice } = coachReport(state, now);
+  const lines: string[] = [];
+  lines.push(`【健身周复盘 ${r.weekStart} ~ ${r.weekEnd}】`);
+  lines.push(
+    `训练：本周 ${r.doneSessions}/${r.plannedSessions} 次，打卡 ${r.totalSets} 组；累计训练 ${state.sessions.length} 次。`,
+  );
+  lines.push(
+    r.proteinDaysRecorded
+      ? `蛋白质：达标 ${r.proteinDaysMet}/${r.proteinDaysRecorded} 天，日均 ${r.proteinDailyAvg}g（目标 ${state.settings.proteinTarget}g）。`
+      : `蛋白质：本周没记录（目标 ${state.settings.proteinTarget}g/天）。`,
+  );
+  lines.push(
+    `体重：当前 ${r.latestWeight}kg，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg` +
+      (r.weightChange !== null
+        ? `；周均 ${r.weightPrevWeekAvg} → ${r.weightWeekAvg}kg（${r.weightChange >= 0 ? "+" : ""}${r.weightChange}kg）。`
+        : "；周均数据不足。"),
+  );
+  lines.push("");
+  lines.push("动作诊断：");
+  diagnoses.forEach((d) => {
+    lines.push(
+      `- ${d.name}【${d.label}】${d.lastSummary ? `上次 ${d.lastDate} ${d.lastSummary}。` : ""}${d.reason}`,
+    );
+  });
+  lines.push("");
+  lines.push("App 教练给的下周建议：");
+  advice.forEach((a, i) => lines.push(`${i + 1}. ${a}`));
+  lines.push("");
+  lines.push("哈基灵，帮我复盘一下这周，看看下周怎么调整。");
+  return lines.join("\n");
+}
