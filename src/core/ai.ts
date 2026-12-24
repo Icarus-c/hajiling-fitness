@@ -1,0 +1,181 @@
+/**
+ * 拍照识别一餐：智谱 GLM / 通义千问 / 自定义（OpenAI 兼容）/ Gemini。
+ * 浏览器 / Capacitor WebView 里直接 fetch；Key 只从本机 prefs 读、只发给所选服务商，绝不写日志。
+ */
+import type { AiProvider } from "./prefs";
+
+/**
+ * 自定义接口地址补全：容忍填到 /v1 或完整 /chat/completions，去掉尾斜杠。
+ * 没填返回空串，调用处报错提示去设置补全。
+ */
+export function normalizeCustomEndpoint(baseUrl: string): string {
+  const u = baseUrl.trim().replace(/\/+$/, "");
+  if (!u) return "";
+  return u.endsWith("/chat/completions") ? u : `${u}/chat/completions`;
+}
+
+const OPENAI_COMPAT: Partial<Record<AiProvider, string>> = {
+  zhipu: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+  qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+};
+
+export interface MealRecognition {
+  name: string;
+  protein: number;
+  note: string;
+}
+
+const PROMPT =
+  "这是我这一餐的照片。估算这餐的蛋白质总克数。" +
+  '只返回 JSON，不要任何其他文字：{"name":"食物名（简短中文）","protein":蛋白质克数数字,"note":"估算依据一句话"}';
+
+/** 从模型返回文本里抠出 JSON 并校验（容忍代码块包裹）。 */
+export function parseMealJson(text: string): MealRecognition {
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error("识别结果看不懂，手动填一下吧");
+  let obj: unknown;
+  try {
+    obj = JSON.parse(m[0]);
+  } catch {
+    throw new Error("识别结果看不懂，手动填一下吧");
+  }
+  const o = obj as Record<string, unknown>;
+  const protein = Number(o.protein);
+  if (!Number.isFinite(protein) || protein <= 0 || protein > 500) {
+    throw new Error("没估出蛋白质克数，手动填一下吧");
+  }
+  return {
+    name: typeof o.name === "string" && o.name.trim() ? o.name.trim() : "一餐",
+    protein: Math.round(protein),
+    note: typeof o.note === "string" ? o.note.trim() : "",
+  };
+}
+
+async function generate(
+  provider: AiProvider,
+  key: string,
+  model: string,
+  prompt: string,
+  base64Jpeg: string | null,
+  customBaseUrl = "",
+): Promise<string> {
+  if (provider === "custom") {
+    if (!normalizeCustomEndpoint(customBaseUrl)) {
+      throw new Error("先去设置 · AI 配置填自定义接口地址");
+    }
+    if (!model.trim()) throw new Error("先去设置 · AI 配置填自定义模型名");
+  }
+  const compatUrl =
+    provider === "custom" ? normalizeCustomEndpoint(customBaseUrl) : OPENAI_COMPAT[provider];
+  let res: Response;
+  try {
+    if (compatUrl) {
+      const content: unknown[] = [];
+      if (base64Jpeg) {
+        content.push({
+          type: "image_url",
+          image_url: { url: `data:image/jpeg;base64,${base64Jpeg}` },
+        });
+      }
+      content.push({ type: "text", text: prompt });
+      res = await fetch(compatUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content }],
+        }),
+      });
+    } else {
+      const parts: unknown[] = [];
+      if (base64Jpeg) {
+        parts.push({ inline_data: { mime_type: "image/jpeg", data: base64Jpeg } });
+      }
+      parts.push({ text: prompt });
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({ contents: [{ parts }] }),
+        },
+      );
+    }
+  } catch {
+    throw new Error("连不上 AI 服务，检查一下网络");
+  }
+  if (!res.ok) {
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      throw new Error("Key 或模型名不对，去设置里检查一下");
+    }
+    if (res.status === 429) throw new Error("免费额度用完了，稍后再试");
+    throw new Error(`AI 服务返回 ${res.status}，稍后再试`);
+  }
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  const text = compatUrl
+    ? data.choices?.[0]?.message?.content
+    : data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
+  if (!text) throw new Error("AI 没给出结果，稍后再试");
+  return text;
+}
+
+/** 拍照识别：base64 为压缩后的 JPEG（不带 data: 前缀）。 */
+export async function recognizeMealPhoto(
+  provider: AiProvider,
+  key: string,
+  model: string,
+  base64Jpeg: string,
+  customBaseUrl = "",
+): Promise<MealRecognition> {
+  return parseMealJson(await generate(provider, key, model, PROMPT, base64Jpeg, customBaseUrl));
+}
+
+/** 设置页「测试连接」：最小文本请求，通了不抛错。 */
+export async function testAiConnection(
+  provider: AiProvider,
+  key: string,
+  model: string,
+  customBaseUrl = "",
+): Promise<void> {
+  await generate(provider, key, model, "回复：好", null, customBaseUrl);
+}
+
+/** AI 教练文本对话：四家服务商统一入口，返回纯文本。 */
+export async function askAiCoach(
+  provider: AiProvider,
+  key: string,
+  model: string,
+  prompt: string,
+  customBaseUrl = "",
+): Promise<string> {
+  return (await generate(provider, key, model, prompt, null, customBaseUrl)).trim();
+}
+
+/** 选图压缩：最长边 1024、JPEG，返回 base64（不带前缀）。 */
+export async function fileToCompressedBase64(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("这张图读不出来，换一张试试"));
+      i.src = url;
+    });
+    const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("这张图处理不了，换一张试试");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.82).split(",")[1] ?? "";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

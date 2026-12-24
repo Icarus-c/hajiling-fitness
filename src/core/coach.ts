@@ -263,3 +263,57 @@ export function reviewText(state: AppState, now = new Date()): string {
   lines.push("哈基灵，帮我复盘一下这周，看看下周怎么调整。");
   return lines.join("\n");
 }
+
+/**
+ * AI 教练提示词：只发数据摘要（不塞全部原始记录），复用 coachReport 的
+ * review / diagnoses / advice 组织。用户在设置 AI 配置里选服务商后，
+ * 教练页点「让 AI 教练看看」时把这段发过去。
+ */
+export function aiCoachPrompt(state: AppState, now = new Date()): string {
+  const { review: r, diagnoses, advice } = coachReport(state, now);
+  const lines: string[] = [];
+  lines.push(
+    "你是我的健身教练，我在增肌。用中文像教练当面说话一样回复，给我下周的具体安排：" +
+      "练几次、主要动作各用多少重量做几次、每天吃多少蛋白质和热量。" +
+      "不超过 300 字，别说空话，别重复我给你的数据。",
+  );
+  lines.push("");
+  lines.push("我的情况摘要：");
+  lines.push(
+    `- 身高 ${state.settings.heightCm}cm，体重 ${r.latestWeight}kg，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg；计划每周 ${state.routines.length} 练（全身 A/B/C）。`,
+  );
+  const since28 = dateKey(addDays(now, -28));
+  const recent = state.sessions.filter((s) => s.date >= since28);
+  lines.push(
+    `- 最近 4 周训练 ${recent.length} 次（累计 ${state.sessions.length} 次），本周 ${r.doneSessions}/${r.plannedSessions} 次。`,
+  );
+  const withData = diagnoses.filter((d) => d.lastSummary);
+  if (withData.length) {
+    lines.push("- 各动作最近表现：");
+    withData.forEach((d) =>
+      lines.push(`  · ${d.name}【${d.label}】上次 ${d.lastDate} ${d.lastSummary}`),
+    );
+  } else {
+    lines.push("- 还没正式开练，没有动作数据，下周是第一周。");
+  }
+  const stuck = diagnoses.filter((d) => d.kind === "stuck");
+  if (stuck.length) lines.push(`- 卡住的动作：${stuck.map((d) => d.name).join("、")}。`);
+  const since7 = dateKey(addDays(now, -6));
+  const proteinByDay = new Map<string, number>();
+  state.food.forEach((f) => {
+    if (f.date >= since7) proteinByDay.set(f.date, (proteinByDay.get(f.date) || 0) + (+f.protein || 0));
+  });
+  const pvals = [...proteinByDay.values()];
+  lines.push(
+    pvals.length
+      ? `- 蛋白质近 7 天记了 ${pvals.length} 天，日均 ${avg(pvals)}g（目标 ${state.settings.proteinTarget}g/天）。`
+      : `- 蛋白质近 7 天没记录（目标 ${state.settings.proteinTarget}g/天）。`,
+  );
+  lines.push(
+    r.weightChange !== null
+      ? `- 体重趋势：周均 ${r.weightPrevWeekAvg} → ${r.weightWeekAvg}kg（${r.weightChange >= 0 ? "+" : ""}${r.weightChange}kg）。`
+      : "- 体重趋势：记录太少，算不出周均变化。",
+  );
+  lines.push(`- App 离线教练的建议：${advice.join(" ")}`);
+  return lines.join("\n");
+}

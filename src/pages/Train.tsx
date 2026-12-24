@@ -1,10 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { epley1RM, nextRoutine } from "../core/logic";
 import { WEEK } from "../core/seed";
 import type { ActiveEntry } from "../core/types";
 import { LedgerExercises } from "../components/bits";
 import { PlateSheet } from "../components/sheets";
 import { useApp } from "../store";
+import { loadPrefs } from "../core/prefs";
+import { coachReport } from "../core/coach";
+import { acquireKeepAwake, releaseKeepAwake } from "../native/feedback";
 
 function ExerciseCard({
   entry, index, onFly,
@@ -22,21 +25,21 @@ function ExerciseCard({
   return (
     <>
       <div className="exhead">
-        <div>
-          <h3 className="serif" style={{ fontSize: 20 }}>{index + 1}. {entry.name}</h3>
-          <div className="muted">{entry.note}</div>
+        <div className="exhead-main">
+          <h3 className="serif">{index + 1}. {entry.name}</h3>
+          <div className="muted exnote">{entry.note}</div>
         </div>
         <span className="tag ink">{entry.repsMin}–{entry.repsMax} 次</span>
       </div>
       <div className="suggest">
         <b>建议 {sug.weight}kg × {sug.reps} 次</b>
+        <span className="muted"> · 估算 1RM 约 {epley1RM(sug.weight, sug.reps)}kg</span>
         <br />{sug.reason}
-        <br />
-        <span className="muted">估算 1RM 约 {epley1RM(sug.weight, sug.reps)}kg</span>
       </div>
       <div className="sethead">
         <span>组</span><span>重量 kg</span><span>次数</span><span>RIR</span><span>打卡</span>
       </div>
+      <div className="setlist">
       {entry.sets.map((st, si) => (
         <div key={si}>
           <div className={`setrow${st.done ? " done" : ""}`}>
@@ -74,12 +77,13 @@ function ExerciseCard({
             </button>
           </div>
           {st.pr && (
-            <div style={{ padding: "6px 0" }}>
+            <div style={{ padding: "4px 0" }}>
               <span className="prbadge">PR</span> <b>{st.pr.type} {st.pr.value}</b>
             </div>
           )}
         </div>
       ))}
+      </div>
       <div className="chiprow">
         <button className="chip" onClick={() => addSet(index, true)}>+ 热身组</button>
         <button className="chip" onClick={() => addSet(index, false)}>+ 正式组</button>
@@ -112,16 +116,40 @@ function ExerciseCard({
 }
 
 export function TrainPage() {
-  const { state, go, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout } =
+  const { state, go, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday } =
     useApp();
   const [flying, setFlying] = useState<{ dir: 1 | -1 } | null>(null);
   const flyTimer = useRef<number | undefined>(undefined);
   const a = state.active;
+  const activeKey = a ? a.startedAt : null;
+  // 训练进行中且开了常亮偏好时申请 WakeLock，结束/离开训练页释放
+  useEffect(() => {
+    if (activeKey === null || !loadPrefs().keepAwake) return;
+    acquireKeepAwake();
+    return () => releaseKeepAwake();
+  }, [activeKey]);
 
   if (!a) {
     const next = nextRoutine(state.routines, new Date());
+    const advice = coachReport(state).advice.slice(0, 2);
+    const proteinLeft = Math.max(0, state.settings.proteinTarget - proteinToday);
     return (
-      <div className="card">
+      <div className="trainpre">
+      <div className="card coachnote">
+        <div className="coachnote-head">
+          <span className="seal fill">练</span>
+          <h3 className="serif">教练建议</h3>
+          <button className="coachnote-more" onClick={() => go("coach")}>本周复盘 →</button>
+        </div>
+        <ul className="coachnote-list">
+          {advice.map((t) => <li key={t}>{t}</li>)}
+          <li>{proteinLeft > 0
+            ? `今天蛋白质还差 ${proteinLeft}g，练完补一餐，把账记上。`
+            : "今天蛋白质已达标，练完正常吃一餐就行。"}</li>
+        </ul>
+      </div>
+      <div className="card trainstart">
+        <div className="cheer">冲冲冲！💪</div>
         <span className="tag">下一次 · {WEEK[next.weekday]}</span>
         <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>{next.name}</h2>
         <LedgerExercises routine={next} />
@@ -129,6 +157,7 @@ export function TrainPage() {
         <button className="btn" onClick={() => startWorkout(next.id)}>开始这一练</button>
         <div style={{ height: 10 }} />
         <button className="btn ghost" onClick={() => go("plan")}>换一套计划</button>
+      </div>
       </div>
     );
   }
@@ -153,14 +182,15 @@ export function TrainPage() {
   };
 
   return (
-    <>
-      <div className="row between" style={{ marginBottom: 12 }}>
+    <div className="trainpage">
+      <div className="trainhead">
         <button className="btn small ghost" onClick={() => go("home")}>← 返回</button>
-        <span className="serif" style={{ fontSize: 21, fontWeight: 900 }}>今日训练</span>
+        <span className="serif traintitle">
+          今日训练<span className="trainname"> · {a.name}</span>
+        </span>
         <span className="tag ink">已打卡 {doneSets} / {totalSets} 组</span>
       </div>
-      <h2 className="serif" style={{ margin: "0 0 4px", fontSize: 26 }}>{a.name}</h2>
-      <div className="bar" style={{ margin: "8px 0 14px" }}>
+      <div className="bar trainbar">
         <i style={{ width: `${totalSets ? Math.round((doneSets / totalSets) * 100) : 0}%` }} />
       </div>
       <div className="nextbar">
@@ -207,13 +237,14 @@ export function TrainPage() {
           );
         })}
       </div>
-      <div className="finishbar">
-        <button className="btn redbtn" onClick={() => finishWorkout()}>
+      <div className="finishrow">
+        <button className="btn ghost discardbtn" onClick={discardWorkout}>
+          放弃这场
+        </button>
+        <button className="btn redbtn finishbtn" onClick={() => finishWorkout()}>
           完成训练，记入账本
         </button>
       </div>
-      <div style={{ height: 10 }} />
-      <button className="btn ghost" onClick={discardWorkout}>放弃这场训练</button>
-    </>
+    </div>
   );
 }

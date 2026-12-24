@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { LocalNotifications } from "@capacitor/local-notifications";
+import { loadPrefs } from "../core/prefs";
 
 /**
  * 原生能力封装：App 内走 Capacitor 插件，Web 自动降级。
@@ -12,6 +13,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 const isNative = () => Capacitor.isNativePlatform();
 
 export async function vibrateTap(): Promise<void> {
+  if (!loadPrefs().vibration) return;
   if (isNative()) {
     try { await Haptics.impact({ style: ImpactStyle.Light }); } catch { /* 静默 */ }
   } else if (navigator.vibrate) {
@@ -20,6 +22,7 @@ export async function vibrateTap(): Promise<void> {
 }
 
 export async function vibrateRestDone(): Promise<void> {
+  if (!loadPrefs().vibration) return;
   if (isNative()) {
     try {
       await Haptics.impact({ style: ImpactStyle.Heavy });
@@ -70,4 +73,51 @@ export async function cancelRestNotification(): Promise<void> {
   try {
     await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIFICATION_ID }] });
   } catch { /* 静默 */ }
+}
+
+/**
+ * 训练时屏幕常亮：navigator.wakeLock（Web 与 Capacitor WebView 均可尝试），
+ * 不支持或申请失败静默降级。页面切后台时系统会自动释放，回到前台需重新申请，
+ * 这里监听 visibilitychange 在仍处于训练中时补申请。
+ */
+interface WakeLockSentinelLike {
+  released: boolean;
+  release: () => Promise<void>;
+  addEventListener?: (type: string, cb: () => void) => void;
+}
+
+let wakeSentinel: WakeLockSentinelLike | null = null;
+let wakeWanted = false;
+
+async function requestWakeLock(): Promise<void> {
+  try {
+    const wl = (navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> };
+    }).wakeLock;
+    if (!wl) return;
+    wakeSentinel = await wl.request("screen");
+    wakeSentinel.addEventListener?.("release", () => { wakeSentinel = null; });
+  } catch {
+    wakeSentinel = null; /* 静默降级：照常息屏 */
+  }
+}
+
+function onVisibilityForWake(): void {
+  if (wakeWanted && document.visibilityState === "visible" && !wakeSentinel) {
+    void requestWakeLock();
+  }
+}
+
+export function acquireKeepAwake(): void {
+  wakeWanted = true;
+  document.addEventListener("visibilitychange", onVisibilityForWake);
+  void requestWakeLock();
+}
+
+export function releaseKeepAwake(): void {
+  wakeWanted = false;
+  document.removeEventListener("visibilitychange", onVisibilityForWake);
+  const s = wakeSentinel;
+  wakeSentinel = null;
+  if (s && !s.released) void s.release().catch(() => { /* 静默 */ });
 }

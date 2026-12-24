@@ -1,4 +1,9 @@
-import { dailyQuote, WEEK } from "./core/seed";
+import { useEffect, useState } from "react";
+import { loadCoachSeen, shouldShowCoachBadge } from "./core/coachBadge";
+import { loadPrefs } from "./core/prefs";
+import { loadThemeMode, resolveTheme, setThemeMode, systemPrefersDark } from "./core/theme";
+import { dailyQuote } from "./core/seed";
+import { LOGO_DATA_URI } from "./core/logo";
 import { GlassTabBar } from "./components/GlassTabBar";
 import { RestTimer, SheetHost, Toast } from "./components/bits";
 import { CoachPage } from "./pages/Coach";
@@ -6,6 +11,7 @@ import { FoodPage } from "./pages/Food";
 import { HomePage } from "./pages/Home";
 import { MorePage } from "./pages/More";
 import { PlanPage } from "./pages/Plan";
+import { SettingsPage } from "./pages/Settings";
 import { TrainPage } from "./pages/Train";
 import { AppProvider, useApp, type Page } from "./store";
 
@@ -13,31 +19,78 @@ const PAGE_TITLES: Partial<Record<Page, string>> = {
   plan: "训练计划",
   food: "饮食账本",
   more: "附录 · 更多",
+  settings: "设置",
 };
+
+function Splash() {
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setGone(true), 1250);
+    return () => window.clearTimeout(t);
+  }, []);
+  if (gone) return null;
+  return (
+    <div className="splash" aria-hidden="true">
+      <img className="splash-logo" src={LOGO_DATA_URI} alt="" />
+      <div className="splash-word serif">健身手账 · 55.2 → 65.2kg</div>
+      
+    </div>
+  );
+}
 
 function Masthead() {
   const { page, go, state } = useApp();
-  const d = new Date();
-  const dow = ((d.getDay() + 6) % 7) + 1;
-  const dateLine = `${d.getMonth() + 1} 月 ${d.getDate()} 日 · ${WEEK[dow]}`;
+  const [resolved, setResolved] = useState(() =>
+    resolveTheme(loadThemeMode(), systemPrefersDark()),
+  );
+  const toggleTheme = () => {
+    const next = resolved === "dark" ? "light" : "dark";
+    setResolved(setThemeMode(next));
+  };
 
   if (page === "home") {
     return (
       <header>
         <div className="masthead">
           <div className="topline">
-            <span>
-              <span className="pulsedot" />
-              &nbsp; {dateLine} · {state.settings.heightCm}cm
+            <span className="mastbrand serif"><img className="mastlogo" src={LOGO_DATA_URI} alt="" />二十斤</span>
+            <span className="topline-actions">
+              {/* 教练入口：首页最顶部，朱砂印章按钮；有新建议时叠流动玻璃徽章 */}
+              <span className="coachwrap">
+                <button className="coachbtn" onClick={() => go("coach")}>教练</button>
+                {shouldShowCoachBadge(state, loadCoachSeen()) && (
+                  <span className="glassbadge">新建议</span>
+                )}
+              </span>
+              {/* 主题快捷切换：教练章与设置齿轮之间，太阳/月亮玻璃钮 */}
+              <button
+                className="gearbtn themebtn"
+                onClick={toggleTheme}
+                aria-label={resolved === "dark" ? "切换到浅色" : "切换到深色"}
+              >
+                <span className={`miniporthole ${resolved}`} aria-hidden="true">
+                  <span className="miniporthole-sky" />
+                  <span className="miniporthole-shade" />
+                </span>
+              </button>
+              <button
+                className="gearbtn"
+                onClick={() => go("settings")}
+                aria-label="设置"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3.2" />
+                  <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" />
+                </svg>
+              </button>
             </span>
-            {/* 教练入口：首页最顶部，朱砂印章按钮；底栏五格不变 */}
-            <button className="coachbtn" onClick={() => go("coach")}>教练</button>
           </div>
-          <h1 className="serif quote">
-            {dailyQuote()}
-            <span className="period">。</span>
-          </h1>
-          <div className="quotetag">二十斤</div>
+          {loadPrefs().showQuote && (
+            <h1 className="serif quote">
+              {dailyQuote()}
+              <span className="period">。</span>
+            </h1>
+          )}
         </div>
       </header>
     );
@@ -66,6 +119,7 @@ function Pages() {
       {page === "food" && <FoodPage />}
       {page === "more" && <MorePage />}
       {page === "coach" && <CoachPage />}
+      {page === "settings" && <SettingsPage />}
     </main>
   );
 }
@@ -74,6 +128,7 @@ export default function App() {
   return (
     <AppProvider>
       <div id="app">
+      <Splash />
         <Masthead />
         <Pages />
         <footer className="note">

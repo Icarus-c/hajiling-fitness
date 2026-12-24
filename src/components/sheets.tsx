@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { plateCalc } from "../core/logic";
 import { APP_VERSION, WEEK } from "../core/seed";
 import { useApp } from "../store";
+import {
+  convertWeight, formatWeight, fromDisplayWeight, loadPrefs, unitLabel,
+  providerKey, providerModel,
+} from "../core/prefs";
+import { fileToCompressedBase64, recognizeMealPhoto } from "../core/ai";
 
 export function TrendSVG() {
   const { state } = useApp();
@@ -17,7 +22,7 @@ export function TrendSVG() {
   return (
     <svg className="trend" viewBox="0 0 320 90">
       <line x1="10" x2="310" y1={ty} y2={ty} stroke="#b23a2e" strokeDasharray="5 5" />
-      <polyline points={pts} fill="none" stroke="#241b12" strokeWidth="3" />
+      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="3" />
     </svg>
   );
 }
@@ -26,11 +31,62 @@ export function FoodSheet() {
   const { addFood, toast } = useApp();
   const [name, setName] = useState("");
   const [protein, setProtein] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { nameRef.current?.focus(); }, []);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const prefs = loadPrefs();
+  useEffect(() => { if (prefs.mealMode === "manual") nameRef.current?.focus(); }, []);
+  const onPhoto = async (f: File) => {
+    const p = loadPrefs();
+    if (!providerKey(p)) { toast("先去设置 · AI 配置填 API Key"); return; }
+    setBusy(true);
+    try {
+      const b64 = await fileToCompressedBase64(f);
+      const r = await recognizeMealPhoto(p.provider, providerKey(p), providerModel(p), b64, p.customBaseUrl);
+      setName(r.name);
+      setProtein(String(r.protein));
+      setNote(r.note);
+      toast("识别好了，核对一下再记上");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "识别失败，先手填吧");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
       <h2 className="serif">记一餐</h2>
+      {prefs.mealMode === "photo" && (
+        <>
+          <button
+            className="btn foodphoto"
+            disabled={busy}
+            onClick={() => {
+              if (!providerKey(loadPrefs())) {
+                toast("先去设置 · AI 配置填 API Key");
+                return;
+              }
+              photoRef.current?.click();
+            }}
+          >
+            {busy ? "识别中…" : "📷 拍照 / 选图识别"}
+          </button>
+          <input
+            type="file"
+            ref={photoRef}
+            accept="image/*"
+            capture="environment"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void onPhoto(f);
+              e.target.value = "";
+            }}
+          />
+          {note && <p className="foodnote">估算依据：{note}</p>}
+        </>
+      )}
       <label>吃了什么</label>
       <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder="如：鸡胸肉饭" />
       <div style={{ height: 10 }} />
@@ -51,18 +107,26 @@ export function FoodSheet() {
 
 export function WeightSheet() {
   const { latestWeight, saveWeight, toast } = useApp();
-  const [val, setVal] = useState(String(latestWeight));
+  const unit = loadPrefs().unit;
+  const [val, setVal] = useState(String(convertWeight(latestWeight, unit)));
   return (
     <>
       <h2 className="serif">记体重</h2>
-      <label>体重（kg）</label>
-      <input type="number" min="30" max="200" step="0.1" value={val} onChange={(e) => setVal(e.target.value)} />
+      <label>体重（{unitLabel(unit)}）</label>
+      <input
+        type="number"
+        min={unit === "jin" ? 60 : 30}
+        max={unit === "jin" ? 400 : 200}
+        step={unit === "jin" ? 0.2 : 0.1}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+      />
       <div style={{ height: 14 }} />
       <button
         className="btn redbtn"
         onClick={() => {
-          const w = +val;
-          if (!(w > 0)) { toast("填一下体重"); return; }
+          const w = fromDisplayWeight(+val, unit);
+          if (!(w >= 30 && w <= 200)) { toast("填一下体重"); return; }
           saveWeight(w);
         }}
       >记上</button>
@@ -78,8 +142,8 @@ export function TrendSheet() {
       <div className="sheettitle serif">趋势与设置<span className="period">。</span></div>
       <TrendSVG />
       <ul className="ledger">
-        <li><span>当前体重</span><span className="dots" /><span className="val">{latestWeight} kg</span></li>
-        <li><span>目标体重</span><span className="dots" /><span className="val">{state.settings.targetWeight} kg</span></li>
+        <li><span>当前体重</span><span className="dots" /><span className="val">{formatWeight(latestWeight, loadPrefs().unit)}</span></li>
+        <li><span>目标体重</span><span className="dots" /><span className="val">{formatWeight(state.settings.targetWeight, loadPrefs().unit)}</span></li>
         <li><span>身高</span><span className="dots" /><span className="val">{state.settings.heightCm} cm</span></li>
         <li><span>蛋白质目标</span><span className="dots" /><span className="val">{state.settings.proteinTarget} g/天</span></li>
         <li><span>组间休息</span><span className="dots" /><span className="val">{state.settings.restSec} 秒</span></li>
@@ -155,7 +219,7 @@ export function QuickLogSheet() {
         <button className="tile" onClick={() => openSheet(<WeightSheet />)}>
           <svg className="ic-red" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v3M5 6h14M12 6v12M8 21h8M5 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L5 6zM19 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L19 6z" /></svg>
           <div className="t serif">记体重</div>
-          <div className="s">现在 {latestWeight} kg · 目标 {state.settings.targetWeight}</div>
+          <div className="s">现在 {formatWeight(latestWeight, loadPrefs().unit)} · 目标 {formatWeight(state.settings.targetWeight, loadPrefs().unit)}</div>
         </button>
         <button className="tile" onClick={() => openSheet(<FoodSheet />)}>
           <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 3c3.2 0 6.5 5.2 6.5 10a6.5 6.5 0 1 1-13 0C5.5 8.2 8.8 3 12 3z" /><circle cx="12" cy="13.5" r="3" /></svg>

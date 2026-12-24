@@ -1,16 +1,47 @@
-import { useMemo, useState } from "react";
-import { coachReport, reviewText } from "../core/coach";
+import { useEffect, useMemo, useState } from "react";
+import { markCoachSeen } from "../core/coachBadge";
+import { aiCoachPrompt, coachReport, reviewText } from "../core/coach";
+import { askAiCoach } from "../core/ai";
 import { useApp } from "../store";
+import { convertWeight, formatWeight, loadPrefs, providerKey, providerModel, unitLabel } from "../core/prefs";
 
 /**
- * 教练页：离线规则教练（本地计算，不接 AI API）+ 找哈基灵复盘（复制文本）。
- * 入口在首页刊头 topline 右侧的「教练」印章按钮，底栏五格不变。
+ * 教练页：离线规则教练（本地计算）+ 找哈基灵复盘（复制文本）。
+ * 设置 · AI 配置里切到 AI 教练后，顶部多一张卡，用所选服务商生成建议；
+ * 离线模式与原来完全一致。入口在首页刊头「教练」印章按钮，底栏五格不变。
  */
 export function CoachPage() {
   const { state, go, toast } = useApp();
   const report = useMemo(() => coachReport(state), [state]);
+  const prefs = loadPrefs();
+  const unit = prefs.unit;
+  const [aiText, setAiText] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const askAi = async () => {
+    if (aiLoading) return;
+    if (!providerKey(prefs)) { toast("先去设置 · AI 配置填 API Key"); return; }
+    if (prefs.provider === "custom" && !prefs.customBaseUrl.trim()) {
+      toast("先去设置 · AI 配置填接口地址"); return;
+    }
+    if (prefs.provider === "custom" && !providerModel(prefs).trim()) {
+      toast("先去设置 · AI 配置填模型名"); return;
+    }
+    setAiLoading(true);
+    try {
+      setAiText(await askAiCoach(
+        prefs.provider, providerKey(prefs), providerModel(prefs),
+        aiCoachPrompt(state), prefs.customBaseUrl,
+      ));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "AI 教练没回话，先看离线建议吧");
+    } finally {
+      setAiLoading(false);
+    }
+  };
   const { review: r, diagnoses, advice } = report;
   const [copied, setCopied] = useState(false);
+  // 进教练页即视为看过，清除首页「新建议」徽章
+  useEffect(() => { markCoachSeen(); }, []);
   const text = useMemo(() => reviewText(state), [state]);
 
   const copyReview = async () => {
@@ -28,8 +59,23 @@ export function CoachPage() {
       <div className="row between" style={{ marginBottom: 12 }}>
         <button className="btn small ghost" onClick={() => go("home")}>← 返回</button>
         <span className="serif" style={{ fontSize: 21, fontWeight: 900 }}>教练</span>
-        <span className="tag ink">离线规则 · 不联网</span>
+        <span className="tag ink">{prefs.coachMode === "ai" ? "AI 教练 · 联网" : "离线规则 · 不联网"}</span>
       </div>
+
+      {prefs.coachMode === "ai" && (
+        <div className="card">
+          <h3 className="serif" style={{ marginTop: 0 }}>AI 教练</h3>
+          {aiText && (
+            <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, marginTop: 0 }}>{aiText}</p>
+          )}
+          <button className="btn redbtn" onClick={askAi} disabled={aiLoading}>
+            {aiLoading ? "教练思考中…" : aiText ? "重新生成" : "让 AI 教练看看"}
+          </button>
+          <p className="muted" style={{ marginBottom: 0, fontSize: 12.5 }}>
+            会把你的训练饮食摘要发给设置里选的 AI 服务商生成建议，不发原始记录。
+          </p>
+        </div>
+      )}
 
       <div className="card">
         <div className="row between">
@@ -60,18 +106,18 @@ export function CoachPage() {
           <div className="reviewcell">
             <div className="lab">体重周均</div>
             <div className="val serif">
-              {r.weightWeekAvg !== null ? `${r.weightWeekAvg}kg` : "—"}
+              {r.weightWeekAvg !== null ? formatWeight(r.weightWeekAvg, unit) : "—"}
             </div>
             <div className="sub">
               {r.weightChange !== null
-                ? `上周 ${r.weightPrevWeekAvg}kg，${r.weightChange >= 0 ? "+" : ""}${r.weightChange}kg`
+                ? `上周 ${formatWeight(r.weightPrevWeekAvg ?? 0, unit)}，${r.weightChange >= 0 ? "+" : ""}${convertWeight(r.weightChange, unit)}${unitLabel(unit)}`
                 : "记录太少，算不出周均"}
             </div>
           </div>
           <div className="reviewcell">
             <div className="lab">距目标</div>
-            <div className="val serif">{r.gapToTarget}<small style={{ fontSize: 14 }}> kg</small></div>
-            <div className="sub">当前 {r.latestWeight}kg → 目标 {r.targetWeight}kg</div>
+            <div className="val serif">{convertWeight(r.gapToTarget, unit)}<small style={{ fontSize: 14 }}> {unitLabel(unit)}</small></div>
+            <div className="sub">当前 {formatWeight(r.latestWeight, unit)} → 目标 {formatWeight(r.targetWeight, unit)}</div>
           </div>
         </div>
       </div>

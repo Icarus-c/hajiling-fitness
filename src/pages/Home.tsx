@@ -4,6 +4,7 @@ import type { Routine } from "../core/types";
 import { CountUp, LedgerExercises } from "../components/bits";
 import { FoodSheet, WeightSheet } from "../components/sheets";
 import { useApp } from "../store";
+import { convertWeight, formatWeight, loadPrefs, unitLabel } from "../core/prefs";
 
 function WeekCalendar({ next, isDay }: { next: Routine; isDay: boolean }) {
   const { state } = useApp();
@@ -52,6 +53,7 @@ export function HomePage() {
   const target = state.settings.proteinTarget;
   const pct = Math.min(100, Math.round((p / target) * 100));
   const tw = state.settings.targetWeight;
+  const unit = loadPrefs().unit;
   const wpct = Math.max(0, Math.min(100, Math.round(((w - 50) / (tw - 50)) * 100)));
   const weekStart = new Date(now);
   weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7));
@@ -82,7 +84,7 @@ export function HomePage() {
           </div>
           <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>{next.name}</h2>
           <LedgerExercises routine={next} />
-          <p className="muted">打开就预填建议重量与次数，并写明理由。首次按 {w}kg 体重保守估算。</p>
+          <p className="muted">打开就预填建议重量与次数，并写明理由。首次按 {formatWeight(w, unit)} 体重保守估算。</p>
           <button className="btn" onClick={() => startWorkout(next.id)}>
             {isDay ? "开始今日训练" : "提前开始这一练"}
           </button>
@@ -92,18 +94,18 @@ export function HomePage() {
         <div className="row between">
           <span className="mono" style={{ fontSize: 11, color: "#cdbfa6" }}>体重 BODYWEIGHT</span>
           <span className="seal fill serif" style={{ width: "auto", padding: "0 10px", fontSize: 14 }}>
-            目标 {tw}kg
+            目标 {formatWeight(tw, unit)}
           </span>
         </div>
         <div className="serif" style={{ fontSize: 56, fontWeight: 900, lineHeight: 1.15 }}>
-          <CountUp value={w} decimals={1} />
-          <small style={{ fontSize: 18 }}> kg</small>
+          <CountUp value={convertWeight(w, unit)} decimals={1} />
+          <small style={{ fontSize: 18 }}> {unitLabel(unit)}</small>
         </div>
         <div className="bar" style={{ background: "rgba(250,245,233,.18)", borderColor: "transparent" }}>
           <i style={{ width: `${wpct}%` }} />
         </div>
         <p className="muted">
-          {state.settings.heightCm}cm · 还差 {Math.round((tw - w) * 10) / 10}kg，看周平均不看单日涨跌。
+          {state.settings.heightCm}cm · 还差 {formatWeight(Math.round((tw - w) * 10) / 10, unit)}，看周平均不看单日涨跌。
         </p>
         <button className="btn redbtn" onClick={() => openSheet(<WeightSheet />)}>记一次体重</button>
       </div>

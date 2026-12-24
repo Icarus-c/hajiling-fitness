@@ -1,0 +1,184 @@
+/**
+ * 界面偏好（与训练数据分开存）：独立 localStorage 键，JSON 对象。
+ * 读不到 / 坏 JSON / 字段类型不对时逐项回退默认值，绝不抛错。
+ */
+
+export const PREFS_KEY = "hajiling-fitness-prefs";
+
+export type WeightUnit = "kg" | "jin";
+
+/** 记一餐方式：手填 / 拍照识别（Gemini） */
+export type MealMode = "manual" | "photo";
+
+/** 教练模式：离线规则（本地）/ AI 教练（用 AI 配置章的服务商和 Key） */
+export type CoachMode = "offline" | "ai";
+
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+/** AI 服务商：智谱 GLM（默认，免费）/ 通义千问 / Gemini / 自定义（OpenAI 兼容） */
+export type AiProvider = "zhipu" | "qwen" | "gemini" | "custom";
+
+export const DEFAULT_MODELS: Record<AiProvider, string> = {
+  zhipu: "glm-4v-flash",
+  qwen: "qwen-vl-max",
+  gemini: DEFAULT_GEMINI_MODEL,
+  custom: "",
+};
+
+export interface Prefs {
+  /** 首页励志语大标题 */
+  showQuote: boolean;
+  /** 计时振动（打卡轻震 + 休息结束震动） */
+  vibration: boolean;
+  /** 训练时屏幕常亮 */
+  keepAwake: boolean;
+  /** 训练日提醒（先只存开关，通知开练后接入） */
+  workoutReminder: boolean;
+  /** 体重显示单位（数据仍按 kg 存） */
+  unit: WeightUnit;
+  /** 记一餐方式 */
+  mealMode: MealMode;
+  /** 教练模式 */
+  coachMode: CoachMode;
+  /** AI 服务商 */
+  provider: AiProvider;
+  /** 各服务商 API Key，只存本机，绝不进导出备份/日志 */
+  zhipuKey: string;
+  qwenKey: string;
+  geminiKey: string;
+  customKey: string;
+  /** 各服务商模型名（切换服务商各自保留，可改） */
+  zhipuModel: string;
+  qwenModel: string;
+  geminiModel: string;
+  /** 自定义模型名（默认空，不回填假名） */
+  customModel: string;
+  /** 自定义 OpenAI 兼容接口地址（默认空） */
+  customBaseUrl: string;
+}
+
+export const DEFAULT_PREFS: Prefs = {
+  showQuote: true,
+  vibration: true,
+  keepAwake: false,
+  workoutReminder: false,
+  unit: "kg",
+  mealMode: "manual",
+  coachMode: "offline",
+  provider: "zhipu",
+  zhipuKey: "",
+  qwenKey: "",
+  geminiKey: "",
+  customKey: "",
+  zhipuModel: DEFAULT_MODELS.zhipu,
+  qwenModel: DEFAULT_MODELS.qwen,
+  geminiModel: DEFAULT_GEMINI_MODEL,
+  customModel: "",
+  customBaseUrl: "",
+};
+
+function modelOr(v: unknown, fallback: string): string {
+  return typeof v === "string" && v.trim() ? v.trim() : fallback;
+}
+
+function boolOr(v: unknown, fallback: boolean): boolean {
+  return typeof v === "boolean" ? v : fallback;
+}
+
+/** 把任意存下来的原始字符串解析成合法 Prefs（坏数据逐项回退）。 */
+export function parsePrefs(raw: string | null): Prefs {
+  if (!raw) return { ...DEFAULT_PREFS };
+  let obj: unknown;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    return { ...DEFAULT_PREFS };
+  }
+  const o = obj as Record<string, unknown>;
+  return {
+    showQuote: boolOr(o.showQuote, DEFAULT_PREFS.showQuote),
+    vibration: boolOr(o.vibration, DEFAULT_PREFS.vibration),
+    keepAwake: boolOr(o.keepAwake, DEFAULT_PREFS.keepAwake),
+    workoutReminder: boolOr(o.workoutReminder, DEFAULT_PREFS.workoutReminder),
+    unit: o.unit === "jin" ? "jin" : "kg",
+    mealMode: o.mealMode === "photo" ? "photo" : "manual",
+    coachMode: o.coachMode === "ai" ? "ai" : "offline",
+    provider:
+      o.provider === "qwen" || o.provider === "gemini" || o.provider === "custom"
+        ? o.provider
+        : "zhipu",
+    zhipuKey: typeof o.zhipuKey === "string" ? o.zhipuKey.trim() : "",
+    qwenKey: typeof o.qwenKey === "string" ? o.qwenKey.trim() : "",
+    geminiKey: typeof o.geminiKey === "string" ? o.geminiKey.trim() : "",
+    customKey: typeof o.customKey === "string" ? o.customKey.trim() : "",
+    zhipuModel: modelOr(o.zhipuModel, DEFAULT_MODELS.zhipu),
+    qwenModel: modelOr(o.qwenModel, DEFAULT_MODELS.qwen),
+    geminiModel: modelOr(o.geminiModel, DEFAULT_GEMINI_MODEL),
+    customModel: typeof o.customModel === "string" ? o.customModel.trim() : "",
+    customBaseUrl: typeof o.customBaseUrl === "string" ? o.customBaseUrl.trim() : "",
+  };
+}
+
+export function loadPrefs(): Prefs {
+  try {
+    return parsePrefs(localStorage.getItem(PREFS_KEY));
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
+
+export function savePrefs(prefs: Prefs): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* 存不下就静默，本次会话内仍由 React state 持有 */
+  }
+}
+
+/** 合并更新并落盘，返回新 Prefs。 */
+export function updatePrefs(patch: Partial<Prefs>): Prefs {
+  const next = { ...loadPrefs(), ...patch };
+  savePrefs(next);
+  return next;
+}
+
+/** kg 数值按显示单位换算（斤 = kg × 2），保留一位小数。 */
+export function convertWeight(kg: number, unit: WeightUnit): number {
+  const v = unit === "jin" ? kg * 2 : kg;
+  return Math.round(v * 10) / 10;
+}
+
+/**
+ * 显示单位的输入值换回 kg 存储（斤 ÷ 2）。
+ * 保留两位小数：130.5 斤 → 65.25kg，再显示仍是 130.5，不跳字。
+ */
+export function fromDisplayWeight(v: number, unit: WeightUnit): number {
+  const kg = unit === "jin" ? v / 2 : v;
+  return Math.round(kg * 100) / 100;
+}
+
+export function unitLabel(unit: WeightUnit): string {
+  return unit === "jin" ? "斤" : "kg";
+}
+
+/** 「55.2 kg」/「110.4 斤」 */
+export function formatWeight(kg: number, unit: WeightUnit): string {
+  return `${convertWeight(kg, unit)} ${unitLabel(unit)}`;
+}
+
+/** 当前服务商的 Key / 模型名（设置与识别共用）。 */
+export function providerKey(p: Prefs): string {
+  return p.provider === "zhipu" ? p.zhipuKey
+    : p.provider === "qwen" ? p.qwenKey
+    : p.provider === "gemini" ? p.geminiKey
+    : p.customKey;
+}
+export function providerModel(p: Prefs): string {
+  return p.provider === "zhipu" ? p.zhipuModel
+    : p.provider === "qwen" ? p.qwenModel
+    : p.provider === "gemini" ? p.geminiModel
+    : p.customModel;
+}

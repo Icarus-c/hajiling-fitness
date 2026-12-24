@@ -5,13 +5,13 @@ import {
 import { detectPR, suggest } from "./core/logic";
 import { parseOpenGym, toOpenGymPlan, type OpenGymFile } from "./core/opengym";
 import { todayStr } from "./core/seed";
-import type { AppState } from "./core/types";
+import type { AppState, Settings } from "./core/types";
 import { repository } from "./data/repository";
 import {
   cancelRestNotification, scheduleRestNotification, vibrateRestDone, vibrateTap,
 } from "./native/feedback";
 
-export type Page = "home" | "plan" | "train" | "food" | "more" | "coach";
+export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings";
 
 interface TimerState {
   endAt: number;
@@ -46,6 +46,7 @@ interface AppContextValue {
   addFood: (name: string, protein: number) => void;
   deleteFood: (id: number) => void;
   saveWeight: (w: number) => void;
+  updateSettings: (patch: Partial<Settings>) => void;
   importOpenGym: (file: File) => void;
   exportOpenGym: () => void;
   exportBackup: () => void;
@@ -389,6 +390,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast(`体重记上了：${w}kg`);
   }, [update, closeSheet, toast]);
 
+  /* ---------- 设置 ---------- */
+  const updateSettings = useCallback((patch: Partial<Settings>) => {
+    update((draft) => { Object.assign(draft.settings, patch); });
+  }, [update]);
+
   /* ---------- 导入导出 ---------- */
   const importOpenGym = useCallback((file: File) => {
     file.text().then((t) => {
@@ -428,7 +434,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startWorkout, toggleSet, setField, addSet, advanceAfterFly,
     finishWorkout, discardWorkout,
     addFood, deleteFood, saveWeight,
-    importOpenGym, exportOpenGym, exportBackup,
+    updateSettings, importOpenGym, exportOpenGym, exportBackup,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

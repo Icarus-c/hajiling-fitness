@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coachReport, diagnoseExercises, reviewText, weekReview } from "../src/core/coach";
+import { aiCoachPrompt, coachReport, diagnoseExercises, reviewText, weekReview } from "../src/core/coach";
 import { SEED_ROUTINES, seedState } from "../src/core/seed";
 import type { AppState, Session, SetEntry } from "../src/core/types";
 
@@ -91,5 +91,16 @@ describe("教练：达标场景", () => {
     expect(text).toContain("健身周复盘");
     expect(text).toContain("杠铃深蹲【可加重】");
     expect(text).toContain("哈基灵，帮我复盘");
+  });
+});
+
+describe("AI 教练提示词", () => {
+  it("只发摘要：含身高目标与字数要求，不塞原始记录", () => {
+    const s = seedState();
+    const prompt = aiCoachPrompt(s, new Date(2027, 0, 6));
+    expect(prompt).toContain("300 字");
+    expect(prompt).toContain(`${s.settings.heightCm}cm`);
+    expect(prompt).toContain("目标");
+    expect(prompt.length).toBeLessThan(1500);
   });
 });

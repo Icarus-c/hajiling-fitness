@@ -13,7 +13,8 @@ export function FoodPage() {
   const list = state.food.filter((f) => f.date === todayStr());
   return (
     <>
-      <div className="card dark">
+      <div className="card dark" style={{ position: "relative" }}>
+        <div className="cheer cheer-inside">好吃就是没味</div>
         <span className="tag">今日蛋白质</span>
         <div className="big serif" style={{ margin: "8px 0" }}>
           {p}<small style={{ fontSize: 16 }}> / {target} g</small>
