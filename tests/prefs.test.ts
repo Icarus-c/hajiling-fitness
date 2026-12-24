@@ -65,7 +65,7 @@ describe("prefs 默认值与容错", () => {
     expect(p.mealMode).toBe("manual");
     expect(p.provider).toBe("zhipu");
     expect(p.zhipuKey).toBe("");
-    expect(p.qwenModel).toBe("qwen-vl-max");
+    expect(p.qwenModel).toBe("qwen3-vl-plus");
     expect(p.geminiModel).toBe("gemini-2.5-flash");
     expect(p.zhipuModel).toBe("glm-4v-flash");
   });
@@ -173,7 +173,7 @@ describe("体重单位换算", () => {
     }));
     expect(p.coachProvider).toBe("zhipu");
     expect(p.coachZhipuKey).toBe("");
-    expect(p.coachQwenModel).toBe("qwen-vl-max");
+    expect(p.coachQwenModel).toBe("qwen3-vl-plus");
     expect(p.coachCustomModel).toBe("");
     expect(p.coachCustomBaseUrl).toBe("");
     expect(DEFAULT_PREFS.coachProvider).toBe("zhipu");

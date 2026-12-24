@@ -5,7 +5,10 @@ import {
 import { detectPR, suggest } from "./core/logic";
 import { parseOpenGym, toOpenGymPlan, type OpenGymFile } from "./core/opengym";
 import { parsePlanImport } from "./core/planImport";
+import { decideAfterSet, sanitizeSupersets, supersetLabel } from "./core/superset";
 import { loadPrefs, updatePrefs } from "./core/prefs";
+import { cooldownPlan } from "./core/warmup";
+import { CheckList } from "./components/warmup";
 import { todayStr } from "./core/seed";
 import type { AppState, Routine, Settings } from "./core/types";
 import { repository } from "./data/repository";
@@ -16,11 +19,12 @@ import {
   hideIsland, islandContentForWorkout, showTrainingIsland,
 } from "./native/island";
 
-export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings";
+export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings" | "muscle" | "tutorial" | "library" | "superset" | "stats";
 
 interface TimerState {
   endAt: number;
   leftSec: number;
+  totalSec: number;
 }
 
 interface AppContextValue {
@@ -144,7 +148,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startTimer = useCallback((sec: number) => {
-    setTimer({ endAt: Date.now() + sec * 1000, leftSec: sec });
+    setTimer({ endAt: Date.now() + sec * 1000, leftSec: sec, totalSec: sec });
     void scheduleRestNotification(sec);
   }, []);
 
@@ -155,7 +159,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (left <= 0) {
         window.clearInterval(int);
         setTimer(null);
-        toast("休息结束，下一组");
+        toast("休息结束，开始下一组");
         void vibrateRestDone();
       } else {
         setTimer((t) => (t ? { ...t, leftSec: left } : t));
@@ -191,7 +195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!t) return t;
       const endAt = t.endAt + 30000;
       void scheduleRestNotification(Math.max(1, Math.round((endAt - Date.now()) / 1000)));
-      return { endAt, leftSec: Math.round((endAt - Date.now()) / 1000) };
+      return { endAt, leftSec: Math.round((endAt - Date.now()) / 1000), totalSec: t.totalSec + 30 };
     });
   }, []);
 
@@ -215,10 +219,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name: r.name,
           date: todayStr(),
           startedAt: Date.now(),
-          entries: r.exercises.map((e) => {
+          entries: sanitizeSupersets(r.exercises).map((e) => {
             const sug = suggest(e, draft.sessions, bw);
             return {
               exId: e.exId, name: e.name, note: e.note,
+              ...(e.supersetWith ? { supersetWith: true } : {}),
               repsMin: e.repsMin, repsMax: e.repsMax, inc: e.inc,
               suggestion: sug,
               sets: Array.from({ length: e.sets }, () => ({
@@ -262,11 +267,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     if (nowDone) {
       void vibrateTap();
-      if (!set.warmup) startTimer(cur.settings.restSec);
-      if (prMsg) toast(prMsg);
+      // 超级组：A1 打卡不休息直接切 A2 连做；A2 打卡才休息并切回 A1
+      const decision = !set.warmup && cur.active
+        ? decideAfterSet(cur.active.entries, ei)
+        : { rest: !set.warmup, nextIndex: null };
+      if (decision.rest && !set.warmup) startTimer(cur.settings.restSec);
+      if (!decision.rest) stopTimer();
+      if (decision.nextIndex !== null && cur.active) {
+        const label = supersetLabel(cur.active.entries, decision.nextIndex);
+        setTrainIndex(decision.nextIndex);
+        toast(decision.rest
+          ? `超级组一轮完成，休息后做 ${label ?? "下一动作"}`
+          : `不休息，直接做 ${label ?? "下一动作"}`);
+      } else if (prMsg) toast(prMsg);
       else if (exerciseDoneMsg) window.setTimeout(() => toast(exerciseDoneMsg!), 350);
     }
-  }, [update, toast, startTimer]);
+  }, [update, toast, startTimer, stopTimer]);
 
   const setField = useCallback(
     (ei: number, si: number, field: "weight" | "reps" | "rir", val: number) => {
@@ -311,6 +327,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!draft.active) return;
         const [moved] = draft.active.entries.splice(trainIndex, 1);
         draft.active.entries.push(moved);
+        // 顺序变了，超级组相邻关系失效的标记清掉
+        draft.active.entries = sanitizeSupersets(draft.active.entries);
       });
       toast(`「${movedName}」器械被占，挪到最后`);
       return;
@@ -376,7 +394,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         date: draft.active.date,
         name: draft.active.name,
         routineId: draft.active.routineId,
-        entries: draft.active.entries.map((e) => ({ exId: e.exId, name: e.name, sets: e.sets })),
+        entries: draft.active.entries.map((e) => ({
+          exId: e.exId, name: e.name, sets: e.sets,
+          ...(e.supersetWith ? { supersetWith: true } : {}),
+        })),
       });
       draft.active = null;
     });
@@ -394,8 +415,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           )}
           <br />下次打开，建议重量会按双重递进自动算好并写明理由。
         </p>
+        {cooldownPlan(a.entries.filter((e) => e.sets.some((x) => x.done && !x.warmup)).map((e) => e.name)).length > 0 && (
+          <>
+            <h3 className="serif" style={{ marginTop: 14 }}>放松一下再走</h3>
+            <p className="muted">练到的部位拉一拉，每项 20–30 秒，不疼为准。</p>
+            <CheckList items={cooldownPlan(a.entries.filter((e) => e.sets.some((x) => x.done && !x.warmup)).map((e) => e.name))} />
+          </>
+        )}
         <button className="btn redbtn" onClick={() => { closeSheet(); go("home"); }}>
-          回今日页
+          完成，回今日页
         </button>
       </>,
     );

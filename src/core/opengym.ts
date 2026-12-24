@@ -1,4 +1,5 @@
 import { EX_NAMES, SEED_ROUTINES } from "./seed";
+import { sanitizeSupersets } from "./superset";
 import type { AppState, Routine, WeighIn } from "./types";
 
 /**
@@ -15,6 +16,8 @@ interface OpenGymExercise {
   inc?: number;
   note?: string;
   prog?: string;
+  /** 超级组标记（本应用扩展字段，openGym 忽略未知字段） */
+  supersetWith?: boolean;
 }
 
 interface OpenGymRoutine {
@@ -64,7 +67,7 @@ export function parseOpenGym(json: OpenGymFile): ParsedOpenGym {
         name: r.name,
         weekday: d,
         letter: letters[i] || String(i + 1),
-        exercises: (r.ex || []).map((e) => {
+        exercises: sanitizeSupersets((r.ex || []).map((e) => {
           const seed = SEED_ROUTINES.flatMap((x) => x.exercises).find(
             (x) => x.exId === String(e.id),
           );
@@ -78,8 +81,9 @@ export function parseOpenGym(json: OpenGymFile): ParsedOpenGym {
             inc: e.inc || 2.5,
             startWeight: seed ? seed.startWeight : 20,
             note: e.note || seed?.note || "",
+            ...(e.supersetWith ? { supersetWith: true } : {}),
           };
-        }),
+        })),
       };
     })
     .filter((r): r is Routine => r !== null);
@@ -115,6 +119,7 @@ export function toOpenGymPlan(state: AppState): OpenGymFile {
         repsMin: e.repsMin,
         repsMax: e.repsMax,
         note: e.note,
+        ...(e.supersetWith ? { supersetWith: true } : {}),
       })),
     })),
     customEx: [],

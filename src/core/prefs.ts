@@ -23,7 +23,7 @@ export type AiProvider = "zhipu" | "qwen" | "gemini" | "custom";
 
 export const DEFAULT_MODELS: Record<AiProvider, string> = {
   zhipu: "glm-4v-flash",
-  qwen: "qwen-vl-max",
+  qwen: "qwen3-vl-plus",
   gemini: DEFAULT_GEMINI_MODEL,
   custom: "",
 };
@@ -33,6 +33,8 @@ export interface Prefs {
   showQuote: boolean;
   /** 新手向导是否走完（跳过也算走完） */
   onboarded: boolean;
+  /** 首页新手引导气泡是否看过（跳过也算，设置·关于可重看） */
+  tourDone: boolean;
   /** 性别（向导开头选，坏值回退未选） */
   gender: Gender;
   /** 节日主题：节日前 3 天自动换装，节后换回（默认开） */
@@ -84,6 +86,7 @@ export interface Prefs {
 export const DEFAULT_PREFS: Prefs = {
   showQuote: true,
   onboarded: false,
+  tourDone: false,
   gender: "",
   festivalTheme: true,
   simpleMode: false,
@@ -140,6 +143,7 @@ export function parsePrefs(raw: string | null): Prefs {
   return {
     showQuote: boolOr(o.showQuote, DEFAULT_PREFS.showQuote),
     onboarded: boolOr(o.onboarded, DEFAULT_PREFS.onboarded),
+    tourDone: boolOr(o.tourDone, DEFAULT_PREFS.tourDone),
     gender: o.gender === "male" || o.gender === "female" ? o.gender : "",
     festivalTheme: boolOr(o.festivalTheme, DEFAULT_PREFS.festivalTheme),
     simpleMode: boolOr(o.simpleMode, DEFAULT_PREFS.simpleMode),

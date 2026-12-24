@@ -83,21 +83,24 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONObject;
 
 /**
- * 小米灵动岛 / HyperOS 焦点通知插件。
+ * 小米灵动岛 / HyperOS 焦点通知 + Android 16 Live Update 双保险插件。
  *
- * 做法：发一条 ongoing 低打扰常驻通知，extras 里塞 miui.focus.param
- * （param_v2 JSON，结构按小米超级岛公开开发指南/社区 HyperIsland 工具包
- * 的公开示例实现：protocol/business/enableFloat/updatable/ticker/aodTitle/
- * param_island.bigIslandArea/smallIslandArea/baseInfo）+ miui.focus.pics
- * 图标 Bundle。HyperOS SystemUI 若认可（焦点通知权限/场景）就渲染上岛；
- * 不支持、无权限或字段不被接受时，系统退化为普通常驻通知，不影响使用。
- *
- * 不确定性：正式上岛需小米开发者注册+场景预审+白名单，侧载自用走本地
- * 焦点通知参数是尽力而为，是否真上岛只能真机验证（HyperOS 版本差异大）。
+ * 小米路径：ongoing 常驻通知 extras 塞 miui.focus.param（param_v2，
+ * protocol=3，字段按 HyperIsland-ToolKit 的 ParamV2/ParamIsland/
+ * BigIslandArea/SmallIslandArea 模型补全：islandPriority 必填=2、
+ * islandTimeout/expandedTime/highlightColor、小岛左右区、大岛左右区、
+ * ticker/aodTitle、baseInfo）+ miui.focus.pics 图标 Bundle（键前缀
+ * miui.focus.pic_）。顶层镜像 title/content/scene 兼容早期 HyperOS。
+ * 原生路径：POST_PROMOTED_NOTIFICATIONS + android.requestPromotedOngoing
+ * extra + API36 反射 ProgressStyle/setShortCriticalText，Android 16
+ * QPR1+ 可晋升 Live Update 状态栏胶囊。任一路径不被系统认可时退化为
+ * 普通常驻通知，不影响训练。正式上岛仍可能受小米场景白名单限制，
+ * 是否真上岛只能真机验证。
  */
 @CapacitorPlugin(name = "Island")
 public class IslandPlugin extends Plugin {
-    private static final String CHANNEL_ID = "training_island";
+    // v2：旧渠道 IMPORTANCE_LOW 已在设备上创建无法程序升级，换新 id 用 DEFAULT
+    private static final String CHANNEL_ID = "training_island_v2";
     private static final int NOTIFICATION_ID = 2001;
 
     @PluginMethod
@@ -122,7 +125,6 @@ public class IslandPlugin extends Plugin {
             String subText = call.getString("subText", "");
             int progress = call.getInt("progress", -1);
 
-            // Android 13+ 通知运行时权限：没授权先请求（结果下次 show 生效）
             if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
                     && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
@@ -135,9 +137,11 @@ public class IslandPlugin extends Plugin {
             if (nm == null) { call.resolve(); return; }
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "训练进行中", NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, "训练进行中", NotificationManager.IMPORTANCE_DEFAULT);
                 channel.setDescription("训练进度与组间休息倒计时（灵动岛/焦点通知）");
                 channel.setShowBadge(false);
+                channel.setSound(null, null);
+                channel.enableVibration(false);
                 nm.createNotificationChannel(channel);
             }
 
@@ -160,69 +164,121 @@ public class IslandPlugin extends Plugin {
             builder.setContentTitle(title)
                 .setContentText(text)
                 .setSubText(subText)
+                .setTicker(text)
                 .setSmallIcon(iconRes)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setColor(0xFFD9481F)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_WORKOUT);
             if (contentIntent != null) builder.setContentIntent(contentIntent);
-            if (progress >= 0) builder.setProgress(100, Math.min(progress, 100), false);
 
-            // 焦点通知图标资源 Bundle：键名与 param JSON 里的 pic 引用对应
+            // Android 16 Live Update：晋升请求 extra（36.1 setter 的等价写法）
+            Bundle extras = new Bundle();
+            extras.putBoolean("android.requestPromotedOngoing", true);
+            if (Build.VERSION.SDK_INT >= 36) {
+                applyLiveUpdateStyle(builder, text, progress);
+            } else if (progress >= 0) {
+                builder.setProgress(100, Math.min(progress, 100), false);
+            }
+
             Bundle pics = new Bundle();
             Icon icon = Icon.createWithResource(ctx, iconRes);
             pics.putParcelable("miui.focus.pic_ticker", icon);
             pics.putParcelable("miui.focus.pic_aod", icon);
             pics.putParcelable("miui.focus.pic_imageText", icon);
-            Bundle extras = new Bundle();
+            pics.putParcelable("miui.focus.pic_small", icon);
             extras.putBundle("miui.focus.pics", pics);
             builder.addExtras(extras);
 
             Notification notification = builder.build();
-            // 岛参数必须在 build 后写进 extras（社区工具包验证过的顺序）
             notification.extras.putString("miui.focus.param",
                 buildFocusParam(title, text, subText));
             nm.notify(NOTIFICATION_ID, notification);
             call.resolve(new JSObject().put("shown", true));
         } catch (Exception e) {
-            // 上不了岛绝不影响训练：静默成功，JS 侧无感知
             call.resolve(new JSObject().put("shown", false));
         }
     }
 
-    /** param_v2 焦点通知/超级岛参数（公开示例结构，字段尽力而为）。 */
+    /** API36+ ProgressStyle + 短临界文本（反射，低版本不触碰）。 */
+    private void applyLiveUpdateStyle(Notification.Builder builder, String text, int progress) {
+        try {
+            builder.getClass()
+                .getMethod("setShortCriticalText", CharSequence.class)
+                .invoke(builder, text);
+            if (progress >= 0) {
+                Class<?> styleCls = Class.forName("android.app.Notification$ProgressStyle");
+                Object style = styleCls.getDeclaredConstructor().newInstance();
+                styleCls.getMethod("setProgress", int.class)
+                    .invoke(style, Math.min(progress, 100));
+                builder.setStyle((Notification.Style) style);
+            }
+        } catch (Exception ignored) {
+            if (progress >= 0) builder.setProgress(100, Math.min(progress, 100), false);
+        }
+    }
+
+    private JSONObject textInfo(String title, String content, boolean highlight)
+            throws Exception {
+        return new JSONObject()
+            .put("title", title)
+            .put("content", content)
+            .put("showHighlightColor", highlight)
+            .put("narrowFont", false);
+    }
+
+    private JSONObject picInfo(String picKey) throws Exception {
+        return new JSONObject().put("type", 1).put("pic", picKey);
+    }
+
+    /** param_v2（protocol=3，HyperIsland-ToolKit 模型字段）。 */
     private String buildFocusParam(String title, String text, String subText) {
         try {
-            JSONObject textInfo = new JSONObject()
-                .put("frontTitle", title)
-                .put("title", text)
-                .put("content", subText)
-                .put("useHighLight", false);
-            JSONObject picInfo = new JSONObject()
+            JSONObject bigLeft = new JSONObject()
                 .put("type", 1)
-                .put("pic", "miui.focus.pic_imageText");
-            JSONObject imageTextLeft = new JSONObject()
-                .put("type", 1)
-                .put("picInfo", picInfo)
-                .put("textInfo", textInfo);
+                .put("picInfo", picInfo("miui.focus.pic_imageText"))
+                .put("textInfo", textInfo(title, subText, false));
+            JSONObject bigRight = new JSONObject()
+                .put("type", 2)
+                .put("textInfo", textInfo(text, "", true));
             JSONObject bigIsland = new JSONObject()
-                .put("imageTextInfoLeft", imageTextLeft)
-                .put("picInfo", picInfo);
-            JSONObject smallIsland = new JSONObject().put("picInfo", picInfo);
+                .put("imageTextInfoLeft", bigLeft)
+                .put("imageTextInfoRight", bigRight);
+            JSONObject smallLeft = new JSONObject()
+                .put("type", 1)
+                .put("picInfo", picInfo("miui.focus.pic_small"))
+                .put("textInfo", textInfo(title, "", false));
+            JSONObject smallRight = new JSONObject()
+                .put("type", 2)
+                .put("textInfo", textInfo(text, "", true));
+            JSONObject smallIsland = new JSONObject()
+                .put("imageTextInfoLeft", smallLeft)
+                .put("imageTextInfoRight", smallRight)
+                .put("picInfo", picInfo("miui.focus.pic_small"));
             JSONObject paramIsland = new JSONObject()
                 .put("islandProperty", 1)
+                .put("islandPriority", 2)
+                .put("islandTimeout", 3600000)
+                .put("islandOrder", false)
+                .put("dismissIsland", false)
+                .put("maxSize", false)
+                .put("needCloseAnimation", true)
+                .put("expandedTime", 5000)
+                .put("highlightColor", "#D9481F")
                 .put("bigIslandArea", bigIsland)
                 .put("smallIslandArea", smallIsland);
             JSONObject baseInfo = new JSONObject()
                 .put("title", title)
                 .put("content", text)
+                .put("subContent", subText)
                 .put("colorTitle", "#D9481F")
+                .put("pic", "miui.focus.pic_imageText")
                 .put("type", 2);
             JSONObject paramV2 = new JSONObject()
-                .put("protocol", 1)
+                .put("protocol", 3)
                 .put("business", "workout")
-                .put("enableFloat", false)
+                .put("enableFloat", true)
                 .put("islandFirstFloat", true)
                 .put("updatable", true)
                 .put("reopen", "reopen")
@@ -233,7 +289,12 @@ public class IslandPlugin extends Plugin {
                 .put("aodPic", "miui.focus.pic_aod")
                 .put("param_island", paramIsland)
                 .put("baseInfo", baseInfo);
-            return new JSONObject().put("param_v2", paramV2).toString();
+            return new JSONObject()
+                .put("param_v2", paramV2)
+                .put("title", title)
+                .put("content", text)
+                .put("scene", "workout")
+                .toString();
         } catch (Exception e) {
             return "{}";
         }
@@ -248,12 +309,13 @@ _java_dir.mkdir(parents=True, exist_ok=True)
 
 _manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
 _mtext = _manifest.read_text()
+_perms = ""
 if "android.permission.POST_NOTIFICATIONS" not in _mtext:
-    _mtext = _mtext.replace(
-        "<application",
-        '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n\n    <application',
-        1,
-    )
+    _perms += '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    '
+if "android.permission.POST_PROMOTED_NOTIFICATIONS" not in _mtext:
+    _perms += '<uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />\n    '
+if _perms:
+    _mtext = _mtext.replace("<application", _perms + "\n    <application", 1)
     _manifest.write_text(_mtext)
 
 _main = _java_dir / "MainActivity.java"

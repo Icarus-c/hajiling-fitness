@@ -1,7 +1,9 @@
 /**
  * 拍照识别一餐：智谱 GLM / 通义千问 / 自定义（OpenAI 兼容）/ Gemini。
- * 浏览器 / Capacitor WebView 里直接 fetch；Key 只从本机 prefs 读、只发给所选服务商，绝不写日志。
+ * 原生环境走 CapacitorHttp（绕 WebView CORS，智谱接口不带 CORS 头 fetch 会被拦），
+ * 网页预览走 fetch。Key 只从本机 prefs 读、只发给所选服务商，绝不写日志。
  */
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import type { AiProvider } from "./prefs";
 
 /**
@@ -90,6 +92,73 @@ export function parseMealJson(text: string): MealRecognition {
   };
 }
 
+export interface NormalizedAiResponse {
+  ok: boolean;
+  status: number;
+  /** 解析好的 JSON 对象；解析不了为 null */
+  json: Record<string, unknown> | null;
+  /** 原始响应文本（错误时喂给 aiErrorMessage） */
+  bodyText: string;
+}
+
+/**
+ * 归一化响应：CapacitorHttp 的 data 可能是已解析对象、JSON 字符串或纯文本，
+ * fetch 路径传进来的是文本。统一成 {ok,status,json,bodyText}。
+ */
+export function normalizeAiResponse(status: number, data: unknown): NormalizedAiResponse {
+  let json: Record<string, unknown> | null = null;
+  let bodyText = "";
+  if (data !== null && typeof data === "object") {
+    json = data as Record<string, unknown>;
+    try { bodyText = JSON.stringify(data); } catch { bodyText = ""; }
+  } else if (typeof data === "string") {
+    bodyText = data;
+    try {
+      const parsed = JSON.parse(data) as unknown;
+      if (parsed !== null && typeof parsed === "object") {
+        json = parsed as Record<string, unknown>;
+      }
+    } catch { /* 非 JSON 文本，json 留 null */ }
+  } else if (data !== undefined && data !== null) {
+    bodyText = String(data);
+  }
+  return { ok: status >= 200 && status < 300, status, json, bodyText };
+}
+
+const AI_TIMEOUT_MS = 60_000;
+
+/** POST JSON：原生走 CapacitorHttp 绕 CORS，网页走 fetch。网络层失败抛错由调用处翻译。 */
+async function postJson(
+  url: string,
+  headers: Record<string, string>,
+  payload: unknown,
+): Promise<NormalizedAiResponse> {
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.request({
+      method: "POST",
+      url,
+      headers,
+      data: payload,
+      connectTimeout: AI_TIMEOUT_MS,
+      readTimeout: AI_TIMEOUT_MS,
+    });
+    return normalizeAiResponse(res.status, res.data);
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+    return normalizeAiResponse(res.status, await res.text().catch(() => ""));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function generate(
   provider: AiProvider,
   key: string,
@@ -104,9 +173,10 @@ async function generate(
     }
     if (!model.trim()) throw new Error("先去设置 · AI 配置填自定义模型名");
   }
+  model = model.trim().toLowerCase();
   const compatUrl =
     provider === "custom" ? normalizeCustomEndpoint(customBaseUrl) : OPENAI_COMPAT[provider];
-  let res: Response;
+  let res: NormalizedAiResponse;
   try {
     if (compatUrl) {
       const content: unknown[] = [];
@@ -117,40 +187,30 @@ async function generate(
         });
       }
       content.push({ type: "text", text: prompt });
-      res = await fetch(compatUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${key}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: "user", content }],
-        }),
-      });
+      res = await postJson(
+        compatUrl,
+        { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        { model, messages: [{ role: "user", content }] },
+      );
     } else {
       const parts: unknown[] = [];
       if (base64Jpeg) {
         parts.push({ inline_data: { mime_type: "image/jpeg", data: base64Jpeg } });
       }
       parts.push({ text: prompt });
-      res = await fetch(
+      res = await postJson(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({ contents: [{ parts }] }),
-        },
+        { "Content-Type": "application/json", "x-goog-api-key": key },
+        { contents: [{ parts }] },
       );
     }
   } catch {
     throw new Error("连不上 AI 服务，检查一下网络");
   }
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(aiErrorMessage(res.status, body, key));
+    throw new Error(aiErrorMessage(res.status, res.bodyText, key));
   }
-  const data = (await res.json()) as {
+  const data = (res.json ?? {}) as {
     choices?: { message?: { content?: string } }[];
     candidates?: { content?: { parts?: { text?: string }[] } }[];
   };

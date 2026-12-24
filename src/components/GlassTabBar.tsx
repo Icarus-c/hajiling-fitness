@@ -156,6 +156,7 @@ export function GlassTabBar() {
       <button
         className={`plus${plusOpen ? " open" : ""}${plusHighlight && !plusOpen ? " highlight" : ""}`}
         aria-label="记一笔"
+        data-tour="plus"
         onClick={() => (sheetOpen ? closeSheet() : openSheet(<QuickLogSheet />))}
       >+</button>
       <button

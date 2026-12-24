@@ -376,7 +376,7 @@ function LinkRow({
 }
 
 export function SettingsPage() {
-  const { state, updateSettings, exportBackup, importOpenGym, openSheet, toast, setShowOnboarding } = useApp();
+  const { state, updateSettings, exportBackup, importOpenGym, openSheet, toast, setShowOnboarding, go } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
   const s = state.settings;
@@ -532,6 +532,8 @@ export function SettingsPage() {
         <Row label="二十斤" sub="健身手账 · 记录每一次进步">
           <span className="setval">v{APP_VERSION}</span>
         </Row>
+        <LinkRow label="使用教程" sub="七章小抄，第一次用先看这里"
+          onClick={() => go("tutorial")} />
         <LinkRow label="检查更新" sub="正式版打开自动检查"
           onClick={() => openSheet(<UpdateSheet />)} />
       </Section>

@@ -8,13 +8,54 @@ import { useApp } from "../store";
 import { loadPrefs } from "../core/prefs";
 import { coachReport } from "../core/coach";
 import { acquireKeepAwake, releaseKeepAwake } from "../native/feedback";
+import { elapsedSec, formatDuration, restProgress } from "../core/time";
+import { supersetLabel } from "../core/superset";
+import { warmupPlan } from "../core/warmup";
+import { WarmupCard } from "../components/warmup";
+
+/** 训练总时长：从 startedAt 每秒走字。 */
+function ElapsedClock({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const int = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(int);
+  }, []);
+  return (
+    <span className="trainelapsed" aria-label="已练时长">
+      已练 {formatDuration(elapsedSec(startedAt, now))}
+    </span>
+  );
+}
+
+/** 组间休息大号倒计时条：占下一个墨条的位置，卡片叠自动收缩，一屏不滚。 */
+function RestBanner() {
+  const { timer, timerPlus, timerSkip } = useApp();
+  if (!timer) return null;
+  const urgent = timer.leftSec <= 5;
+  return (
+    <div className={`restbanner${urgent ? " urgent" : ""}`} role="timer" aria-label="休息倒计时">
+      <div className="restbanner-main">
+        <span className="restbanner-lab">{urgent ? "准备，开始下一组" : "休息中"}</span>
+        <span className="restbanner-time">{formatDuration(timer.leftSec)}</span>
+      </div>
+      <div className="restbanner-btns">
+        <button className="btn small ghost restbanner-btn" onClick={timerPlus}>+30秒</button>
+        <button className="btn small redbtn" onClick={timerSkip}>跳过</button>
+      </div>
+      <div className="restbanner-bar">
+        <i style={{ width: `${Math.round(restProgress(timer.leftSec, timer.totalSec) * 100)}%` }} />
+      </div>
+    </div>
+  );
+}
 
 function ExerciseCard({
-  entry, index, onFly,
+  entry, index, onFly, ssLabel,
 }: {
   entry: ActiveEntry;
   index: number;
   onFly: (dir: 1 | -1, skip: boolean) => void;
+  ssLabel: string | null;
 }) {
   const { toggleSet, setField, addSet, openSheet, toast, state } = useApp();
   const sug = entry.suggestion;
@@ -26,7 +67,9 @@ function ExerciseCard({
     <>
       <div className="exhead">
         <div className="exhead-main">
-          <h3 className="serif">{index + 1}. {entry.name}</h3>
+          <h3 className="serif">{index + 1}. {entry.name}
+            {ssLabel && <> <span className="tag">{ssLabel}</span></>}
+          </h3>
           <div className="muted exnote">{entry.note}</div>
         </div>
         <span className="tag ink">{entry.repsMin}–{entry.repsMax} 次</span>
@@ -116,9 +159,10 @@ function ExerciseCard({
 }
 
 export function TrainPage() {
-  const { state, go, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday } =
+  const { state, go, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday, timer } =
     useApp();
   const [flying, setFlying] = useState<{ dir: 1 | -1 } | null>(null);
+  const [warmupDoneFor, setWarmupDoneFor] = useState<number | null>(null);
   const flyTimer = useRef<number | undefined>(undefined);
   const a = state.active;
   const activeKey = a ? a.startedAt : null;
@@ -194,6 +238,33 @@ export function TrainPage() {
     }, 320);
   };
 
+  const showWarmup = doneSets === 0 && warmupDoneFor !== a.startedAt;
+  if (showWarmup) {
+    const first = a.entries[0];
+    return (
+      <div className="trainpage">
+        <div className="trainhead">
+          <button className="btn small ghost" onClick={() => go("home")}>← 返回</button>
+          <span className="serif traintitle">
+            今日训练<span className="trainname"> · {a.name}</span>
+          </span>
+          <ElapsedClock startedAt={a.startedAt} />
+        </div>
+        <WarmupCard
+          items={warmupPlan(a.entries.map((e) => e.name),
+            first ? { name: first.name, suggestedWeight: first.suggestion.weight } : null)}
+          onSkip={() => setWarmupDoneFor(a.startedAt)}
+          onDone={() => setWarmupDoneFor(a.startedAt)}
+        />
+        <div className="finishrow">
+          <button className="btn ghost discardbtn" onClick={discardWorkout}>
+            放弃这场
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="trainpage">
       <div className="trainhead">
@@ -201,16 +272,22 @@ export function TrainPage() {
         <span className="serif traintitle">
           今日训练<span className="trainname"> · {a.name}</span>
         </span>
+        <ElapsedClock startedAt={a.startedAt} />
         <span className="tag ink">已打卡 {doneSets} / {totalSets} 组</span>
       </div>
       <div className="bar trainbar">
         <i style={{ width: `${totalSets ? Math.round((doneSets / totalSets) * 100) : 0}%` }} />
       </div>
+      {timer ? <RestBanner /> : (
       <div className="nextbar">
         <span className="lab">下一个</span>
         {nextEntry ? (
           <>
-            <span className="nm serif">{nextEntry.name}</span>
+            <span className="nm serif">{nextEntry.name}
+              {supersetLabel(a.entries, trainIndex + 1) && (
+                <> <span className="tag">{supersetLabel(a.entries, trainIndex + 1)}</span></>
+              )}
+            </span>
             <span className="meta">
               建议 {nextEntry.suggestion.weight}kg × {nextEntry.suggestion.reps} 次
             </span>
@@ -219,6 +296,7 @@ export function TrainPage() {
           <span className="nm serif">没有了，这是最后一个</span>
         )}
       </div>
+      )}
       <div className="stack">
         {layers.map((i) => {
           const e = a.entries[i];
@@ -237,14 +315,18 @@ export function TrainPage() {
                     : undefined
                 }
               >
-                <ExerciseCard entry={e} index={i} onFly={onFly} />
+                <ExerciseCard entry={e} index={i} onFly={onFly} ssLabel={supersetLabel(a.entries, i)} />
               </div>
             );
           }
           return (
             <div key={`${e.exId}-${i}`} className={`stackcard behind${depth}`}>
               {depth === 1 && <div className="nextlabel">下一个 · {e.name}</div>}
-              <h3 className="serif" style={{ fontSize: 20 }}>{i + 1}. {e.name}</h3>
+              <h3 className="serif" style={{ fontSize: 20 }}>{i + 1}. {e.name}
+                {supersetLabel(a.entries, i) && (
+                  <> <span className="tag">{supersetLabel(a.entries, i)}</span></>
+                )}
+              </h3>
               <p className="muted">建议 {e.suggestion.weight}kg × {e.suggestion.reps} 次</p>
             </div>
           );

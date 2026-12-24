@@ -4,17 +4,10 @@ import { APP_VERSION } from "../core/seed";
 import { PlateSheet, UpdateSheet, WeightSheet } from "../components/sheets";
 import { useApp } from "../store";
 
-const WEB_ENTRIES: [string, string][] = [
-  ["动作库", "查动作要点与替代动作"],
-  ["肌肉图", "看每块肌肉练了多少"],
-  ["超级组编排", "把两个动作绑成一组"],
-  ["数据分析", "容量、PR、体重趋势图表"],
-];
-
 export function MorePage() {
   const {
-    state, latestWeight, toast, openSheet,
-    importOpenGym, exportOpenGym, exportBackup, go,
+    state, latestWeight, openSheet,
+    importOpenGym, exportOpenGym, exportBackup, go, toast,
   } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
   const sessions = state.sessions.slice().sort((a, b) => b.date.localeCompare(a.date));
@@ -28,14 +21,46 @@ export function MorePage() {
         </button>
       </div>
       <div className="card">
-        <h3 className="serif">网页重后台入口</h3>
-        <p className="muted">这些放网页版，App 里点开跳转，更新不用发版。原型阶段先占位。</p>
-        {WEB_ENTRIES.map(([name, desc]) => (
-          <button key={name} className="menuitem" onClick={() => toast(`网页版后续接入：${name}`)}>
-            <span>{name}<small>{desc}</small></span>
-            <span>→</span>
-          </button>
-        ))}
+        <h3 className="serif">肌肉量统计</h3>
+        <button className="menuitem" onClick={() => go("muscle")}>
+          <span>肌肉图与周组数<small>正反人体图按本周组数着色，每肌群对照目标范围</small></span>
+          <span>→</span>
+        </button>
+      </div>
+      <div className="card">
+        <h3 className="serif">使用教程</h3>
+        <button className="menuitem" onClick={() => go("tutorial")}>
+          <span>七章小抄<small>第一次用、训练、饮食、教练、AI 配置、数据备份</small></span>
+          <span>→</span>
+        </button>
+      </div>
+      <div className="card">
+        <h3 className="serif">动作库</h3>
+        <button className="menuitem" onClick={() => go("library")}>
+          <span>查动作要点与替代动作<small>按肌群筛选、搜索，点开就能加入计划</small></span>
+          <span>→</span>
+        </button>
+      </div>
+      <div className="card">
+        <h3 className="serif">超级组编排</h3>
+        <button className="menuitem" onClick={() => go("superset")}>
+          <span>把两个动作绑成一组<small>连做不休息，训练时自动切换</small></span>
+          <span>→</span>
+        </button>
+      </div>
+      <div className="card">
+        <h3 className="serif">数据分析</h3>
+        <button className="menuitem" onClick={() => go("stats")}>
+          <span>容量趋势、进步曲线与 PR<small>周容量、频率热力、每动作最大重量</small></span>
+          <span>→</span>
+        </button>
+      </div>
+      <div className="card">
+        <h3 className="serif">网页重后台</h3>
+        <button className="menuitem" onClick={() => toast("网页版筹备中，同步上线后这里直达")}>
+          <span>电脑上编排计划<small>动作库、肌肉图、超级组编排，数据与 App 同步</small></span>
+          <span>→</span>
+        </button>
       </div>
       <div className="card">
         <h3 className="serif">工具</h3>

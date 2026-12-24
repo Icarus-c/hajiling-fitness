@@ -8,6 +8,8 @@ export interface ExerciseDef {
   inc: number;
   startWeight: number;
   note: string;
+  /** true=与下一个动作组成超级组连做；缺省=无超级组（旧数据兼容） */
+  supersetWith?: boolean;
 }
 
 export interface Routine {
@@ -43,6 +45,8 @@ export interface SessionEntry {
   exId: string;
   name: string;
   sets: SetEntry[];
+  /** 训练当时是否与下一个动作组成超级组；缺省=无（旧记录兼容） */
+  supersetWith?: boolean;
 }
 
 export interface ActiveEntry extends SessionEntry {

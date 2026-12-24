@@ -22,10 +22,12 @@ import type { Session } from "../core/types";
  * 卡内按钮不触发展开，展开态点按钮先收回再执行（开 sheet/跳页不被遮罩挡）。
  */
 function ExpandableCard({
-  className = "card", label, children, expandedContent,
+  className = "card", label, children, expandedContent, dataTour,
 }: {
   className?: string;
   label: string;
+  /** 新手引导气泡定位标记（data-tour 属性） */
+  dataTour?: string;
   children: ReactNode;
   /** 展开态专属内容；不传则展开层渲染同一 children。 */
   expandedContent?: ReactNode;
@@ -48,6 +50,7 @@ function ExpandableCard({
     <>
       <div
         className={`${className} expandable`}
+        data-tour={dataTour}
         role="button"
         tabIndex={0}
         aria-label={`${label}，点击展开`}
@@ -122,7 +125,7 @@ function WeekCalendar({ next, isDay }: { next: Routine | null; isDay: boolean })
         ? `今天是训练日 · ${next.name}`
         : `今天休息日 · 下次训练 ${WEEK[next.weekday]}，${next.name}`;
   return (
-    <ExpandableCard label="本周" expandedContent={<MonthCalendar />}>
+    <ExpandableCard label="本周" dataTour="calendar" expandedContent={<MonthCalendar />}>
       <div className="row between">
         <span className="mono muted" style={{ fontSize: 11 }}>本周 · WEEK</span>
         <span className="mono muted" style={{ fontSize: 11 }}>● 训练日 ✓ 已练</span>
@@ -602,21 +605,21 @@ export function HomePage() {
     <>
       <WeekCalendar next={next} isDay={isDay} />
       {state.active ? (
-        <ExpandableCard label="训练进行中" expandedContent={<TrainingExpanded routine={next} isDay={isDay} onStart={() => next && startWorkout(next.id)} />}>
+        <ExpandableCard label="训练进行中" dataTour="start" expandedContent={<TrainingExpanded routine={next} isDay={isDay} onStart={() => next && startWorkout(next.id)} />}>
           <span className="tag">训练进行中</span>
           <h2 className="serif" style={{ marginTop: 8 }}>{state.active.name}</h2>
           <p className="muted">已打卡 {activeDone} 组，接着练。</p>
           <button className="btn" onClick={() => go("train")}>继续训练</button>
         </ExpandableCard>
       ) : !next ? (
-        <div className="card">
+        <div className="card" data-tour="start">
           <span className="tag">还没计划</span>
           <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>先选一套训练计划</h2>
           <p className="muted">新手全身、老手分化都有现成模板，也能导入你自己的计划。</p>
           <button className="btn redbtn" onClick={() => go("plan")}>去选计划</button>
         </div>
       ) : (
-        <ExpandableCard label={isDay ? "今日训练" : "下一次训练"} expandedContent={<TrainingExpanded routine={next} isDay={isDay} onStart={() => startWorkout(next.id)} />}>
+        <ExpandableCard label={isDay ? "今日训练" : "下一次训练"} dataTour="start" expandedContent={<TrainingExpanded routine={next} isDay={isDay} onStart={() => startWorkout(next.id)} />}>
           <div className="row between">
             <span className="tag">{isDay ? "今日训练" : "下一次训练"}</span>
             <span className="mono muted">{WEEK[next.weekday]}</span>
@@ -629,7 +632,7 @@ export function HomePage() {
           </button>
         </ExpandableCard>
       )}
-      <ExpandableCard className="card dark" label="体重" expandedContent={<WeightExpanded onLog={() => openSheet(<WeightSheet />)} />}>
+      <ExpandableCard className="card dark" label="体重" dataTour="weight" expandedContent={<WeightExpanded onLog={() => openSheet(<WeightSheet />)} />}>
         <div className="row between">
           <span className="mono" style={{ fontSize: 11, color: "#cdbfa6" }}>体重 BODYWEIGHT</span>
           {tw > 0 && (
@@ -653,7 +656,7 @@ export function HomePage() {
         <button className="btn redbtn" onClick={() => openSheet(<WeightSheet />)}>记一次体重</button>
       </ExpandableCard>
       <div className="grid2">
-        <ExpandableCard label="今日蛋白质" expandedContent={<ProteinExpanded onLog={() => openSheet(<FoodSheet />)} />}>
+        <ExpandableCard label="今日蛋白质" dataTour="protein" expandedContent={<ProteinExpanded onLog={() => openSheet(<FoodSheet />)} />}>
           <div className="mono muted" style={{ fontSize: 11 }}>今日蛋白质</div>
           <div className="serif" style={{ fontSize: 32, fontWeight: 900 }}>
             <CountUp value={p} />

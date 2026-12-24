@@ -1,3 +1,4 @@
+import { sanitizeSupersets } from "./superset";
 import type { Routine } from "./types";
 
 /**
@@ -17,6 +18,7 @@ export const PLAN_IMPORT_PROMPT = `请把我的健身计划转换成下面这个
 - name：训练日名称，如「全身A」「推·胸肩」
 - weekday：星期几，周一=1 … 周日=7
 - exercises：动作数组，name 写中文动作名，sets 是组数（数字），reps 是次数区间字符串如 "6-10"，固定次数就写 "8"
+- 超级组（可选）：动作加 "supersetWith":true 表示与下一个动作连做
 - 我的计划如下：
 （把你的计划粘贴在这里）`;
 
@@ -104,13 +106,15 @@ export function parsePlanImport(text: string): Routine[] {
         inc: 2.5,
         startWeight: weight,
         note: typeof eo.note === "string" ? eo.note : "",
+        ...(eo.supersetWith === true || eo.superset === true || eo.超级组 === true
+          ? { supersetWith: true } : {}),
       };
     });
     return {
       id: `imp-${weekday}-${i}`,
       name, weekday,
       letter: letters[i] ?? String(i + 1),
-      exercises,
+      exercises: sanitizeSupersets(exercises),
     };
   });
   return routines;

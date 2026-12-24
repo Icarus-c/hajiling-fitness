@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Routine } from "../core/types";
 import { useApp } from "../store";
+import { formatDuration } from "../core/time";
+import { supersetLabel } from "../core/superset";
 
 /** 数字计数动画（800ms ease-out，减动效时直接显示）。 */
 export function CountUp({ value, decimals = 0 }: { value: number; decimals?: number }) {
@@ -30,7 +32,11 @@ export function LedgerExercises({ routine }: { routine: Routine }) {
       {routine.exercises.map((e, i) => (
         <li key={`${e.exId}-${i}`}>
           <span className="no">{i + 1}</span>
-          <span>{e.name}</span>
+          <span>{e.name}
+            {supersetLabel(routine.exercises, i) && (
+              <> <span className="tag">{supersetLabel(routine.exercises, i)}</span></>
+            )}
+          </span>
           <span className="dots" />
           <span className="val">{e.sets} 组 × {e.repsMin}–{e.repsMax} 次</span>
         </li>
@@ -40,8 +46,9 @@ export function LedgerExercises({ routine }: { routine: Routine }) {
 }
 
 export function RestTimer() {
-  const { timer, timerPlus, timerSkip } = useApp();
-  if (!timer) return null;
+  const { timer, timerPlus, timerSkip, page } = useApp();
+  // 训练页内有大号休息条，全局浮层只在其他页面显示，避免重复
+  if (!timer || page === "train") return null;
   const left = timer.leftSec;
   return (
     <div id="timer" className="on">
@@ -49,7 +56,7 @@ export function RestTimer() {
         <div>
           <div className="muted" style={{ color: "#cdbfa6" }}>休息中</div>
           <div className="t">
-            {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+            {formatDuration(left)}
           </div>
         </div>
         <div className="row">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiErrorMessage, normalizeCustomEndpoint, parseMealJson, testAiConnection } from "../src/core/ai";
+import { aiErrorMessage, normalizeAiResponse, normalizeCustomEndpoint, parseMealJson, testAiConnection } from "../src/core/ai";
 
 describe("拍照识别 JSON 解析", () => {
   it("标准 JSON", () => {
@@ -63,5 +63,31 @@ describe("AI 错误报错具体化", () => {
     expect(out).toContain("***");
     expect(aiErrorMessage(429, "<html>busy</html>")).toContain("HTTP 429");
     expect(aiErrorMessage(404, "")).toContain("接口地址或模型名");
+  });
+});
+
+describe("响应归一化（CapacitorHttp/fetch）", () => {
+  it("data 是已解析对象", () => {
+    const r = normalizeAiResponse(200, { choices: [{ message: { content: "好" } }] });
+    expect(r.ok).toBe(true);
+    expect(r.json?.choices).toBeDefined();
+    expect(r.bodyText).toContain("好");
+  });
+  it("data 是 JSON 字符串", () => {
+    const r = normalizeAiResponse(200, '{"candidates":[]}');
+    expect(r.ok).toBe(true);
+    expect(r.json).toEqual({ candidates: [] });
+  });
+  it("错误体对象/字符串都喂得进 aiErrorMessage", () => {
+    const obj = normalizeAiResponse(400, { error: { code: "1211", message: "模型不存在" } });
+    expect(obj.ok).toBe(false);
+    expect(aiErrorMessage(obj.status, obj.bodyText)).toContain("模型不存在（1211）");
+    const str = normalizeAiResponse(401, '{"code":"InvalidApiKey","message":"bad"}');
+    expect(aiErrorMessage(str.status, str.bodyText)).toContain("HTTP 401");
+  });
+  it("非 JSON 文本/空响应 json 为 null", () => {
+    expect(normalizeAiResponse(502, "<html>bad gateway</html>").json).toBeNull();
+    expect(normalizeAiResponse(500, null).bodyText).toBe("");
+    expect(normalizeAiResponse(500, undefined).ok).toBe(false);
   });
 });

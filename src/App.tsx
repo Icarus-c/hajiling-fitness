@@ -8,13 +8,19 @@ import { dailyQuote } from "./core/seed";
 import { LOGO_DATA_URI } from "./core/logo";
 import { GlassTabBar } from "./components/GlassTabBar";
 import { RestTimer, SheetHost, Toast } from "./components/bits";
+import { HomeTour } from "./components/Tour";
 import { CoachPage } from "./pages/Coach";
 import { FoodPage } from "./pages/Food";
 import { HomePage } from "./pages/Home";
 import { MorePage } from "./pages/More";
+import { LibraryPage } from "./pages/Library";
+import { MusclePage } from "./pages/Muscle";
+import { StatsPage } from "./pages/Stats";
+import { SupersetPage } from "./pages/Superset";
 import { PlanPage } from "./pages/Plan";
 import { SettingsPage } from "./pages/Settings";
 import { TrainPage } from "./pages/Train";
+import { TutorialPage } from "./pages/Tutorial";
 import { Onboarding } from "./pages/Onboarding";
 import { AppProvider, useApp, type Page } from "./store";
 
@@ -23,6 +29,11 @@ const PAGE_TITLES: Partial<Record<Page, string>> = {
   food: "饮食账本",
   more: "附录 · 更多",
   settings: "设置",
+  muscle: "肌肉量统计",
+  tutorial: "使用教程",
+  library: "动作库",
+  superset: "超级组编排",
+  stats: "数据分析",
 };
 
 function Splash() {
@@ -60,7 +71,7 @@ function Masthead() {
             <span className="topline-actions">
               {/* 教练入口：首页最顶部，朱砂印章按钮；有新建议时叠流动玻璃徽章 */}
               <span className="coachwrap">
-                <button className="coachbtn" onClick={() => go("coach")}>教练</button>
+                <button className="coachbtn" data-tour="coach" onClick={() => go("coach")}>教练</button>
                 {shouldShowCoachBadge(state, loadCoachSeen()) && (
                   <span className="glassbadge">新建议</span>
                 )}
@@ -104,7 +115,7 @@ function Masthead() {
             ) : null;
           })()}
           {loadPrefs().showQuote && !loadPrefs().simpleMode && (
-            <h1 className="serif quote">
+            <h1 className="serif quote" data-tour="quote">
               {dailyQuote()}
               <span className="period">。</span>
             </h1>
@@ -122,8 +133,8 @@ function Masthead() {
           <span className="mono">VOL. 01</span>
         </div>
         <div className="titlerow">
-          {page === "settings" && (
-            <button className="backbtn" onClick={() => go("home")} aria-label="返回首页">←</button>
+          {(page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats") && (
+            <button className="backbtn" onClick={() => go(page === "settings" ? "home" : "more")} aria-label="返回">←</button>
           )}
           <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
         </div>
@@ -148,6 +159,11 @@ function Pages() {
       {page === "more" && <MorePage />}
       {page === "coach" && <CoachPage />}
       {page === "settings" && <SettingsPage />}
+      {page === "muscle" && <MusclePage />}
+      {page === "tutorial" && <TutorialPage />}
+      {page === "library" && <LibraryPage />}
+      {page === "superset" && <SupersetPage />}
+      {page === "stats" && <StatsPage />}
     </main>
   );
 }
@@ -178,6 +194,7 @@ export default function App() {
         </footer>
       </div>
       <OnboardingGate />
+      <HomeTour />
       <GlassTabBar />
       <RestTimer />
       <SheetHost />
