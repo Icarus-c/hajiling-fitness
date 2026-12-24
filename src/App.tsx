@@ -37,7 +37,7 @@ function Masthead() {
             {dailyQuote()}
             <span className="period">。</span>
           </h1>
-          <div className="quotetag">增肌变壮</div>
+          <div className="quotetag">二十斤</div>
         </div>
       </header>
     );
@@ -77,7 +77,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          增肌变壮 v0.3 · 数据只存在这台设备里
+          二十斤 v0.3 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>
