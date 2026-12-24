@@ -12,6 +12,9 @@ import { repository } from "./data/repository";
 import {
   cancelRestNotification, scheduleRestNotification, vibrateRestDone, vibrateTap,
 } from "./native/feedback";
+import {
+  hideIsland, islandContentForWorkout, showTrainingIsland,
+} from "./native/island";
 
 export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings";
 
@@ -161,6 +164,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(int);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timer?.endAt]);
+
+  /* ---------- 灵动岛/焦点通知同步 ----------
+   * 训练状态/当前动作/休息倒计时任一变化就同步上岛；无训练或开关关则撤岛。
+   * 内容去重，避免改重量等无关状态变化刷通知。休息 leftSec 每秒变一次。 */
+  const islandPayloadRef = useRef<string>("");
+  useEffect(() => {
+    if (!state.active || !loadPrefs().islandNotification) {
+      if (islandPayloadRef.current) {
+        islandPayloadRef.current = "";
+        void hideIsland();
+      }
+      return;
+    }
+    const content = islandContentForWorkout(
+      state.active, trainIndex, timer ? timer.leftSec : null,
+    );
+    const key = JSON.stringify(content);
+    if (key === islandPayloadRef.current) return;
+    islandPayloadRef.current = key;
+    void showTrainingIsland(content);
+  }, [state.active, trainIndex, timer]);
 
   const timerPlus = useCallback(() => {
     setTimer((t) => {

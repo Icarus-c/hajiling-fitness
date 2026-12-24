@@ -15,6 +15,7 @@ import { effectiveProteinTarget } from "../core/logic";
 import { applyAppearance } from "../core/appearance";
 import { testAiConnection } from "../core/ai";
 import { useApp } from "../store";
+import { hideIsland } from "../native/island";
 
 /**
  * 设置页：手账目录式。六章（一外观/二训练/三目标/四数据/五关于/六AI配置），
@@ -422,6 +423,13 @@ export function SettingsPage() {
             label="训练时屏幕常亮"
             on={prefs.keepAwake}
             onChange={(v) => patch({ keepAwake: v })}
+          />
+        </Row>
+        <Row label="训练上岛通知" sub="开始训练后在灵动岛/通知栏显示进度，休息倒计时">
+          <Toggle
+            label="训练上岛通知"
+            on={prefs.islandNotification}
+            onChange={(v) => { patch({ islandNotification: v }); if (!v) void hideIsland(); }}
           />
         </Row>
         <Row label="训练日提醒" sub="按你的计划训练日提醒，通知后续接入">

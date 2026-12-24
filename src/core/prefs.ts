@@ -45,6 +45,8 @@ export interface Prefs {
   keepAwake: boolean;
   /** 训练日提醒（先只存开关，通知开练后接入） */
   workoutReminder: boolean;
+  /** 训练上岛通知（小米灵动岛/焦点通知，默认开） */
+  islandNotification: boolean;
   /** 体重显示单位（数据仍按 kg 存） */
   unit: WeightUnit;
   /** 记一餐方式 */
@@ -88,6 +90,7 @@ export const DEFAULT_PREFS: Prefs = {
   vibration: true,
   keepAwake: false,
   workoutReminder: false,
+  islandNotification: true,
   unit: "kg",
   mealMode: "manual",
   coachMode: "offline",
@@ -143,6 +146,7 @@ export function parsePrefs(raw: string | null): Prefs {
     vibration: boolOr(o.vibration, DEFAULT_PREFS.vibration),
     keepAwake: boolOr(o.keepAwake, DEFAULT_PREFS.keepAwake),
     workoutReminder: boolOr(o.workoutReminder, DEFAULT_PREFS.workoutReminder),
+    islandNotification: boolOr(o.islandNotification, DEFAULT_PREFS.islandNotification),
     unit: o.unit === "jin" ? "jin" : "kg",
     mealMode: o.mealMode === "photo" ? "photo" : "manual",
     coachMode: o.coachMode === "ai" ? "ai" : "offline",
