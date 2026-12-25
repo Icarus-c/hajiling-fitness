@@ -1,11 +1,114 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
+
 /**
- * 语音/耳机能力（Web 标准，Capacitor WebView 视系统支持情况降级）：
- * - 语音识别：SpeechRecognition / webkitSpeechRecognition，需麦克风权限；
- *   Android WebView 多数不支持，界面明示并保留文字版。
- * - 休息播报：speechSynthesis TTS。
- * - 耳机媒体键：MediaSession play/pause/nexttrack（FreeBuds 等蓝牙耳机
- *   按键经系统媒体会话转发，真机待验）。
+ * 语音/耳机能力（原生优先，Web 兜底）：
+ * - 原生 EarbudVoicePlugin（Java 注入）：MediaSession 耳机媒体键、
+ *   SpeechRecognizer 离线优先识别、TextToSpeech 中文播报、音频焦点
+ *   暂停/恢复音乐。真机（小米 14 Pro + FreeBuds 5i）待验。
+ * - Web 兜底：SpeechRecognition / speechSynthesis / MediaSession，
+ *   网页预览与旧包降级，界面明示状态不静默失败。
  */
+
+export interface VoiceStatus {
+  native: boolean;
+  micPermission: boolean;
+  recognizerAvailable: boolean;
+  onDeviceAvailable: boolean;
+  sessionActive: boolean;
+  audioFocusHeld: boolean;
+  ttsReady: boolean;
+  ttsChinese: boolean;
+}
+
+export type EarbudKeyAction = "playPause" | "next" | "previous";
+
+interface EarbudVoicePlugin {
+  getStatus(): Promise<VoiceStatus>;
+  startSession(options: { pauseMusic: boolean }): Promise<{ sessionActive: boolean; audioFocusHeld: boolean }>;
+  stopSession(): Promise<{ sessionActive: boolean }>;
+  listen(): Promise<{ text: string; offline: boolean }>;
+  stopListening(): Promise<void>;
+  speak(options: { text: string }): Promise<{ spoken: boolean; chinese: boolean }>;
+  addListener(
+    event: "earbudKey",
+    handler: (e: { action: EarbudKeyAction }) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    event: "voiceState",
+    handler: (e: { state: string }) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+const EarbudVoice = registerPlugin<EarbudVoicePlugin>("EarbudVoice");
+const isNative = () => Capacitor.isNativePlatform();
+
+export async function voiceStatus(): Promise<VoiceStatus> {
+  if (!isNative()) {
+    return {
+      native: false,
+      micPermission: false,
+      recognizerAvailable: speechRecognitionSupported(),
+      onDeviceAvailable: false,
+      sessionActive: false,
+      audioFocusHeld: false,
+      ttsReady: "speechSynthesis" in window,
+      ttsChinese: "speechSynthesis" in window,
+    };
+  }
+  try {
+    return await EarbudVoice.getStatus();
+  } catch {
+    // 旧包没有原生插件：如实报告不可用，不假装
+    return {
+      native: false, micPermission: false, recognizerAvailable: false,
+      onDeviceAvailable: false, sessionActive: false, audioFocusHeld: false,
+      ttsReady: false, ttsChinese: false,
+    };
+  }
+}
+
+/** 训练开始激活耳机接管（媒体键路由 + 可选暂停音乐）。 */
+export async function startEarbudSession(pauseMusic: boolean): Promise<boolean> {
+  if (!isNative()) return false;
+  try {
+    const r = await EarbudVoice.startSession({ pauseMusic });
+    return r.sessionActive;
+  } catch {
+    return false;
+  }
+}
+
+/** 训练结束释放耳机接管（放弃音频焦点，音乐一般自动恢复）。 */
+export async function stopEarbudSession(): Promise<void> {
+  if (!isNative()) return;
+  try { await EarbudVoice.stopSession(); } catch { /* 旧包无插件 */ }
+}
+
+export function onEarbudKey(handler: (a: EarbudKeyAction) => void): () => void {
+  if (!isNative()) return () => undefined;
+  let removed = false;
+  let handle: { remove: () => Promise<void> } | null = null;
+  void EarbudVoice.addListener("earbudKey", (e) => handler(e.action))
+    .then((h) => { handle = h; if (removed) void h.remove(); })
+    .catch(() => { /* 旧包无插件，Web 媒体键兜底 */ });
+  return () => {
+    removed = true;
+    if (handle) void handle.remove();
+  };
+}
+
+export function onVoiceState(handler: (state: string) => void): () => void {
+  if (!isNative()) return () => undefined;
+  let removed = false;
+  let handle: { remove: () => Promise<void> } | null = null;
+  void EarbudVoice.addListener("voiceState", (e) => handler(e.state))
+    .then((h) => { handle = h; if (removed) void h.remove(); })
+    .catch(() => { /* 旧包无插件 */ });
+  return () => {
+    removed = true;
+    if (handle) void handle.remove();
+  };
+}
 
 interface RecognitionResultLike {
   0: { transcript: string };
@@ -34,8 +137,12 @@ export function speechRecognitionSupported(): boolean {
   return recognitionCtor() !== null;
 }
 
-/** 听一句话，返回识别文本；不支持/被拒/没听清抛错由界面提示。 */
-export function listenOnce(): Promise<string> {
+/** 听一句话，返回识别文本；原生优先，不支持/被拒/没听清抛错由界面提示。 */
+export async function listenOnce(): Promise<string> {
+  if (isNative()) {
+    const r = await EarbudVoice.listen();
+    return r.text;
+  }
   const Ctor = recognitionCtor();
   if (!Ctor) {
     return Promise.reject(new Error(
@@ -67,6 +174,10 @@ export function listenOnce(): Promise<string> {
 }
 
 export function speak(text: string): boolean {
+  if (isNative()) {
+    void EarbudVoice.speak({ text }).catch(() => { /* 状态在设置页可查 */ });
+    return true;
+  }
   if (!("speechSynthesis" in window)) return false;
   try {
     window.speechSynthesis.cancel();
@@ -98,6 +209,15 @@ export function onMediaKey(handler: (a: MediaKeyAction) => void): () => void {
       try { navigator.mediaSession.setActionHandler(a, null); } catch { /* 已注销 */ }
     }
   };
+}
+
+/** 原生 TTS 播报并等结果（设置页测试用，中文包缺失明确报错）。 */
+export async function speakNative(text: string): Promise<void> {
+  if (isNative()) {
+    await EarbudVoice.speak({ text });
+    return;
+  }
+  if (!speak(text)) throw new Error("这台设备不支持语音播报。");
 }
 
 /** 分享 PNG：优先系统分享（Web Share files），不支持则下载保存。 */

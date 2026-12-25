@@ -21,6 +21,8 @@ import { applyAppearance } from "../core/appearance";
 import { testAiConnection } from "../core/ai";
 import { useApp } from "../store";
 import { hideIsland, testIslandNotification } from "../native/island";
+import { listenOnce, speakNative, voiceStatus } from "../native/voice";
+import { voiceStatusHint } from "../components/SmartAdd";
 
 /**
  * 设置页：手账目录式。六章（一外观/二训练/三目标/四数据/五关于/六AI配置），
@@ -462,6 +464,51 @@ export function SettingsPage() {
                 toast(`发送失败：${r.error ?? "未知错误"}`);
               }
             });
+          }} />
+        <Row label="耳机接管" sub="训练中耳机播放键语音记录/确认，下一曲下一动作，上一曲撤销">
+          <Toggle
+            label="耳机接管"
+            on={prefs.earbudTakeover}
+            onChange={(v) => patch({ earbudTakeover: v })}
+          />
+        </Row>
+        <Row label="音乐暂停恢复" sub="开练暂停正在播的音乐，练完放弃音频焦点一般自动恢复">
+          <Toggle
+            label="音乐暂停恢复"
+            on={prefs.musicPauseResume}
+            onChange={(v) => patch({ musicPauseResume: v })}
+          />
+        </Row>
+        <Row label="语音记录" sub="关掉后耳机播放键只打卡当前组，不唤起识别">
+          <Toggle
+            label="语音记录"
+            on={prefs.voiceEnabled}
+            onChange={(v) => patch({ voiceEnabled: v })}
+          />
+        </Row>
+        <Row label="休息结束播报" sub="休息计时结束语音提醒下一组（中文 TTS）">
+          <Toggle
+            label="休息结束播报"
+            on={prefs.restSpeech}
+            onChange={(v) => patch({ restSpeech: v })}
+          />
+        </Row>
+        <LinkRow label="测试语音识别" sub="说一句话看识别结果，首次会申请麦克风权限"
+          onClick={() => {
+            toast("听着…说一句话");
+            void listenOnce()
+              .then((heard) => toast(`识别到：${heard}`))
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : "语音识别失败"));
+          }} />
+        <LinkRow label="测试语音播报" sub="播一句休息提醒，中文包缺失会明确提示"
+          onClick={() => {
+            void speakNative("休息结束，开始下一组")
+              .then(() => toast("已播报，耳机里听听"))
+              .catch((e: unknown) => toast(e instanceof Error ? e.message : "播报失败"));
+          }} />
+        <LinkRow label="语音与耳机状态" sub="识别服务、麦克风权限、耳机接管状态"
+          onClick={() => {
+            void voiceStatus().then((s) => toast(voiceStatusHint(s)));
           }} />
         <Row label="训练日提醒" sub={`按计划训练日 ${prefs.workoutReminderTime} 发通知，今天已练自动跳过`}>
           <Toggle

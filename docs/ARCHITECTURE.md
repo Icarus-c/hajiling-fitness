@@ -228,5 +228,5 @@ JS 侧 `core/islandActions.ts` 三层防重复：队列内同 id 去重 →
   教练页减载与记忆、数据分析 e1RM 定点接入。
 - 新账本字段均可选（customExercises/measurements/coachMemories/
   settings.planMode），备份校验同步，旧备份可导。
-- 语音走 Web Speech、耳机走 MediaSession、播报走 TTS、分享走
+- 语音/耳机走原生 EarbudVoicePlugin（MediaSession 媒体键、SpeechRecognizer 离线优先、TextToSpeech 中文播报、音频焦点暂停/恢复音乐），Web Speech/MediaSession 兜底；分享走
   Web Share files，均为系统能力降级：不支持时明示，文字/下载兜底。

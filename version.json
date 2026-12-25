@@ -1,1 +1,1 @@
-{"apkUrl": "https://github.com/Icarus-c/hajiling-fitness/releases/download/v0.5.0/app-release.apk", "notes": "大攒批：训练输入不失焦、导入校验与重置、训练日提醒、热量账本、进度照片、RIR与疼痛感知建议、教练认增肌减脂方向、备份提醒、自定义动作与围度、分享图、自动减载、计划轮换、e1RM、语音记餐；工程拆分、懒加载与R8。", "version": "0.5.0", "versionCode": 5}
+{"apkUrl": "https://github.com/Icarus-c/hajiling-fitness/releases/download/v0.5.1/app-release.apk", "notes": "原生语音与耳机联动：系统语音识别智能添加、耳机按键打卡与跳动作、休息结束语音播报。", "version": "0.5.1", "versionCode": 6}

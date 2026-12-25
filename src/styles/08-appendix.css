@@ -286,3 +286,6 @@ html[data-simple="1"] .exfig .anim{animation:none}
 .stamp.on .stampseal{background:var(--red);color:var(--cream)}
 .stamp small{color:var(--muted);font-size:11.5px;line-height:1.4}
 html[data-simple="1"] .stampseal{transform:none}
+.smartadd-compact{margin:10px 0;padding:12px 14px}
+.smartadd-compact h3{margin:0 0 4px;font-size:17px}
+.smartadd-compact .muted{margin:0 0 8px}

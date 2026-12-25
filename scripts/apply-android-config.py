@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 5", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.0"', text)
+text = re.sub(r"versionCode \d+", "versionCode 6", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.1"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +47,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 5, versionName 0.5.0, signing from env, R8 shrink")
+print("android config applied: versionCode 6, versionName 0.5.1, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的三个类（岛/快捷方式插件
@@ -58,6 +58,7 @@ _KEEP_RULES = """
 -keep class com.hajiling.fitness.MainActivity { *; }
 -keep class com.hajiling.fitness.IslandPlugin { *; }
 -keep class com.hajiling.fitness.ShortcutPlugin { *; }
+-keep class com.hajiling.fitness.EarbudVoicePlugin { *; }
 -keep class com.hajiling.fitness.IslandActionReceiver { *; }
 # Capacitor 插件方法/权限回调靠注解反射发现
 -keep @interface com.getcapacitor.annotation.** { *; }
@@ -134,6 +135,8 @@ _java_dir.mkdir(parents=True, exist_ok=True)
 (_java_dir / "IslandActionReceiver.java").write_text(_RECEIVER_JAVA.strip() + "\n")
 _SHORTCUT_JAVA = (_NATIVE / "ShortcutPlugin.java").read_text()
 (_java_dir / "ShortcutPlugin.java").write_text(_SHORTCUT_JAVA.strip() + "\n")
+_EARBUD_JAVA = (_NATIVE / "EarbudVoicePlugin.java").read_text()
+(_java_dir / "EarbudVoicePlugin.java").write_text(_EARBUD_JAVA.strip() + "\n")
 
 _manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
 _mtext = _manifest.read_text()
@@ -143,6 +146,20 @@ if "android.permission.POST_NOTIFICATIONS" not in _mtext:
     _perms += '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    '
 if "android.permission.POST_PROMOTED_NOTIFICATIONS" not in _mtext:
     _perms += '<uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />\n    '
+if "android.permission.RECORD_AUDIO" not in _mtext:
+    _perms += '<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    '
+if "android.speech.RecognitionService" not in _mtext:
+    _queries = (
+        "<queries>\n"
+        "        <intent>\n"
+        '            <action android:name="android.speech.RecognitionService" />\n'
+        "        </intent>\n"
+        "        <intent>\n"
+        '            <action android:name="android.intent.action.TTS_SERVICE" />\n'
+        "        </intent>\n"
+        "    </queries>\n    "
+    )
+    _mtext = _mtext.replace("<application", _queries + "<application", 1)
 if _perms:
     _mtext = _mtext.replace("<application", _perms + "\n    <application", 1)
 if "IslandActionReceiver" not in _mtext:
@@ -177,8 +194,10 @@ if _main.exists():
     # 就已创建，之后注册无效（插件根本没加载）。先清掉旧行再按正确顺序注入。
     _atext = _atext.replace("        registerPlugin(IslandPlugin.class);\n", "")
     _atext = _atext.replace("        registerPlugin(ShortcutPlugin.class);\n", "")
+    _atext = _atext.replace("        registerPlugin(EarbudVoicePlugin.class);\n", "")
     _register = ("registerPlugin(IslandPlugin.class);\n"
-                 "        registerPlugin(ShortcutPlugin.class);")
+                 "        registerPlugin(ShortcutPlugin.class);\n"
+                 "        registerPlugin(EarbudVoicePlugin.class);")
     if "super.onCreate" in _atext:
         _atext = re.sub(
             r"(super\.onCreate\([^)]*\);)",

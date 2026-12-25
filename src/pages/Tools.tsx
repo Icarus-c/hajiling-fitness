@@ -4,12 +4,13 @@ import { EXERCISE_CATALOG } from "../core/exercises";
 import { MUSCLES } from "../core/muscle";
 import {
   coachMemoryAdvice, customToExerciseDef, deloadAdvice, MEASUREMENT_LABELS,
-  measurementTrend, milestones, moveExercise, parseSmartAdd, weeklySummary,
-  type MeasurementKey, type SmartAdd,
+  measurementTrend, milestones, moveExercise, weeklySummary,
+  type MeasurementKey,
 } from "../core/p2";
 import { todayStr } from "../core/seed";
 import type { CoachOutcome, ExerciseDef } from "../core/types";
-import { listenOnce, sharePng, speak, speechRecognitionSupported } from "../native/voice";
+import { sharePng, speak } from "../native/voice";
+import { SmartAddCard } from "../components/SmartAdd";
 import { loadPrefs, updatePrefs } from "../core/prefs";
 import { useApp } from "../store";
 
@@ -21,103 +22,6 @@ import { useApp } from "../store";
 function num(v: string): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
-}
-
-function SmartAddCard() {
-  const { state, updateState, toast } = useApp();
-  const [text, setText] = useState("");
-  const [parsed, setParsed] = useState<SmartAdd | null>(null);
-  const [target, setTarget] = useState<"active" | "session" | "plan">(
-    state.active ? "active" : "session",
-  );
-  const [listening, setListening] = useState(false);
-
-  const parse = (t: string) => {
-    const p = parseSmartAdd(t);
-    setParsed(p);
-    if (!p) toast("没解析出来，试试「卧推 3×5 @80」");
-  };
-  const listen = async () => {
-    setListening(true);
-    try {
-      const heard = await listenOnce();
-      setText(heard);
-      parse(heard);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "语音识别失败，先用文字版");
-    } finally {
-      setListening(false);
-    }
-  };
-  const confirm = () => {
-    if (!parsed) return;
-    const p = parsed;
-    if (target === "active" && !state.active) { toast("没有进行中的训练，换个写入方式"); return; }
-    if (target === "plan" && !state.routines.length) { toast("还没有计划，先去计划页选一套"); return; }
-    updateState((draft) => {
-      if (target === "active" && draft.active) {
-        draft.active.entries.push({
-          exId: `smart-${p.name}`, name: p.name, note: "智能添加",
-          repsMin: Math.max(1, p.reps - 2), repsMax: p.reps + 2, inc: 2.5,
-          suggestion: { weight: p.weight, reps: p.reps, kind: "first", reason: "智能添加预填" },
-          sets: Array.from({ length: p.sets }, () => ({
-            weight: p.weight, reps: p.reps, rir: 3, warmup: false, done: false, pr: null,
-          })),
-        });
-      } else if (target === "session") {
-        draft.sessions.push({
-          id: Date.now(), date: todayStr(), name: "智能添加", routineId: "",
-          entries: [{
-            exId: `smart-${p.name}`, name: p.name,
-            sets: Array.from({ length: p.sets }, () => ({
-              weight: p.weight, reps: p.reps, rir: 3, warmup: false, done: true, pr: null,
-            })),
-          }],
-        });
-      } else if (draft.routines[0]) {
-        draft.routines[0].exercises.push({
-          exId: `smart-${p.name}`, name: p.name, sets: p.sets, reps: p.reps,
-          repsMin: Math.max(1, p.reps - 2), repsMax: p.reps + 2,
-          inc: 2.5, startWeight: p.weight, note: "智能添加",
-        });
-      }
-    });
-    setParsed(null);
-    setText("");
-    toast(`「${p.name}」已写入`);
-  };
-
-  return (
-    <div className="card">
-      <h3 className="serif">智能添加</h3>
-      <p className="muted">一句话填卡片，如「卧推 3×5 @80」「深蹲 80kg 3组 每组5次」。识别后先确认再写入。</p>
-      <div className="toolrow">
-        <input value={text} onChange={(e) => setText(e.target.value)}
-          placeholder="卧推 3×5 @80" aria-label="智能添加文字" />
-        <button className="btn small ghost" onClick={listen} disabled={listening}>
-          {listening ? "听着…" : "🎙 语音"}
-        </button>
-      </div>
-      {!speechRecognitionSupported() && (
-        <p className="muted small">这台设备 WebView 可能不支持语音识别（需麦克风权限），文字版照常可用。</p>
-      )}
-      <div style={{ height: 8 }} />
-      <button className="btn" onClick={() => parse(text)}>解析</button>
-      {parsed && (
-        <div className="toolconfirm">
-          <b className="serif">{parsed.name}</b>
-          <span>{parsed.sets} 组 × {parsed.reps} 次 @ {parsed.weight}kg</span>
-          <select value={target} onChange={(e) => setTarget(e.target.value as typeof target)}
-            aria-label="写入方式">
-            <option value="active">加入当前训练</option>
-            <option value="session">记为今日训练</option>
-            <option value="plan">加入计划第一天</option>
-          </select>
-          <button className="btn redbtn" onClick={confirm}>确认写入</button>
-        </div>
-      )}
-    </div>
-  );
 }
 
 function CustomExerciseCard() {
@@ -613,7 +517,7 @@ export function ToolsPage() {
             toast(next ? "休息结束自动播报已开" : "休息播报已关");
           }}>休息自动播报{restSpeech ? " · 开" : " · 关"}</button>
         </div>
-        <p className="muted small">耳机联动：训练中可用耳机播放/暂停键打卡当前组、下一曲跳过动作（媒体键转发，FreeBuds 5i 真机待验）；休息结束可自动语音播报（上方开关）。</p>
+        <p className="muted small">耳机联动（原生层）：训练中耳机播放键语音记录/确认、下一曲下一动作、上一曲撤销，开练可暂停音乐练完恢复（设置·二训练可关）；休息结束可自动语音播报。FreeBuds 5i 真机待验。</p>
       </div>
       <SmartAddCard />
       <CustomExerciseCard />

@@ -14,6 +14,7 @@ import { supersetLabel } from "../core/superset";
 import { warmupPlan } from "../core/warmup";
 import { clampPain, painKind, painLabel } from "../core/pain";
 import { WarmupCard } from "../components/warmup";
+import { SmartAddCard } from "../components/SmartAdd";
 import {
   formatSetInput, parseSetInput, shouldSyncSetInput, type SetInputKind,
 } from "../core/setInput";
@@ -401,6 +402,7 @@ export function TrainPage() {
         <ElapsedClock startedAt={a.startedAt} />
         <span className="tag ink">已打卡 {doneSets} / {totalSets} 组</span>
       </div>
+      <SmartAddCard compact />
       <div className="bar trainbar">
         <i style={{ width: `${totalSets ? Math.round((doneSets / totalSets) * 100) : 0}%` }} />
       </div>

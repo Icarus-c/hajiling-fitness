@@ -42,7 +42,12 @@ const ToolsPage = lazy(() =>
   import("./pages/Tools").then((m) => ({ default: m.ToolsPage })));
 import { AppProvider, useApp, type Page } from "./store";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { onMediaKey } from "./native/voice";
+import {
+  listenOnce, onEarbudKey, onMediaKey, speak, startEarbudSession, stopEarbudSession,
+} from "./native/voice";
+import { parseSmartAdd, type SmartAdd } from "./core/p2";
+import { parseVoiceCommand } from "./core/voiceCommand";
+import { executeVoiceCommand, writeSmartAdd } from "./components/SmartAdd";
 
 const PAGE_TITLES: Partial<Record<Page, string>> = {
   plan: "训练计划",
@@ -228,25 +233,120 @@ function ShortcutHandler() {
 }
 
 /**
- * 耳机媒体键：训练中播放/暂停键打卡当前组第一组未打卡正式组，
- * 下一曲跳到下一个动作。经 MediaSession 转发（FreeBuds 5i 真机待验）。
+ * 耳机接管（原生 MediaSession 优先，Web MediaSession 兜底）：
+ * 训练开始激活会话（可选暂停音乐），结束释放（音乐恢复）。
+ * 播放/暂停键 = 语音记录；有待确认的智能添加时 = 确认写入；
+ * 语音关闭时退化为打卡当前组。下一曲 = 下一动作，上一曲 = 撤销。
+ * 识别文本先过指令解析（再来一组/加两点五公斤/撤销…）直接执行，
+ * 动作句走 parseSmartAdd 弹确认卡，确认才写入。
  */
+function VoiceConfirmSheet({ parsed, onDone }: { parsed: SmartAdd; onDone: () => void }) {
+  const app = useApp();
+  return (
+    <div>
+      <h3 className="serif">语音识别到</h3>
+      <p className="muted">再按一次耳机播放键确认，或点下面按钮。说错了就关掉重说。</p>
+      <div className="toolconfirm">
+        <b className="serif">{parsed.name}</b>
+        <span>{parsed.sets} 组 × {parsed.reps} 次 @ {parsed.weight}kg</span>
+        <button className="btn redbtn" onClick={() => {
+          if (writeSmartAdd(app, parsed, "active")) app.toast(`「${parsed.name}」已写入`);
+          onDone();
+          app.closeSheet();
+        }}>确认写入当前训练</button>
+        <button className="btn ghost" onClick={() => { onDone(); app.closeSheet(); }}>取消</button>
+      </div>
+    </div>
+  );
+}
+
 function EarbudHandler() {
-  const { state, trainIndex, toggleSet, advanceAfterFly, toast } = useApp();
-  const ref = useRef({ state, trainIndex, toggleSet, advanceAfterFly, toast });
-  ref.current = { state, trainIndex, toggleSet, advanceAfterFly, toast };
-  useEffect(() => onMediaKey((action) => {
-    const cur = ref.current;
-    const active = cur.state.active;
-    if (!active) return;
-    if (action === "nexttrack") { cur.advanceAfterFly(false); return; }
-    if (action === "play" || action === "pause") {
-      const entry = active.entries[cur.trainIndex];
-      const si = entry?.sets.findIndex((x) => !x.warmup && !x.done) ?? -1;
-      if (si >= 0) cur.toggleSet(cur.trainIndex, si);
-      else cur.toast("这个动作组都打完了");
+  const app = useApp();
+  const ref = useRef(app);
+  ref.current = app;
+  const pendingRef = useRef<SmartAdd | null>(null);
+  const listeningRef = useRef(false);
+  const activeStartedAt = app.state.active?.startedAt ?? null;
+
+  // 训练开始/结束（或开关变化）激活/释放原生耳机会话
+  useEffect(() => {
+    const prefs = loadPrefs();
+    if (activeStartedAt !== null && prefs.earbudTakeover) {
+      void startEarbudSession(prefs.musicPauseResume);
+      return () => { void stopEarbudSession(); };
     }
-  }), []);
+    void stopEarbudSession();
+    return undefined;
+  }, [activeStartedAt]);
+
+  useEffect(() => {
+    const handleKey = (action: "playPause" | "next" | "previous") => {
+      const cur = ref.current;
+      const prefs = loadPrefs();
+      if (!prefs.earbudTakeover || !cur.state.active) return;
+      if (action === "next") { cur.advanceAfterFly(false); return; }
+      if (action === "previous") {
+        const msg = executeVoiceCommand(cur, { kind: "undo" });
+        if (msg) cur.toast(msg);
+        return;
+      }
+      // playPause：有待确认先确认
+      if (pendingRef.current) {
+        const parsed = pendingRef.current;
+        pendingRef.current = null;
+        if (writeSmartAdd(cur, parsed, "active")) {
+          cur.toast(`「${parsed.name}」已写入`);
+          if (prefs.restSpeech) speak(`已写入${parsed.name}`);
+        }
+        cur.closeSheet();
+        return;
+      }
+      if (!prefs.voiceEnabled) {
+        const msg = executeVoiceCommand(cur, { kind: "check" });
+        if (msg) cur.toast(msg);
+        return;
+      }
+      if (listeningRef.current) return;
+      listeningRef.current = true;
+      cur.toast("听着…说动作或指令");
+      void listenOnce()
+        .then((heard) => {
+          const latest = ref.current;
+          const cmd = parseVoiceCommand(heard);
+          if (cmd) {
+            const msg = executeVoiceCommand(latest, cmd);
+            if (msg) {
+              latest.toast(msg);
+              if (loadPrefs().restSpeech) speak(msg);
+            }
+            return;
+          }
+          const parsed = parseSmartAdd(heard);
+          if (parsed) {
+            pendingRef.current = parsed;
+            latest.openSheet(
+              <VoiceConfirmSheet parsed={parsed} onDone={() => { pendingRef.current = null; }} />,
+            );
+            if (loadPrefs().restSpeech) {
+              speak(`识别到${parsed.name}${parsed.sets}组${parsed.reps}次${parsed.weight}公斤，再按播放键确认`);
+            }
+          } else {
+            latest.toast(`没听懂「${heard}」，试试「卧推三组五次八十公斤」或「再来一组」`);
+          }
+        })
+        .catch((e: unknown) => {
+          ref.current.toast(e instanceof Error ? e.message : "语音识别失败，先用文字版");
+        })
+        .finally(() => { listeningRef.current = false; });
+    };
+    const offNative = onEarbudKey(handleKey);
+    const offWeb = onMediaKey((a) => {
+      if (a === "nexttrack") handleKey("next");
+      else if (a === "previoustrack") handleKey("previous");
+      else handleKey("playPause");
+    });
+    return () => { offNative(); offWeb(); };
+  }, []);
   return null;
 }
 
@@ -310,7 +410,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5 · 数据只存在这台设备里
+          二十斤 v0.5.1 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

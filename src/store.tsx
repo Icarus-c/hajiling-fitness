@@ -14,7 +14,7 @@ import { useWorkout } from "./store/useWorkout";
 import { useLedger } from "./store/useLedger";
 import { useImportExport } from "./store/useImportExport";
 
-export { useApp, type Page } from "./store/context";
+export { useApp, type AppContextValue, type Page } from "./store/context";
 
 /**
  * App 状态中枢：只做组装。职责拆分：
