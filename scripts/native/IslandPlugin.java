@@ -373,15 +373,55 @@ public class IslandPlugin extends Plugin {
                 .put("highlightColor", "#D9481F")
                 .put("bigIslandArea", bigIsland)
                 .put("smallIslandArea", smallIsland);
-            // 不带 baseInfo/hintInfo 模板（真机实证两轮）：
-            // 展开卡是三行+进度+按钮的标准通知版式，深底恒定；
-            // 带 baseInfo 时系统按浅色模式取 colorTitle 等浅色版
-            // 墨色渲染到深底上，补 *Dark 变体也不生效，黑底黑字。
-            // 撤掉模板后展开卡/通知栏都走标准通知渲染，系统自动
-            // 处理深底白字、浅底黑字（openGym 同路径）；上岛靠
-            // param_island，不受影响。三行文案由通知本体
-            // title/subText/text 提供，与原 baseInfo 内容一致。
+            // 展开卡显式深底白字（柔光玻璃材质下系统不反色，
+            // 标准渲染与只补 *Dark 两轮真机均黑底黑字）：
+            // BgInfo{type:1 全卡,colorBg} 是 ToolKit 文档的背景
+            // 字段；baseInfo 颜色浅/深两套全设白字系——系统在
+            // 浅色模式取浅色版渲染恒深底展开卡，浅色版必须白。
+            // 代价：通知栏卡片也变深底白字，与展开卡一致可接受。
+            // 别名字段 bgColor/backgroundColor/colorBgDark 全写
+            // 兼容不同 HyperOS 版本字段名。
+            JSONObject bgInfo = new JSONObject()
+                .put("type", 1)
+                .put("colorBg", "#1E1B16")
+                .put("colorBgDark", "#1E1B16")
+                .put("bgColor", "#1E1B16")
+                .put("bgColorDark", "#1E1B16")
+                .put("backgroundColor", "#1E1B16")
+                .put("colorBackground", "#1E1B16");
+            JSONObject baseInfo = new JSONObject()
+                .put("type", 1)
+                .put("title", title)
+                .put("subTitle", subText)
+                .put("content", text)
+                .put("subContent", "")
+                .put("picFunction", "miui.focus.pic_imageText")
+                .put("colorTitle", "#FFFFFF")
+                .put("colorTitleDark", "#FFFFFF")
+                .put("colorSubTitle", "#CFC6B8")
+                .put("colorSubTitleDark", "#CFC6B8")
+                .put("colorContent", "#FFFFFF")
+                .put("colorContentDark", "#FFFFFF")
+                .put("colorSubContent", "#CFC6B8")
+                .put("colorSubContentDark", "#CFC6B8")
+                .put("colorBg", "#1E1B16")
+                .put("colorBgDark", "#1E1B16")
+                .put("bgColor", "#1E1B16")
+                .put("backgroundColor", "#1E1B16");
+            JSONObject hintInfo = new JSONObject()
+                .put("type", 1)
+                .put("title", smallText)
+                .put("content", text)
+                .put("colorTitle", "#FFFFFF")
+                .put("colorTitleDark", "#FFFFFF")
+                .put("colorContent", "#CFC6B8")
+                .put("colorContentDark", "#CFC6B8")
+                .put("colorBg", "#1E1B16")
+                .put("bgColor", "#1E1B16");
             JSONObject paramV2 = new JSONObject()
+                .put("baseInfo", baseInfo)
+                .put("hintInfo", hintInfo)
+                .put("bgInfo", bgInfo)
                 .put("protocol", 3)
                 .put("business", "workout")
                 .put("enableFloat", true)
