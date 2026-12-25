@@ -17,6 +17,7 @@
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
+  "description": "二十斤 · 健身手账：本地优先的健身记录 App，训练打卡、双重递进建议、饮食体重账本、离线教练，zine 纸质编辑风。",
   "name": "hajiling-fitness",
   "private": true,
   "scripts": {

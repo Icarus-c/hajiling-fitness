@@ -1,5 +1,6 @@
 node_modules/
 dist/
+*.apk
 *.local
 .DS_Store
 # Android build outputs (the android/ project itself is committed)

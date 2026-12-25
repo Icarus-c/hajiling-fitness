@@ -1,92 +1,96 @@
-# 增肌变壮 · 健身 App（v0.3 工程版）
+<div align="center">
 
-全面替代 openGym 的个人健身 App：全身 A/B/C（周一三五）、双重递进建议带理由、
-逐组打卡、休息计时震动+通知、蛋白质/体重账本、离线规则教练、openGym JSON 导入导出。
-设计为 zine 纸质编辑风 + 液态玻璃底栏，与健身空间同一套语言。
+# 二十斤
 
-技术栈：Vite + React + TypeScript + Capacitor 9（Android）。数据本地优先
-（当前 localStorage，仓储层已抽象，v0.4 换 SQLite + Supabase 同步，接口不变）。
+**健身手账 · 记录每一次进步**
 
-## 本地运行（网页预览）
+一本装进手机的纸质训练账本：计划、打卡、饮食、体重，一页页记清楚。
+
+![版本](https://img.shields.io/badge/版本-v0.4.0-d9481f)
+![平台](https://img.shields.io/badge/平台-Android-29241d)
+![技术栈](https://img.shields.io/badge/Vite_·_React_·_TypeScript-29241d)
+![测试](https://img.shields.io/badge/单元测试-210_项通过-d9481f)
+
+</div>
+
+---
+
+「二十斤」是一款本地优先的健身记录 App，设计语言是 zine 纸质编辑风加液态玻璃底栏：
+米纸底、墨色字、朱砂红印章。没有账号、没有广告、没有社交，打开就是今天练什么。
+
+## 功能
+
+**训练**
+- 卡片叠训练页：一个动作一张卡，逐组打卡，器械被占一键跳过
+- 双重递进建议：下次重量与次数自动算好，并写明理由
+- 热身卡与放松卡：主项爬坡组、动态热身、练后拉伸逐项勾选
+- 休息计时按动作自动定秒数（大复合 180 秒 / 一般复合 150 秒 / 孤立 90 秒），到点震动加通知
+- 超级组编排：两个动作绑成 A1/A2，自动轮换
+- 小米灵动岛 / 焦点通知：训练进度上岛，岛上直接记录本组、切下一个动作；休息时暂停、+15 秒、跳过
+- 桌面长按快捷方式：开始训练 / 记体重 / 记一餐 / 数据分析直达
+
+**计划**
+- 新手向导：性别 → 新手/老手 → 目标与每周天数 → 推荐模板
+- 双模板库：新手全身、器械友好、上下肢入门；老手上下肢分化、推拉腿、五分化、力量举基础
+- 部位强化变体：肩 / 胸 / 背 / 手臂 / 腹 / 腿
+- 66 个动作的动作库：要点、常见错误、替代动作、小人演示动画、教学视频链接
+- 计划导入：粘贴 JSON 即可，也可复制提示词让任意 AI 把你的计划转成导入格式；兼容 openGym 备份
+
+**记录与复盘**
+- 体重趋势、蛋白质账本（手动记餐或拍照识别）
+- 肌肉量统计：每周各肌群组数对照目标区间，带人体图
+- 数据分析：训练量走势、动作进步、PR 列表、训练热力图
+- 离线规则教练：本周复盘与建议，不联网也能用；可选接 AI 教练（自备 Key）
+- 首页卡片点开即展开：月历、计划账本、体重曲线、蛋白质周报
+
+**其他**
+- 深色 / 浅色 / 跟随系统，简洁模式
+- 应用内检查更新，下载覆盖安装，数据不丢
+- 使用教程与新手引导气泡
+
+## 截图
+
+> 截图待补：首页 / 训练卡片叠 / 灵动岛 / 肌肉量统计。
+> 补图时放进 `docs/screenshots/` 并在此处引用。
+
+## 下载安装
+
+到 [Releases](https://github.com/Icarus-c/hajiling-fitness/releases) 下载最新
+`app-release.apk`，传到 Android 手机安装即可（首次需允许「未知来源」安装）。
+后续版本在 App 内「设置 · 关于 · 检查更新」里下载覆盖安装，数据保留。
+
+## 技术栈
+
+- Vite + React + TypeScript（strict，核心逻辑纯函数 + 单元测试）
+- Capacitor 9 打包 Android；原生插件（灵动岛、快捷方式）以 Java 源码形式
+  放在 `scripts/native/`，CI 生成 Android 工程时注入
+- 数据本地优先：当前存 localStorage，仓储层已抽象，同步功能在规划中
+- GitHub Actions 云端打包签名 APK 并发布 Release
+
+## 本地运行
 
 需要 Node 24+。
 
 ```bash
 npm install
-npm run dev      # 开发预览
-npm test         # 单元测试（核心逻辑 / openGym 往返 / 教练）
-npm run build    # 构建 dist/
+npm run dev      # 网页预览
+npm test         # 单元测试
+npm run check    # 版本一致性 / 死代码自检
+npm run build    # 构建 dist/（自动解码印章 logo）
 ```
 
-## GitHub 云端打包 APK（不用自己电脑）
+打包 APK 走 GitHub Actions：push 到 `main` 自动构建，产物在 Actions 的
+Artifacts 与 Releases。签名通过仓库 Secrets 注入（`KEYSTORE_BASE64` /
+`KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`），签名文件本身不进仓库。
 
-工程已含 `.github/workflows/build-apk.yml` 和 `android/` 工程。步骤：
+## 数据与隐私
 
-1. **建仓库**：在 GitHub 新建一个仓库（建议 Private），把本目录全部文件推上去
-   （`node_modules/`、`dist/` 已在 .gitignore 里，不用推）。
-2. **生成签名钥匙**（只需一次，见下一节），把 keystore 文件转成 base64：
-   - Mac/Linux：`base64 -i release.keystore | pbcopy`（或重定向到文件）
-   - Windows PowerShell：`[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Clipboard`
-3. **配 Secrets**：仓库页面 → Settings → Secrets and variables → Actions →
-   New repository secret，依次添加四个：
-   - `KEYSTORE_BASE64`：上一步的 base64 文本
-   - `KEYSTORE_PASSWORD`：keystore 密码
-   - `KEY_ALIAS`：钥匙别名
-   - `KEY_PASSWORD`：钥匙密码
-4. **触发打包**：push 到 `main` 分支会自动跑；也可以在仓库 Actions 页手动
-   Run workflow。流程：Node 24 + JDK 21 + Android SDK → `npm ci` → 测试 →
-   `npm run build` → `cap sync android` → `gradle assembleRelease`（签名）。
-5. **下载 APK**：Actions 里点开这次运行，在 Artifacts 下载
-   `hajiling-fitness-release-apk`，解压得到 APK，传到手机安装
-   （首次需允许「未知来源」安装）。
+- 训练、体重、饮食数据只存在你的手机本地，不上传任何服务器
+- 没有账号系统，没有统计埋点，没有广告 SDK
+- AI 功能（拍照识别 / AI 教练）为可选：Key 由你自己填、只存手机本地，
+  请求直达你选的服务商；不填则完全离线可用
+- 导出备份为完整 JSON，换手机时导入即可；也兼容 openGym 格式互转
 
-> 没配签名 Secrets 也能跑，但产物会降级为 debug 包，Artifact 名带
-> `DEBUG-UNSIGNED` 标注，只能临时装机验证，**不能当正式版用**
-> （之后正式签名包无法覆盖安装 debug 包，得先卸载）。
+## 许可证
 
-## 签名钥匙：生成与备份警告
-
-生成（需要 JDK 的 keytool，装了 Android Studio 或 JDK 21 都有）：
-
-```bash
-keytool -genkeypair -v -keystore release.keystore -alias hajiling \
-  -keyalg RSA -keysize 2048 -validity 10000
-```
-
-按提示设密码并填信息（姓名组织随便填，个人 App 不影响）。
-
-**⚠️ 备份警告**：所有版本必须用同一把签名钥匙，覆盖安装（更新）才不会失败。
-keystore 文件和密码一旦丢失，就只能卸载重装，App 内本地数据会没
-（靠导出的备份 JSON / 以后的 Supabase 同步恢复）。请至少存两份：
-一份在自己电脑/网盘，一份交给哈基灵存保险库。keystore 文件本身
-**不要提交进 Git 仓库**（.gitignore 已拦 `*.keystore`），只通过 Secrets 注入。
-
-## 与 openGym 并行验证清单（删 openGym 前逐项核对）
-
-- [ ] 导入 openGym 备份 JSON：计划 A/B/C、周一三五、16 个动作与 openGym 一致
-- [ ] 体重记录、目标 65.2kg、休息 150 秒导入正确
-- [ ] 完整练一场：建议重量/次数与理由可信，逐组打卡顺手
-- [ ] 休息计时到点震动 + 通知可靠（锁屏、切后台各试一次）
-- [ ] 热身组、RIR、PR 判定、杠铃片计算无误
-- [ ] 记一餐蛋白质进度、记体重趋势正常
-- [ ] 教练页：本周复盘数字与实际一致，复制复盘文本能粘贴发送
-- [ ] 导出 openGym 计划 JSON，能导回 openGym 且内容一致
-- [ ] 导出完整备份 JSON 并妥善保存
-- [ ] 并行用一周，数据核对无误后再删 openGym
-
-## 目录结构
-
-```
-src/core/       纯逻辑：双重递进、PR、1RM、杠铃片、openGym 兼容、规则教练
-src/data/       仓储层（localStorage 实现，SQLite/Supabase 接口预留）
-src/native/     Capacitor 原生能力封装（Haptics / LocalNotifications，Web 降级）
-src/components/ 玻璃底栏、弹层、计时器等
-src/pages/      首页 / 计划 / 训练（卡片叠）/ 饮食 / 附录 / 教练
-tests/          vitest 单元测试
-android/        Capacitor 生成的 Android 工程（纳入仓库）
-.github/        GitHub Actions 云端打包
-```
-
-<!-- signed release -->
-
-<!-- signed release retry -->
+保留所有权利。代码公开供查看与学习，未经许可请勿分发或商用。
