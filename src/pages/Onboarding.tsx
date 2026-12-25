@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LOGO_DATA_URI } from "../core/logo";
+import { LOGO_URL } from "../core/logo";
 import {
   recommendNovice, type Gender, type PlanTemplate,
 } from "../core/templates";
@@ -92,7 +92,7 @@ export function Onboarding() {
           ? <button className="backbtn" onClick={back} aria-label="返回上一步">←</button>
           : <span style={{ width: 42 }} />}
         <span className="mastbrand serif">
-          <img className="mastlogo" src={LOGO_DATA_URI} alt="" />二十斤
+          <img className="mastlogo" src={LOGO_URL} alt="" />二十斤
         </span>
         <button className="chip" onClick={skip}>跳过</button>
       </div>

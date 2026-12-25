@@ -73,7 +73,7 @@ export function MorePage() {
           <span>→</span>
         </button>
         <button className="menuitem" onClick={() => openSheet(<UpdateSheet />)}>
-          <span>检查更新<small>当前版本 v{APP_VERSION}，正式版打开自动检查</small></span>
+          <span>检查更新<small>当前版本 v{APP_VERSION}，每天自动检查一次，也可手动查</small></span>
           <span>→</span>
         </button>
       </div>

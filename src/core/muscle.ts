@@ -1,4 +1,5 @@
 import type { Routine, Session } from "./types";
+import { ymd } from "./format";
 
 /**
  * 肌肉量统计：动作 → 主肌群映射 + 每周组数统计。
@@ -95,8 +96,7 @@ export function weekRange(offsetWeeks: number, today = new Date()): { start: str
   const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const dow = (d.getDay() + 6) % 7; // 周一=0
   d.setDate(d.getDate() - dow + offsetWeeks * 7);
-  const fmt = (x: Date) =>
-    `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  const fmt = ymd;
   const start = fmt(d);
   d.setDate(d.getDate() + 6);
   return { start, end: fmt(d) };

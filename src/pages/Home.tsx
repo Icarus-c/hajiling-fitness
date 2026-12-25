@@ -14,6 +14,7 @@ import {
   sessionsInMonth, trainingStreakWeeks, trendLabelIndexes, weekDayRows, weightTrend,
 } from "../core/homeExpand";
 import type { Session } from "../core/types";
+import { ym } from "../core/format";
 
 
 /**
@@ -151,7 +152,7 @@ function MonthCalendar() {
   const trainWeekdays = new Set(state.routines.map((r) => r.weekday));
   const doneDates = new Set(state.sessions.map((x) => String(x.date).slice(0, 10)));
   const cells = monthCells(view.getFullYear(), view.getMonth(), trainWeekdays, doneDates, now);
-  const prefix = `${view.getFullYear()}-${String(view.getMonth() + 1).padStart(2, "0")}`;
+  const prefix = ym(view);
   const doneCount = state.sessions.filter((x) => String(x.date).startsWith(prefix)).length;
   const festival = offset === 0 ? festivalOf(now) : null;
 

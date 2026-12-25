@@ -8,6 +8,7 @@ import { parsePlanImport } from "./core/planImport";
 import { decideAfterSet, sanitizeSupersets, supersetLabel } from "./core/superset";
 import { loadPrefs, updatePrefs } from "./core/prefs";
 import { cooldownPlan } from "./core/warmup";
+import { resolveRest } from "./core/rest";
 import { CheckList } from "./components/warmup";
 import { todayStr } from "./core/seed";
 import type { AppState, Routine, Settings } from "./core/types";
@@ -16,7 +17,8 @@ import {
   cancelRestNotification, scheduleRestNotification, vibrateRestDone, vibrateTap,
 } from "./native/feedback";
 import {
-  hideIsland, islandContentForWorkout, showTrainingIsland,
+  drainIslandActions, hideIsland, islandContentForWorkout, onIslandAction,
+  showTrainingIsland, type QueuedIslandAction,
 } from "./native/island";
 
 export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings" | "muscle" | "tutorial" | "library" | "superset" | "stats";
@@ -25,6 +27,10 @@ interface TimerState {
   endAt: number;
   leftSec: number;
   totalSec: number;
+  /** 休息暂停中：倒计时冻结，岛/App 横幅按钮变「继续」 */
+  paused: boolean;
+  /** 休息建议小字（如「复合动作 · 建议歇 180 秒」），手动全局模式为 null */
+  label: string | null;
 }
 
 interface AppContextValue {
@@ -40,9 +46,13 @@ interface AppContextValue {
   setSelectedRoutine: (id: string | null) => void;
   trainIndex: number;
   setTrainIndex: (i: number) => void;
+  /** 热身卡已处理（完成/跳过）的训练 startedAt；岛图标热身态判定用 */
+  warmupDoneFor: number | null;
+  setWarmupDoneFor: (startedAt: number | null) => void;
   timer: TimerState | null;
   timerPlus: () => void;
   timerSkip: () => void;
+  timerPauseToggle: () => void;
   latestWeight: number;
   proteinToday: number;
   startWorkout: (routineId: string) => void;
@@ -103,6 +113,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return !loadPrefs().onboarded && !hasData;
   });
   const [trainIndex, setTrainIndex] = useState(0);
+  const [warmupDoneFor, setWarmupDoneFor] = useState<number | null>(null);
   const [timer, setTimer] = useState<TimerState | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const stateRef = useRef(state);
@@ -147,13 +158,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void cancelRestNotification();
   }, []);
 
-  const startTimer = useCallback((sec: number) => {
-    setTimer({ endAt: Date.now() + sec * 1000, leftSec: sec, totalSec: sec });
+  const startTimer = useCallback((sec: number, label: string | null = null) => {
+    setTimer({ endAt: Date.now() + sec * 1000, leftSec: sec, totalSec: sec, paused: false, label });
     void scheduleRestNotification(sec);
   }, []);
 
   useEffect(() => {
-    if (!timer) return;
+    if (!timer || timer.paused) return;
     const int = window.setInterval(() => {
       const left = Math.max(0, Math.round((timer.endAt - Date.now()) / 1000));
       if (left <= 0) {
@@ -167,7 +178,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 250);
     return () => window.clearInterval(int);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timer?.endAt]);
+  }, [timer?.endAt, timer?.paused]);
 
   /* ---------- 灵动岛/焦点通知同步 ----------
    * 训练状态/当前动作/休息倒计时任一变化就同步上岛；无训练或开关关则撤岛。
@@ -182,20 +193,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     const content = islandContentForWorkout(
-      state.active, trainIndex, timer ? timer.leftSec : null,
+      state.active, trainIndex, timer ? timer.leftSec : null, timer?.paused ?? false,
+      warmupDoneFor !== state.active.startedAt,
     );
     const key = JSON.stringify(content);
     if (key === islandPayloadRef.current) return;
     islandPayloadRef.current = key;
     void showTrainingIsland(content);
-  }, [state.active, trainIndex, timer]);
+  }, [state.active, trainIndex, timer, warmupDoneFor]);
 
   const timerPlus = useCallback(() => {
     setTimer((t) => {
       if (!t) return t;
-      const endAt = t.endAt + 30000;
+      if (t.paused) {
+        return { ...t, leftSec: t.leftSec + 15, totalSec: t.totalSec + 15 };
+      }
+      const endAt = t.endAt + 15000;
       void scheduleRestNotification(Math.max(1, Math.round((endAt - Date.now()) / 1000)));
-      return { endAt, leftSec: Math.round((endAt - Date.now()) / 1000), totalSec: t.totalSec + 30 };
+      return { ...t, endAt, leftSec: Math.round((endAt - Date.now()) / 1000), totalSec: t.totalSec + 15 };
+    });
+  }, []);
+
+  const timerPauseToggle = useCallback(() => {
+    setTimer((t) => {
+      if (!t) return t;
+      if (t.paused) {
+        void scheduleRestNotification(Math.max(1, t.leftSec));
+        return { ...t, paused: false, endAt: Date.now() + t.leftSec * 1000 };
+      }
+      void cancelRestNotification();
+      return {
+        ...t, paused: true,
+        leftSec: Math.max(0, Math.round((t.endAt - Date.now()) / 1000)),
+      };
     });
   }, []);
 
@@ -271,7 +301,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const decision = !set.warmup && cur.active
         ? decideAfterSet(cur.active.entries, ei)
         : { rest: !set.warmup, nextIndex: null };
-      if (decision.rest && !set.warmup) startTimer(cur.settings.restSec);
+      if (decision.rest && !set.warmup) {
+        const rest = resolveRest(entry.name, cur.settings.restSec, loadPrefs().autoRest);
+        startTimer(rest.seconds, rest.label);
+      }
       if (!decision.rest) stopTimer();
       if (decision.nextIndex !== null && cur.active) {
         const label = supersetLabel(cur.active.entries, decision.nextIndex);
@@ -339,6 +372,62 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (nextIdx >= 0) setTrainIndex(nextIdx);
     else toast("全部动作练完了，点完成训练记账");
   }, [trainIndex, update, toast]);
+
+  /* ---------- 灵动岛操作按钮 ----------
+   * 通知上点「记录本组 / 下一个动作 / 暂停 / +15S / 跳过」：原生先落盘队列，
+   * 这里在启动、回前台、收到插件事件时统一消费执行（去重在
+   * core/islandActions）。重量/次数/RIR 用卡面当前预填值。 */
+  const trainIndexRef = useRef(trainIndex);
+  trainIndexRef.current = trainIndex;
+  const timerRef = useRef(timer);
+  timerRef.current = timer;
+
+  const handleIslandAction = useCallback((action: QueuedIslandAction) => {
+    const cur = stateRef.current;
+    if (!cur.active) return;
+    // 点击对应的场次与当前训练不一致（旧通知/已换场次）：丢弃
+    if (action.workoutStartedAt && action.workoutStartedAt !== cur.active.startedAt) return;
+    if (action.kind === "completeSet") {
+      const entries = cur.active.entries;
+      const ei = Math.min(Math.max(trainIndexRef.current, 0), entries.length - 1);
+      const entry = entries[ei];
+      if (!entry) return;
+      const si = entry.sets.findIndex((x) => !x.warmup && !x.done);
+      if (si < 0) return; // 当前动作已全打完，不误打下一动作
+      toggleSet(ei, si);
+    } else if (action.kind === "nextExercise") {
+      // 语义同 App 内「做完了，下一个」：未打卡组保留未打，进下一个未练动作
+      advanceAfterFly(false);
+    } else if (action.kind === "skipRest") {
+      if (timerRef.current) {
+        stopTimer();
+        toast("休息跳过，开始下一组");
+      }
+    } else if (action.kind === "plus15") {
+      if (timerRef.current) timerPlus();
+    } else if (action.kind === "pauseTimer") {
+      if (timerRef.current && !timerRef.current.paused) timerPauseToggle();
+    } else if (action.kind === "resumeTimer") {
+      if (timerRef.current?.paused) timerPauseToggle();
+    }
+  }, [toggleSet, stopTimer, timerPlus, timerPauseToggle, advanceAfterFly, toast]);
+
+  const islandActionHandlerRef = useRef(handleIslandAction);
+  islandActionHandlerRef.current = handleIslandAction;
+
+  useEffect(() => {
+    const drain = () => { void drainIslandActions(islandActionHandlerRef.current); };
+    drain(); // 启动：进程被杀期间点的动作在这里补执行
+    const off = onIslandAction(drain); // 进程活着：点击即时执行
+    const onVisible = () => {
+      if (document.visibilityState === "visible") drain();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
 
   const finishWorkout = useCallback((confirmed = false) => {
     const cur = stateRef.current;
@@ -550,7 +639,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppContextValue = {
     state, page, go, toast, toastMsg, sheet, openSheet, closeSheet,
     selectedRoutine, setSelectedRoutine, trainIndex, setTrainIndex,
-    timer, timerPlus, timerSkip: stopTimer,
+    warmupDoneFor, setWarmupDoneFor,
+    timer, timerPlus, timerSkip: stopTimer, timerPauseToggle,
     latestWeight, proteinToday,
     startWorkout, toggleSet, setField, addSet, advanceAfterFly,
     finishWorkout, discardWorkout,

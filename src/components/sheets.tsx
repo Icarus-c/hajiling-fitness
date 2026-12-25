@@ -7,6 +7,9 @@ import {
   providerKey, providerModel,
 } from "../core/prefs";
 import { fileToCompressedBase64, recognizeMealPhoto } from "../core/ai";
+import {
+  checkForUpdate, type UpdateCheckResult, type VersionInfo,
+} from "../core/update";
 
 export function TrendSVG() {
   const { state } = useApp();
@@ -186,14 +189,56 @@ export function PlateSheet({ target: initialTarget }: { target: number }) {
   );
 }
 
-export function UpdateSheet() {
+/** 有新版时的弹层内容（手动检查与启动自动检查共用）。 */
+export function UpdateAvailable({ info }: { info: VersionInfo }) {
   const { closeSheet } = useApp();
+  const open = (url: string) => {
+    window.open(url, "_blank", "noopener,noreferrer");
+    closeSheet();
+  };
+  return (
+    <>
+      <h2 className="serif">有新版 v{info.version}</h2>
+      <p className="muted">
+        当前版本 v{APP_VERSION}。下载后覆盖安装即可，同签名数据不丢。
+      </p>
+      {info.notes && <p className="muted" style={{ whiteSpace: "pre-wrap" }}>{info.notes}</p>}
+      <button className="btn redbtn" onClick={() => open(info.apkUrl)}>下载更新</button>
+      {info.mirrorUrl && (
+        <button className="btn ghost" onClick={() => open(info.mirrorUrl!)}>
+          镜像下载（直链慢时用）
+        </button>
+      )}
+      <button className="btn ghost" onClick={closeSheet}>稍后</button>
+    </>
+  );
+}
+
+export function UpdateSheet() {
+  const { closeSheet, toast } = useApp();
+  const [result, setResult] = useState<UpdateCheckResult | null>(null);
+  useEffect(() => {
+    let alive = true;
+    checkForUpdate().then((r) => {
+      if (!alive) return;
+      setResult(r);
+      if (r.status === "latest") toast("已是最新版本");
+      if (r.status === "error") toast("连不上更新服务器，检查一下网络");
+    });
+    return () => { alive = false; };
+  }, [toast]);
+  if (result?.status === "update") return <UpdateAvailable info={result.info} />;
   return (
     <>
       <h2 className="serif">检查更新</h2>
       <p className="muted">
-        当前版本 v{APP_VERSION}。正式版打开 App 时自动检查服务器上的版本文件，
-        有新版弹窗，点确认下载安装；没网时静默跳过，不挡训练。
+        当前版本 v{APP_VERSION}。打开 App 时每天自动检查一次，有新版会弹窗提醒，
+        点下载覆盖安装，数据不丢。
+      </p>
+      <p className="muted">
+        {!result && "正在检查…"}
+        {result?.status === "latest" && `已是最新版本（服务器 v${result.info.version}）。`}
+        {result?.status === "error" && "没连上更新服务器，检查一下网络再试。"}
       </p>
       <button className="btn" onClick={closeSheet}>知道了</button>
     </>

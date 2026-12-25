@@ -1,6 +1,7 @@
 import { epley1RM } from "./logic";
 import { weekRange } from "./muscle";
 import type { Session } from "./types";
+import { ymd } from "./format";
 
 /**
  * 数据分析纯统计：总览、周容量趋势、单动作进步、频率热力、PR 列表。
@@ -123,8 +124,7 @@ export function frequencyHeatmap(
     cur.volume += sessionVolume(s);
     byDate.set(s.date, cur);
   }
-  const fmt = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const fmt = ymd;
   const todayStr = fmt(today);
   const cols: HeatCell[][] = [];
   for (let i = weeks - 1; i >= 0; i--) {

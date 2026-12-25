@@ -1,3 +1,4 @@
+import { pad2 } from "./format";
 /** 时间格式化：训练总时长 / 休息倒计时共用。 */
 
 /** 秒 → mm:ss；满 1 小时 → h:mm:ss。负数/非有限按 0。 */
@@ -6,9 +7,9 @@ export function formatDuration(totalSec: number): string {
   const s = sec % 60;
   const m = Math.floor(sec / 60) % 60;
   const h = Math.floor(sec / 3600);
-  const ss = String(s).padStart(2, "0");
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${ss}`;
-  return `${String(m).padStart(2, "0")}:${ss}`;
+  const ss = pad2(s);
+  if (h > 0) return `${h}:${pad2(m)}:${ss}`;
+  return `${pad2(m)}:${ss}`;
 }
 
 /** 从 startedAt（毫秒时间戳）到 now 已练秒数，不为负。 */

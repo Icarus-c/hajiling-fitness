@@ -29,17 +29,19 @@ function ElapsedClock({ startedAt }: { startedAt: number }) {
 
 /** 组间休息大号倒计时条：占下一个墨条的位置，卡片叠自动收缩，一屏不滚。 */
 function RestBanner() {
-  const { timer, timerPlus, timerSkip } = useApp();
+  const { timer, timerPlus, timerSkip, timerPauseToggle } = useApp();
   if (!timer) return null;
-  const urgent = timer.leftSec <= 5;
+  const urgent = !timer.paused && timer.leftSec <= 5;
   return (
     <div className={`restbanner${urgent ? " urgent" : ""}`} role="timer" aria-label="休息倒计时">
       <div className="restbanner-main">
-        <span className="restbanner-lab">{urgent ? "准备，开始下一组" : "休息中"}</span>
+        <span className="restbanner-lab">{timer.paused ? "已暂停" : urgent ? "准备，开始下一组" : "休息中"}</span>
         <span className="restbanner-time">{formatDuration(timer.leftSec)}</span>
+        {timer.label && !urgent && <span className="restbanner-note">{timer.label}</span>}
       </div>
       <div className="restbanner-btns">
-        <button className="btn small ghost restbanner-btn" onClick={timerPlus}>+30秒</button>
+        <button className="btn small ghost restbanner-btn" onClick={timerPauseToggle}>{timer.paused ? "继续" : "暂停"}</button>
+        <button className="btn small ghost restbanner-btn" onClick={timerPlus}>+15秒</button>
         <button className="btn small redbtn" onClick={timerSkip}>跳过</button>
       </div>
       <div className="restbanner-bar">
@@ -159,10 +161,9 @@ function ExerciseCard({
 }
 
 export function TrainPage() {
-  const { state, go, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday, timer } =
+  const { state, go, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday, timer, warmupDoneFor, setWarmupDoneFor } =
     useApp();
   const [flying, setFlying] = useState<{ dir: 1 | -1 } | null>(null);
-  const [warmupDoneFor, setWarmupDoneFor] = useState<number | null>(null);
   const flyTimer = useRef<number | undefined>(undefined);
   const a = state.active;
   const activeKey = a ? a.startedAt : null;

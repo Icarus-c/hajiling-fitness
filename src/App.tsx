@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadCoachSeen, shouldShowCoachBadge } from "./core/coachBadge";
 import { loadPrefs } from "./core/prefs";
 import { applyAppearance } from "./core/appearance";
 import { FESTIVAL_THEME_EMOJI, festivalThemeOf } from "./core/festival";
 import { loadThemeMode, resolveTheme, setThemeMode, systemPrefersDark } from "./core/theme";
 import { dailyQuote } from "./core/seed";
-import { LOGO_DATA_URI } from "./core/logo";
+import { LOGO_URL } from "./core/logo";
 import { GlassTabBar } from "./components/GlassTabBar";
 import { RestTimer, SheetHost, Toast } from "./components/bits";
 import { HomeTour } from "./components/Tour";
+import { FoodSheet, UpdateAvailable, WeightSheet } from "./components/sheets";
+import { shortcutRoute } from "./core/shortcut";
+import { consumeShortcutTarget, onShortcut } from "./native/shortcut";
+import { autoCheckForUpdate } from "./core/update";
 import { CoachPage } from "./pages/Coach";
 import { FoodPage } from "./pages/Food";
 import { HomePage } from "./pages/Home";
@@ -45,7 +49,7 @@ function Splash() {
   if (gone) return null;
   return (
     <div className="splash" aria-hidden="true">
-      <img className="splash-logo" src={LOGO_DATA_URI} alt="" />
+      <img className="splash-logo" src={LOGO_URL} alt="" />
       <div className="splash-word serif">健身手账 · 记录每一次进步</div>
       
     </div>
@@ -67,7 +71,7 @@ function Masthead() {
       <header>
         <div className="masthead">
           <div className="topline">
-            <span className="mastbrand serif"><img className="mastlogo" src={LOGO_DATA_URI} alt="" />二十斤</span>
+            <span className="mastbrand serif"><img className="mastlogo" src={LOGO_URL} alt="" />二十斤</span>
             <span className="topline-actions">
               {/* 教练入口：首页最顶部，朱砂印章按钮；有新建议时叠流动玻璃徽章 */}
               <span className="coachwrap">
@@ -143,6 +147,73 @@ function Masthead() {
   );
 }
 
+/** 启动自动检查更新：原生环境延迟几秒、每天最多一次，有新版才弹窗。 */
+function AutoUpdateCheck() {
+  const { openSheet, showOnboarding } = useApp();
+  useEffect(() => {
+    if (showOnboarding) return;
+    const t = window.setTimeout(() => {
+      autoCheckForUpdate().then((info) => {
+        if (info) openSheet(<UpdateAvailable info={info} />);
+      }).catch(() => { /* 没网静默，不挡训练 */ });
+    }, 4000);
+    return () => window.clearTimeout(t);
+    // 只在挂载时排一次（向导期间不查）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
+/**
+ * 桌面长按快捷方式落点：启动/回前台/热启动事件时消费原生暂存目标
+ * （取走即清，只跳一次）。向导期间不消费，目标留在原生侧，
+ * 向导完成后再跳，不挡首次设置。
+ */
+function ShortcutHandler() {
+  const { go, openSheet, showOnboarding } = useApp();
+  const onboardingRef = useRef(showOnboarding);
+  onboardingRef.current = showOnboarding;
+
+  const consume = () => {
+    if (onboardingRef.current) return;
+    void consumeShortcutTarget().then((target) => {
+      if (!target) return;
+      const route = shortcutRoute(target);
+      go(route.page);
+      if (route.sheet === "weight") openSheet(<WeightSheet />);
+      else if (route.sheet === "food") openSheet(<FoodSheet />);
+    });
+  };
+  const consumeRef = useRef(consume);
+  consumeRef.current = consume;
+
+  useEffect(() => {
+    const consume = () => consumeRef.current();
+    consume(); // 冷启动：长按快捷方式进来的目标在这里跳
+    const off = onShortcut(consume); // 热启动：进程活着时点击即时跳
+    const onVisible = () => {
+      if (document.visibilityState === "visible") consume();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // go/openSheet 为稳定回调，只挂载一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 向导刚完成：补消费向导期间攒下的快捷方式目标
+  const wasOnboarding = useRef(showOnboarding);
+  useEffect(() => {
+    if (wasOnboarding.current && !showOnboarding) consumeRef.current();
+    wasOnboarding.current = showOnboarding;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showOnboarding]);
+
+  return null;
+}
+
 function OnboardingGate() {
   const { showOnboarding } = useApp();
   return showOnboarding ? <Onboarding /> : null;
@@ -188,12 +259,14 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.3 · 数据只存在这台设备里
+          二十斤 v0.4 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>
       </div>
       <OnboardingGate />
+      <ShortcutHandler />
+      <AutoUpdateCheck />
       <HomeTour />
       <GlassTabBar />
       <RestTimer />

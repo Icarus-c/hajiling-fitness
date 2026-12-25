@@ -408,7 +408,14 @@ export function SettingsPage() {
       </Section>
 
       <Section no="二" name="训练" seal="练">
-        <SettingField label="组间休息" sub="每组打卡后自动计时" unit="秒"
+        <Row label="休息时长按动作自动" sub="复合动作歇 150–180 秒，孤立动作 90 秒">
+          <Toggle
+            label="休息时长按动作自动"
+            on={prefs.autoRest}
+            onChange={(v) => patch({ autoRest: v })}
+          />
+        </Row>
+        <SettingField label="组间休息" sub={prefs.autoRest ? "判定不了的动作按这个秒数歇" : "每组打卡后按这个秒数计时"} unit="秒"
           value={s.restSec} step={15} min={30} max={600}
           onSave={(v) => updateSettings({ restSec: Math.round(v) })} />
         <Row label="计时振动" sub="打卡轻震，休息结束连震提醒">
@@ -546,7 +553,7 @@ export function SettingsPage() {
         </Row>
         <LinkRow label="使用教程" sub="七章小抄，第一次用先看这里"
           onClick={() => go("tutorial")} />
-        <LinkRow label="检查更新" sub="正式版打开自动检查"
+        <LinkRow label="检查更新" sub="每天自动检查一次，也可手动查"
           onClick={() => openSheet(<UpdateSheet />)} />
       </Section>
 

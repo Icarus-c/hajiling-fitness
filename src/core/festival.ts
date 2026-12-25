@@ -1,3 +1,4 @@
+import { ymd } from "./format";
 /**
  * 中国节日判定（只中国节日，不含任何外国节日）。
  *
@@ -47,9 +48,7 @@ function rawLunar(date: Date): LunarDate {
 
 /** 本地日期的 yyyy-mm-dd（按传入 Date 的本地年月日）。 */
 function localKey(date: Date): string {
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${m}-${d}`;
+  return ymd(date);
 }
 
 /**

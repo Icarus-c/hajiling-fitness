@@ -46,7 +46,7 @@ export function LedgerExercises({ routine }: { routine: Routine }) {
 }
 
 export function RestTimer() {
-  const { timer, timerPlus, timerSkip, page } = useApp();
+  const { timer, timerPlus, timerSkip, timerPauseToggle, page } = useApp();
   // 训练页内有大号休息条，全局浮层只在其他页面显示，避免重复
   if (!timer || page === "train") return null;
   const left = timer.leftSec;
@@ -54,7 +54,7 @@ export function RestTimer() {
     <div id="timer" className="on">
       <div className="row between">
         <div>
-          <div className="muted" style={{ color: "#cdbfa6" }}>休息中</div>
+          <div className="muted" style={{ color: "#cdbfa6" }}>{timer.paused ? "已暂停" : "休息中"}</div>
           <div className="t">
             {formatDuration(left)}
           </div>
@@ -63,8 +63,13 @@ export function RestTimer() {
           <button
             className="btn small ghost"
             style={{ color: "#fff8ea", borderColor: "#fff8ea" }}
+            onClick={timerPauseToggle}
+          >{timer.paused ? "继续" : "暂停"}</button>
+          <button
+            className="btn small ghost"
+            style={{ color: "#fff8ea", borderColor: "#fff8ea" }}
             onClick={timerPlus}
-          >+30秒</button>
+          >+15秒</button>
           <button className="btn small redbtn" onClick={timerSkip}>跳过</button>
         </div>
       </div>

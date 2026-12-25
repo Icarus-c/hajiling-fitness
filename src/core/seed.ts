@@ -1,7 +1,8 @@
 import { TEMPLATES } from "./templates";
 import type { AppState, Routine } from "./types";
+import { ymd } from "./format";
 
-export const APP_VERSION = "0.3.0";
+export const APP_VERSION = "0.4.0";
 
 export const EX_NAMES: Record<string, string> = {
   "0043": "杠铃深蹲", "0025": "杠铃卧推", "0027": "杠铃划船", "0426": "哑铃站姿推举",
@@ -49,7 +50,7 @@ export function dailyQuote(date = new Date()): string {
 }
 
 export function todayStr(date = new Date()): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return ymd(date);
 }
 
 export function dateKey(d: Date): string {

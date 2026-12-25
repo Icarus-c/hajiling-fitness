@@ -1,5 +1,6 @@
 import { historyFor, suggest, workingSets } from "./logic";
 import { dateKey } from "./seed";
+import { ym } from "./format";
 import type {
   FoodEntry, Routine, Session, WeighIn,
 } from "./types";
@@ -196,7 +197,7 @@ export function trainingStreakWeeks(sessions: Session[], now = new Date()): numb
 }
 
 export function sessionsInMonth(sessions: Session[], now = new Date()): number {
-  const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const prefix = ym(now);
   return sessions.filter((s) => String(s.date).startsWith(prefix)).length;
 }
 

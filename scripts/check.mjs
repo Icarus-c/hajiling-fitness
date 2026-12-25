@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+/**
+ * 零依赖自检（参考 openGym 的 check-locales / check-source-strings 思路）：
+ * 粗查死字段、未用导出、styles 死类、版本号一致性。
+ * 只报告不改文件；发现问题退出码 1，全过退出码 0。
+ * 粗查有误报可能（动态拼接类名、类型导出等），报告标注「疑似」，人工确认后再删。
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const problems = [];
+const notes = [];
+
+function walk(dir, exts) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...walk(p, exts));
+    else if (exts.some((e) => name.endsWith(e))) out.push(p);
+  }
+  return out;
+}
+
+const srcFiles = walk(join(ROOT, "src"), [".ts", ".tsx"]);
+const testFiles = walk(join(ROOT, "tests"), [".ts"]);
+const read = (p) => readFileSync(p, "utf8");
+const corpus = new Map([...srcFiles, ...testFiles].map((p) => [p, read(p)]));
+const allText = [...corpus.values()].join("\n");
+const countWord = (word) =>
+  (allText.match(new RegExp(`\\b${word}\\b`, "g")) || []).length;
+
+// ---- 1. prefs 死字段：Prefs 接口字段在 prefs.ts 之外无人读 ----
+{
+  const prefsPath = join(ROOT, "src/core/prefs.ts");
+  const prefsText = read(prefsPath);
+  const iface = prefsText.match(/export interface Prefs \{([\s\S]*?)\n\}/);
+  if (iface) {
+    const fields = [...iface[1].matchAll(/^\s{2}(\w+)[?:]/gm)].map((m) => m[1]);
+    const outside = [...corpus.entries()]
+      .filter(([p]) => p !== prefsPath)
+      .map(([, t]) => t)
+      .join("\n");
+    for (const f of fields) {
+      // 点读 .field 或字符串字面量 "field"（Settings 里字段名联合类型）都算在用
+      if (!new RegExp(`\\b${f}\\b`).test(outside)) {
+        problems.push(`prefs 疑似死字段：${f}（prefs.ts 之外无人引用）`);
+      }
+    }
+  }
+}
+
+// ---- 2. core 未用导出：导出名在全仓只出现一次（定义处） ----
+{
+  const coreFiles = srcFiles.filter((p) => p.includes("/core/"));
+  for (const p of coreFiles) {
+    const text = read(p);
+    const names = [
+      ...text.matchAll(/^export (?:function|const|class) (\w+)/gm),
+    ].map((m) => m[1]);
+    for (const n of names) {
+      if (countWord(n) <= 1) {
+        problems.push(
+          `core 疑似未用导出：${n}（${relative(ROOT, p)}，全仓仅定义处出现）`,
+        );
+      }
+    }
+  }
+}
+
+// ---- 3. styles.css 死类：.类名 在 tsx/ts 文本里找不到 ----
+{
+  const css = read(join(ROOT, "src/styles.css"));
+  const classes = new Set(
+    [...css.matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]),
+  );
+  const codeText = [...corpus.values()].join("\n");
+  // 动态拼接类名：`stackcard behind${depth}` 的 behind1/behind2 在用，
+  // 提取模板字面量里 ${ 前的类名前缀，类名以该前缀开头且余下为数字/词缀的算在用
+  const dynPrefixes = [...codeText.matchAll(/([a-zA-Z][\w-]*)\$\{/g)].map(
+    (m) => m[1],
+  );
+  const dynUsed = (c) =>
+    dynPrefixes.some(
+      (p) => c.length > p.length && c.startsWith(p) && /^[\w-]+$/.test(c.slice(p.length)),
+    );
+  const dead = [...classes].filter(
+    (c) => !codeText.includes(c) && !dynUsed(c) && !c.startsWith("festival-"),
+  );
+  // festival-* 由 appearance.ts 动态拼 data 属性相关类，粗查跳过并说明
+  for (const c of dead.sort()) {
+    problems.push(`styles 疑似死类：.${c}（代码文本中未出现，动态拼接除外）`);
+  }
+  notes.push(`styles 共 ${classes.size} 个类选择器，疑似死类 ${dead.length} 个`);
+}
+
+// ---- 4. 版本一致性：version.json / APP_VERSION / apply 脚本 / package.json ----
+{
+  const manifest = JSON.parse(read(join(ROOT, "version.json")));
+  const seed = read(join(ROOT, "src/core/seed.ts"));
+  const appVersion = seed.match(/APP_VERSION = "([^"]+)"/)?.[1];
+  const apply = read(join(ROOT, "scripts/apply-android-config.py"));
+  const applyName = apply.match(/versionName "(\d+\.\d+\.\d+)"/)?.[1];
+  const applyCode = Number(apply.match(/versionCode (\d+)"/)?.[1]);
+  const pkg = JSON.parse(read(join(ROOT, "package.json")));
+
+  const versions = {
+    "version.json": manifest.version,
+    APP_VERSION: appVersion,
+    "apply 脚本 versionName": applyName,
+  };
+  const uniq = new Set(Object.values(versions));
+  if (uniq.size !== 1) {
+    problems.push(
+      `版本号不一致：${Object.entries(versions)
+        .map(([k, v]) => `${k}=${v}`)
+        .join("，")}`,
+    );
+  } else {
+    notes.push(`版本号一致：${manifest.version}（version.json / APP_VERSION / apply 脚本）`);
+  }
+  if (pkg.version !== manifest.version) {
+    notes.push(
+      `提示：package.json version=${pkg.version} 与发版版本 ${manifest.version} 不同（不影响 APK，发版时顺手同步）`,
+    );
+  }
+  if (manifest.versionCode !== applyCode) {
+    problems.push(
+      `versionCode 不一致：version.json=${manifest.versionCode}，apply 脚本=${applyCode}`,
+    );
+  } else {
+    notes.push(
+      `versionCode=${applyCode}；下次发版记得递增（当前值 +1）并同步 version.json 与 apply 脚本两处`,
+    );
+  }
+  if (!manifest.apkUrl?.startsWith("https://")) {
+    problems.push("version.json apkUrl 不是 https 链接");
+  }
+}
+
+// ---- 输出 ----
+console.log("== 二十斤自检 ==");
+for (const n of notes) console.log(`· ${n}`);
+if (problems.length) {
+  console.log(`\n发现 ${problems.length} 项（粗查，删前人工确认）：`);
+  for (const p of problems) console.log(`  ✗ ${p}`);
+  process.exit(1);
+}
+console.log("\n全部通过 ✓");

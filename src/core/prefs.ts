@@ -49,6 +49,8 @@ export interface Prefs {
   workoutReminder: boolean;
   /** 训练上岛通知（小米灵动岛/焦点通知，默认开） */
   islandNotification: boolean;
+  /** 休息时长按动作自动（复合150-180/孤立90，默认开；关则用全局组间休息秒数） */
+  autoRest: boolean;
   /** 体重显示单位（数据仍按 kg 存） */
   unit: WeightUnit;
   /** 记一餐方式 */
@@ -81,6 +83,8 @@ export interface Prefs {
   coachGeminiModel: string;
   coachCustomModel: string;
   coachCustomBaseUrl: string;
+  /** 上次自动检查更新的日期 YYYY-MM-DD（每天最多自动查一次，空=没查过） */
+  lastUpdateCheck: string;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -94,6 +98,7 @@ export const DEFAULT_PREFS: Prefs = {
   keepAwake: false,
   workoutReminder: false,
   islandNotification: true,
+  autoRest: true,
   unit: "kg",
   mealMode: "manual",
   coachMode: "offline",
@@ -117,6 +122,7 @@ export const DEFAULT_PREFS: Prefs = {
   coachGeminiModel: DEFAULT_GEMINI_MODEL,
   coachCustomModel: "",
   coachCustomBaseUrl: "",
+  lastUpdateCheck: "",
 };
 
 function modelOr(v: unknown, fallback: string): string {
@@ -151,6 +157,7 @@ export function parsePrefs(raw: string | null): Prefs {
     keepAwake: boolOr(o.keepAwake, DEFAULT_PREFS.keepAwake),
     workoutReminder: boolOr(o.workoutReminder, DEFAULT_PREFS.workoutReminder),
     islandNotification: boolOr(o.islandNotification, DEFAULT_PREFS.islandNotification),
+    autoRest: boolOr(o.autoRest, DEFAULT_PREFS.autoRest),
     unit: o.unit === "jin" ? "jin" : "kg",
     mealMode: o.mealMode === "photo" ? "photo" : "manual",
     coachMode: o.coachMode === "ai" ? "ai" : "offline",
@@ -180,6 +187,10 @@ export function parsePrefs(raw: string | null): Prefs {
     coachGeminiModel: modelOr(o.coachGeminiModel, DEFAULT_GEMINI_MODEL),
     coachCustomModel: typeof o.coachCustomModel === "string" ? o.coachCustomModel.trim() : "",
     coachCustomBaseUrl: typeof o.coachCustomBaseUrl === "string" ? o.coachCustomBaseUrl.trim() : "",
+    lastUpdateCheck:
+      typeof o.lastUpdateCheck === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.lastUpdateCheck)
+        ? o.lastUpdateCheck
+        : "",
   };
 }
 

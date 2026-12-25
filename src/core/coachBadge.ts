@@ -1,4 +1,5 @@
 import type { AppState } from "./types";
+import { ymd } from "./format";
 
 /**
  * 教练入口「新建议」玻璃徽章的显示逻辑。
@@ -21,8 +22,7 @@ export function latestDataDate(state: AppState): string | null {
 /** 时间戳转本地日期串 YYYY-MM-DD，与数据日期同口径比较。 */
 export function dateStrOf(ts: number): string {
   const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return ymd(d);
 }
 
 /**
