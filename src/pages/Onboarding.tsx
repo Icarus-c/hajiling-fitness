@@ -61,6 +61,7 @@ export function Onboarding() {
       ...bodyData(),
       routines,
       proteinTarget: w > 0 ? Math.round(w * PROTEIN_PER_KG[goal]) : undefined,
+      goal: goal === "keep" ? "maintain" : goal,
     });
     toast(`计划定好了：${t.name}`);
   };

@@ -1,4 +1,5 @@
-import { APP_VERSION, seedState } from "../core/seed";
+import { validateBackup } from "../core/backup";
+import { seedState } from "../core/seed";
 import type { AppState } from "../core/types";
 
 /**
@@ -16,18 +17,30 @@ export interface StateRepository {
   save(state: AppState): void;
 }
 
-// 与原型相同的 key，原型数据可直接迁移过来。
+// 与原型相同的 key，原型数据可直接迁移过来。永不改名。
 const KEY = "hajiling-fitness-v1";
+/** 导入覆盖前的自动快照键（设置里可恢复到导入前）。 */
+export const SNAPSHOT_KEY = "hajiling-fitness-import-snapshot";
+/** 本地数据坏到读不了时的原始文本隔离键，留着可导出抢救。 */
+export const CORRUPT_KEY = "hajiling-fitness-corrupt-backup";
+
+export interface ImportSnapshot {
+  savedAt: number;
+  state: AppState;
+}
 
 export class LocalStorageRepository implements StateRepository {
   load(): AppState {
     try {
       const raw = localStorage.getItem(KEY);
       if (!raw) return seedState();
-      const parsed = JSON.parse(raw) as AppState;
-      if (!parsed || !Array.isArray(parsed.routines)) return seedState();
-      parsed.version = APP_VERSION;
-      return parsed;
+      const parsed: unknown = JSON.parse(raw);
+      const checked = validateBackup(parsed);
+      if (checked.ok) return checked.state;
+      // 本地账本已坏：原文隔离保存（可从崩溃页/设置导出抢救），
+      // 先用空白账本开 App，不白屏、不直接抹掉原文。
+      try { localStorage.setItem(CORRUPT_KEY, raw); } catch { /* 存不下就算了 */ }
+      return seedState();
     } catch {
       return seedState();
     }
@@ -43,3 +56,44 @@ export class LocalStorageRepository implements StateRepository {
 }
 
 export const repository: StateRepository = new LocalStorageRepository();
+
+/** 导入覆盖前把当前账本快照一份，导入后悔了能在设置里恢复。 */
+export function saveImportSnapshot(state: AppState): void {
+  try {
+    const snap: ImportSnapshot = { savedAt: Date.now(), state };
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
+  } catch { /* 快照存不下不挡导入本身 */ }
+}
+
+/** 读导入前快照；没有或已坏返回 null（坏快照不许恢复进账本）。 */
+export function loadImportSnapshot(): ImportSnapshot | null {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: unknown; state?: unknown };
+    const checked = validateBackup(parsed?.state);
+    if (!checked.ok) return null;
+    return {
+      savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : 0,
+      state: checked.state,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 原始账本文本（崩溃页导出抢救用，读不到返回 null）。 */
+export function rawStoredState(): string | null {
+  try {
+    return localStorage.getItem(KEY) ?? localStorage.getItem(CORRUPT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** 重置为空白账本并落盘（调用方负责二次确认）。 */
+export function resetStoredState(): AppState {
+  const blank = seedState();
+  repository.save(blank);
+  return blank;
+}

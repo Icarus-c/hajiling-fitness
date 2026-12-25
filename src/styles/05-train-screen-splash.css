@@ -1,0 +1,124 @@
+/* 05-train-screen-splash.css：训练页一屏排版 + 开屏动画 + 喝彩徽章。由 styles.css 按序 @import，级联顺序勿调。 */
+/* ===== 训练页一屏排版：页面不滚，完成按钮永远可见 =====
+   高度预算（小米 14 Pro 约 800px CSS 高，原生沉浸）：
+   #app 顶部 padding 52（18+34 安全区）+ 底栏预留 96（底偏移14+栏高约64+间隙18）
+   → trainpage ≈ 652。内部分配：标题行34 + 进度条8 + 下一个墨条40
+   + 完成行46 + 间隙 8×4，余下全给卡片叠（约 474，含 peek 下探 26）。 */
+#app:has(.trainpage){padding-bottom:0}
+#app:has(.trainpage) footer.note{display:none}
+.trainpage{display:flex;flex-direction:column;gap:8px;
+  height:calc(100dvh - 114px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
+html.native .trainpage{
+  height:calc(100dvh - 114px - max(env(safe-area-inset-top,0px),34px) - env(safe-area-inset-bottom,0px))}
+.trainhead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.trainhead .btn.small{padding:6px 12px;white-space:nowrap}
+
+.trainname{font-size:14px;color:var(--muted);font-weight:700}
+.trainhead .tag{white-space:nowrap;flex:none}
+.trainbar{height:8px;flex:none}
+.trainpage .nextbar{margin-bottom:0;padding:9px 12px;flex:none}
+.trainpage .nextbar .nm{font-size:16px;white-space:nowrap}
+.trainpage .nextbar .meta{font-size:12.5px}
+/* 卡片叠吃掉剩余高度，peek 下探 24px 靠底部 margin 容纳，不撑高页面 */
+.trainpage .stack{flex:1;min-height:0;height:auto;margin:0 26px 26px 0}
+.trainpage .stackcard{padding:12px 14px}
+.trainpage .stackcard.top{display:flex;flex-direction:column;overflow:hidden}
+.trainpage .exhead{flex:none;align-items:center}
+.exhead-main{min-width:0}
+.trainpage .exhead h3{margin:0;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exnote{font-size:12.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trainpage .exhead .tag{flex:none;white-space:nowrap}
+.trainpage .suggest{flex:none;padding:7px 10px;margin:7px 0 2px;font-size:13px;line-height:1.45}
+.trainpage .sethead{flex:none;padding:4px 0 2px;font-size:11.5px;
+  grid-template-columns:30px 1fr 1fr 64px 42px;gap:7px}
+/* 组数多时只滚组列表，页面与按钮不动 */
+.setlist{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;touch-action:pan-y}
+.setlist::-webkit-scrollbar{display:none}
+.trainpage .setrow{padding:5px 0;gap:7px;grid-template-columns:30px 1fr 1fr 64px 42px;align-items:center}
+.trainpage .setrow .idx{font-size:18px;padding-bottom:0;text-align:center}
+.trainpage .setrow .idx.warm{font-size:12px}
+.trainpage .stackcard input,.trainpage .stackcard select{height:42px;padding:8px 4px;font-size:15px}
+/* 打卡正圆：固定宽高比，不被网格拉成椭圆 */
+.trainpage .stackcard .check{width:42px;height:42px;aspect-ratio:1/1;flex:none;padding:0;font-size:19px}
+.trainpage .chiprow{flex:none;margin-top:7px;flex-wrap:nowrap}
+.trainpage .chip{padding:6px 11px;font-size:12.5px;white-space:nowrap}
+.trainpage .btnrow{flex:none;margin-top:8px;gap:8px}
+.trainpage .btnrow .btn{padding:11px 6px;font-size:15px;white-space:nowrap}
+.finishrow{display:flex;gap:10px;flex:none}
+.finishrow .btn{padding:12px 10px;font-size:15.5px;white-space:nowrap}
+.finishrow .discardbtn{width:auto;flex:none;color:var(--muted)}
+.finishrow .finishbtn{flex:1}
+
+/* 训练页未开练：顶部教练建议卡 */
+.coachnote{margin-top:6dvh}
+.coachnote-head{display:flex;align-items:center;gap:10px}
+.coachnote-head h3{margin:0;font-size:19px}
+.coachnote-head .seal{width:34px;height:34px;font-size:16px}
+.coachnote-more{margin-left:auto;appearance:none;border:none;background:transparent;
+  font:inherit;font-size:13px;font-weight:700;color:var(--red);cursor:pointer;padding:4px 0}
+.coachnote-list{margin:10px 0 0;padding-left:18px;line-height:1.65;font-size:14.5px}
+.coachnote-list li{margin:3px 0}
+
+/* 训练页未开练：一屏装完不滑动 */
+#app:has(.trainpre){padding-bottom:0}
+#app:has(.trainpre) footer.note{display:none}
+.trainpre{display:flex;flex-direction:column;gap:12px;
+  height:calc(100dvh - 18px - env(safe-area-inset-top,0px) - 104px)}
+html.native .trainpre{height:calc(100dvh - 52px - 104px)}
+.trainpre .coachnote{margin-top:0;flex:none}
+.trainpre .trainstart{flex:1;min-height:0;display:flex;flex-direction:column;margin-bottom:0}
+.trainpre .trainstart .ledger{flex:1;min-height:0;overflow:hidden;
+  display:flex;flex-direction:column;justify-content:space-evenly}
+
+/* 开屏动画：图标盖章入场 → 飞向左上刊头衔接 */
+.mastbrand{font-size:19px;font-weight:900;letter-spacing:.14em;color:var(--ink);display:inline-flex;align-items:center;gap:8px}
+.mastlogo{width:30px;height:30px;border-radius:8px;object-fit:cover;
+  box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .25)}
+.splash{position:fixed;inset:0;z-index:200;background:var(--paper);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  animation:splash-bg .3s ease .85s forwards}
+.splash-logo{width:168px;height:168px;border-radius:38px;object-fit:cover;
+  box-shadow:6px 6px 0 rgb(var(--rgb-ink) / .28);
+  animation:splash-stamp .4s cubic-bezier(.34,1.4,.4,1) both,
+            splash-fly .4s cubic-bezier(.5,0,.2,1) .65s forwards}
+.splash-word{font-size:19px;font-weight:900;letter-spacing:.22em;color:var(--ink);
+  animation:splash-rise .35s ease .2s both,splash-fade .25s ease .7s forwards}
+
+@keyframes splash-stamp{from{transform:scale(1.5) rotate(-8deg);opacity:0}
+  60%{transform:scale(.96) rotate(1deg);opacity:1}
+  to{transform:scale(1) rotate(0);opacity:1}}
+@keyframes splash-fly{to{transform:translate(calc(-50vw + 44px),calc(-50dvh + 66px)) scale(.18);opacity:0}}
+@keyframes splash-rise{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}
+@keyframes splash-fade{to{opacity:0}}
+@keyframes splash-bg{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){.splash{display:none}}
+
+.trainstart{margin-top:0;position:relative}
+.cheer{position:absolute;top:-14px;right:18px;z-index:2;
+  padding:7px 16px;border-radius:999px;color:var(--white);font-weight:800;font-size:15px;letter-spacing:.04em;
+  background:linear-gradient(135deg,rgb(var(--rgb-glow) / .85),rgb(var(--rgb-red) / .92) 55%,rgb(var(--rgb-red-deep) / .95));
+  -webkit-backdrop-filter:blur(6px) saturate(1.4);backdrop-filter:blur(6px) saturate(1.4);
+  border:1px solid rgb(var(--rgb-white) / .55);
+  box-shadow:inset 0 1px 1px rgb(var(--rgb-white) / .75),inset 0 -6px 10px rgb(var(--rgb-red-dark) / .35),
+    0 8px 18px rgb(var(--rgb-red) / .35);
+  overflow:hidden;animation:cheer-bounce 1.6s ease-in-out infinite}
+.cheer::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(115deg,transparent 30%,rgb(var(--rgb-white) / .55) 48%,transparent 62%);
+  transform:translateX(-120%);animation:cheer-shine 2.6s ease-in-out infinite}
+@keyframes cheer-shine{0%,55%{transform:translateX(-120%)}85%,100%{transform:translateX(120%)}}
+@keyframes cheer-bounce{0%,100%{transform:translateY(0)}
+  50%{transform:translateY(-3px)}}
+.trainpre .coachnote-list{font-size:13.5px;line-height:1.55}
+.trainpre .trainstart .ledger li{padding:4px 0;font-size:14.5px}
+
+.cheer-inside{top:12px;right:14px}
+
+.painrow{display:flex;align-items:center;gap:8px;padding:2px 0 6px 42px;flex-wrap:wrap}
+.painbtn{border:1px dotted var(--line);background:transparent;color:var(--muted);font-size:11.5px;padding:3px 9px;border-radius:999px;cursor:pointer}
+.painbtn.some{color:var(--ink);border-style:solid}
+.painbtn.high{color:var(--cream);background:var(--red);border-color:var(--red)}
+.painpick{display:inline-flex;gap:4px;flex-wrap:wrap}
+.painnum{width:26px;height:26px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:12px;border-radius:3px;cursor:pointer;padding:0}
+.painnum.on{background:var(--dark);color:var(--cream);border-color:var(--dark)}
+.painnum.high{color:var(--red)}
+.painnum.high.on{background:var(--red);color:var(--cream);border-color:var(--red)}

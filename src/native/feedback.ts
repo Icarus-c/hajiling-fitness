@@ -2,6 +2,9 @@ import { Capacitor } from "@capacitor/core";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { loadPrefs } from "../core/prefs";
+import {
+  REMINDER_ID_BASE, REMINDER_ID_COUNT, type WorkoutReminderPlan,
+} from "../core/reminder";
 
 /**
  * 原生能力封装：App 内走 Capacitor 插件，Web 自动降级。
@@ -73,6 +76,70 @@ export async function cancelRestNotification(): Promise<void> {
   try {
     await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIFICATION_ID }] });
   } catch { /* 静默 */ }
+}
+
+export type ReminderSyncResult =
+  | { ok: true; scheduled: number }
+  | { ok: false; reason: "web" | "permission" | "error"; message: string };
+
+const REMINDER_CHANNEL_ID = "workout_reminder";
+
+async function cancelWorkoutReminders(): Promise<void> {
+  await LocalNotifications.cancel({
+    notifications: Array.from(
+      { length: REMINDER_ID_COUNT },
+      (_, i) => ({ id: REMINDER_ID_BASE + i }),
+    ),
+  });
+}
+
+/**
+ * 同步训练日提醒到系统：先整段取消旧的，再按计划排新的。
+ * 关开关（plans 传空且 enabled=false）只取消。Web 无本地通知，
+ * 明确返回 web，设置页据此提示，不假装已排。
+ */
+export async function syncWorkoutReminders(
+  plans: WorkoutReminderPlan[],
+  enabled: boolean,
+): Promise<ReminderSyncResult> {
+  if (!isNative()) {
+    return { ok: false, reason: "web", message: "网页预览没有本地通知，装到手机上才提醒" };
+  }
+  try {
+    if (!enabled) {
+      await cancelWorkoutReminders();
+      return { ok: true, scheduled: 0 };
+    }
+    if (!(await ensureNotificationPermission())) {
+      return { ok: false, reason: "permission", message: "系统通知没开，去系统设置里允许「二十斤」通知" };
+    }
+    await cancelWorkoutReminders();
+    if (!plans.length) return { ok: true, scheduled: 0 };
+    try {
+      await LocalNotifications.createChannel({
+        id: REMINDER_CHANNEL_ID,
+        name: "训练日提醒",
+        description: "按训练计划在训练日提醒开练",
+        importance: 4,
+        visibility: 1,
+      });
+    } catch { /* 渠道建不了就走默认渠道，不挡排期 */ }
+    await LocalNotifications.schedule({
+      notifications: plans.map((p) => ({
+        id: p.id,
+        title: p.title,
+        body: p.body,
+        channelId: REMINDER_CHANNEL_ID,
+        schedule: { at: p.at },
+      })),
+    });
+    return { ok: true, scheduled: plans.length };
+  } catch (e) {
+    return {
+      ok: false, reason: "error",
+      message: e instanceof Error ? e.message : "提醒排期失败",
+    };
+  }
 }
 
 /**

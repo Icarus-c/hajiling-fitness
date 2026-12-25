@@ -24,12 +24,14 @@ const OPENAI_COMPAT: Partial<Record<AiProvider, string>> = {
 export interface MealRecognition {
   name: string;
   protein: number;
+  /** 热量估算 kcal；模型没给/给坏了为 undefined，不挡蛋白质入账 */
+  kcal?: number;
   note: string;
 }
 
 const PROMPT =
-  "这是我这一餐的照片。估算这餐的蛋白质总克数。" +
-  '只返回 JSON，不要任何其他文字：{"name":"食物名（简短中文）","protein":蛋白质克数数字,"note":"估算依据一句话"}';
+  "这是我这一餐的照片。估算这餐的蛋白质总克数和总热量（千卡）。" +
+  '只返回 JSON，不要任何其他文字：{"name":"食物名（简短中文）","protein":蛋白质克数数字,"kcal":热量千卡数字,"note":"估算依据一句话"}';
 
 
 /**
@@ -85,9 +87,14 @@ export function parseMealJson(text: string): MealRecognition {
   if (!Number.isFinite(protein) || protein <= 0 || protein > 500) {
     throw new Error("没估出蛋白质克数，手动填一下吧");
   }
+  const kcalRaw = Number(o.kcal);
+  const kcal = Number.isFinite(kcalRaw) && kcalRaw > 0 && kcalRaw <= 10000
+    ? Math.round(kcalRaw)
+    : undefined;
   return {
     name: typeof o.name === "string" && o.name.trim() ? o.name.trim() : "一餐",
     protein: Math.round(protein),
+    ...(kcal !== undefined ? { kcal } : {}),
     note: typeof o.note === "string" ? o.note.trim() : "",
   };
 }

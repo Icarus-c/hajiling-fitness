@@ -101,7 +101,7 @@ export function GlassTabBar() {
 
   useEffect(() => {
     moveLens(page);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moveLens 读 ref 内的最新几何，只随 page 变化触发
   }, [page]);
 
   useEffect(() => {
@@ -111,7 +111,7 @@ export function GlassTabBar() {
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moveLens 读 ref 内的最新几何，只随 page 变化触发
   }, [page]);
 
   const sheetOpen = sheet !== null;

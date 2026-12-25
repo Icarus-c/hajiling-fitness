@@ -1,0 +1,288 @@
+/* 08-appendix.css：附录页：肌肉量/教程/引导气泡/动作库/超级组/分析/热身/小人演示/进度照片。由 styles.css 按序 @import，级联顺序勿调。 */
+/* 肌肉量统计 */
+.musclecontrols{display:flex;gap:10px;flex-wrap:wrap}
+.muscleseg{flex:1;min-width:140px}
+.muscleweek{text-align:center;margin:10px 0 2px}
+.musclefigures{display:flex;justify-content:center;gap:8px}
+.musclefigures figure{margin:0;text-align:center;flex:1;max-width:190px}
+.musclefigures figcaption{font-size:12px;color:var(--muted);margin-top:2px}
+.musclebody{width:100%;height:auto;display:block}
+.musclebase{fill:var(--dim-bg);opacity:.55}
+.muscleline{fill:none;stroke:var(--card);stroke-width:1.4;opacity:.7}
+.musclelegend{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:12px;color:var(--muted)}
+.musclelegend i{width:16px;height:12px;border-radius:2px;display:inline-block}
+.muscleempty{text-align:center}
+.musclego{margin-left:10px}
+.musclelist{list-style:none;margin:0;padding:0}
+.musclelist li{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px dotted var(--line)}
+.musclelist li:last-child{border-bottom:none}
+.musclename{flex:none;width:86px;font-size:14px}
+.musclebar{position:relative;flex:1;height:10px;border-radius:999px;background:var(--dim-bg);opacity:.9}
+.muscleband{position:absolute;top:0;bottom:0;border-radius:999px;background:color-mix(in srgb,var(--red) 34%,var(--dim-bg))}
+.musclemark{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}
+.musclecount{flex:none;width:76px;text-align:right;font-size:13px;color:var(--muted)}
+.musclemore{display:block;margin:8px auto 0;background:none;border:none;font:inherit;color:var(--red);cursor:pointer;padding:6px 14px}
+.musclelegend2{font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.musclebandkey{display:inline-block;width:18px;height:10px;border-radius:999px;background:color-mix(in srgb,var(--red) 34%,var(--dim-bg))}
+.musclemarkkey{display:inline-block;width:3px;height:14px;border-radius:2px;background:var(--ink);margin-left:8px}
+html[data-simple="1"] .musclebar{opacity:1}
+
+/* 使用教程 */
+.tutintro p{margin:0}
+.tutchap{padding:6px 16px}
+.tuthead{display:flex;align-items:center;gap:10px;width:100%;background:none;border:none;
+  font:inherit;color:var(--ink);cursor:pointer;padding:12px 0;text-align:left}
+.tutno{font-size:20px;font-weight:900;color:var(--red)}
+.tutname{font-size:19px;font-weight:800}
+.tutseal{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:3px;
+  background:var(--red);color:var(--cream);font-size:13px;font-weight:800;transform:rotate(-3deg)}
+.tutarrow{flex:none;color:var(--muted);font-size:16px}
+.tutlist{list-style:none;margin:0 0 10px;padding:0}
+.tutlist li{padding:10px 0;border-top:1px dotted var(--line)}
+.tutlist b{font-size:15px}
+.tutlist p{margin:4px 0 0;color:var(--muted);font-size:14px;line-height:1.65}
+html[data-simple="1"] .tutseal{transform:none}
+.tuthead .dots{flex:1;border-bottom:2px dotted var(--dots);transform:translateY(-3px);min-width:14px}
+
+/* 新手引导气泡（coach marks） */
+.tourwrap{position:fixed;inset:0;z-index:85}
+.tourspot{position:fixed;border:2px dashed var(--red);border-radius:6px;pointer-events:none;
+  box-shadow:0 0 0 9999px rgb(var(--rgb-brown-dark) / .52);
+  transition:left .35s cubic-bezier(.22,1,.36,1),top .35s cubic-bezier(.22,1,.36,1),
+    width .35s cubic-bezier(.22,1,.36,1),height .35s cubic-bezier(.22,1,.36,1)}
+.tourbubble{position:fixed;background:var(--card);color:var(--ink);
+  border:1.5px solid var(--card-border);border-radius:3px;padding:14px 16px 12px;
+  box-shadow:var(--shadow);animation:tourin .3s cubic-bezier(.34,1.3,.4,1) both;
+  transition:left .35s cubic-bezier(.22,1,.36,1),top .35s cubic-bezier(.22,1,.36,1)}
+@keyframes tourin{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+.tourarrow{position:absolute;width:14px;height:14px;background:var(--card);
+  transform:translateX(-50%) rotate(45deg)}
+.tourbubble.below .tourarrow{top:-8.5px;border-left:1.5px solid var(--card-border);
+  border-top:1.5px solid var(--card-border)}
+.tourbubble.above .tourarrow{bottom:-8.5px;border-right:1.5px solid var(--card-border);
+  border-bottom:1.5px solid var(--card-border)}
+.tourhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.tourhead strong{font-size:18px}
+.tourhead strong::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;
+  background:var(--red);margin-right:8px}
+.tourcount{font-size:11px;color:var(--muted)}
+.tourtext{margin:6px 0 12px;font-size:15px;line-height:1.6;color:var(--ink)}
+.tourfoot{display:flex;align-items:center;gap:8px}
+.tourdots{flex:1;display:flex;justify-content:center;gap:5px}
+.tourdots i{width:6px;height:6px;border-radius:50%;background:var(--dim-bg)}
+.tourdots i.on{background:var(--red)}
+.tourbtn{appearance:none;font:inherit;font-size:14px;font-weight:700;cursor:pointer;
+  border-radius:3px;padding:8px 14px}
+.tourbtn.ghost{background:transparent;border:1.5px solid var(--line);color:var(--muted)}
+.tourbtn.main{background:var(--red);border:1.5px solid var(--red);color:var(--cream);
+  box-shadow:3px 3px 0 rgb(var(--rgb-ink) / .3)}
+.tourbtn:active{transform:translate(1px,1px)}
+@media (prefers-reduced-motion:reduce){
+  .tourspot,.tourbubble{transition:none}
+  .tourbubble{animation:none}
+}
+html[data-simple="1"] .tourspot,html[data-simple="1"] .tourbubble{transition:none}
+html[data-simple="1"] .tourbubble{animation:none;box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .15)}
+
+/* 动作库 / 超级组 / 数据分析 */
+.libchips{margin-top:10px}
+.libcard{padding:6px 16px}
+.libhead{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;
+  border:none;font:inherit;color:var(--ink);cursor:pointer;padding:12px 0;text-align:left}
+.libhead-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.libname{font-size:18px;font-weight:900}
+.libcue{font-size:13px;color:var(--muted);line-height:1.5}
+.libtags{display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex:none}
+.libdetail{border-top:1px dotted var(--line);padding:10px 0 14px}
+.libdetail p{margin:6px 0;font-size:14px;line-height:1.65}
+.sslist{margin-top:6px}
+.ssrow{display:flex;align-items:baseline;gap:8px;padding:7px 0;font-size:15px}
+.ssrow .no{color:var(--red);font-weight:900;font-family:ui-monospace,Menlo,monospace}
+.ssrow .dots{flex:1;border-bottom:2px dotted var(--dots);transform:translateY(-3px)}
+.ssrow .val{font-weight:700;white-space:nowrap}
+.ssrow.inss .ssname{font-weight:800}
+.sslinkrow{display:flex;justify-content:center;padding:1px 0}
+.sslink{appearance:none;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;
+  border:1.5px dashed var(--line);background:transparent;color:var(--muted);
+  border-radius:999px;padding:4px 14px}
+.sslink.on{border-style:solid;border-color:var(--red);color:var(--red);
+  background:rgb(var(--rgb-red) / .07)}
+.sslink:disabled{opacity:.38;cursor:default}
+.sslink:active:not(:disabled){transform:translateY(1px)}
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px 10px}
+.statgrid .big small{font-size:15px;font-weight:700;color:var(--muted)}
+.statsvg{width:100%;height:auto;display:block}
+.statbar{fill:color-mix(in srgb,var(--red) 42%,var(--dim-bg))}
+.statbar.now{fill:var(--red)}
+.stataxis{stroke:var(--line);stroke-width:1.2}
+.statlab{font-size:10.5px;fill:var(--ink);font-weight:700}
+.statlab.dim{fill:var(--muted);font-weight:400}
+.statline{fill:none;stroke:var(--red);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.statdot{fill:var(--card);stroke:var(--red);stroke-width:2}
+.heatwrap{display:flex;gap:6px;align-items:stretch}
+.heatdays{display:flex;flex-direction:column;justify-content:space-between;
+  font-size:10.5px;color:var(--muted);padding:1px 0}
+.heatgrid{flex:1;display:grid;grid-template-columns:repeat(12,1fr);gap:3px}
+.heatcol{display:grid;grid-template-rows:repeat(7,1fr);gap:3px}
+.heatcell{display:block;aspect-ratio:1;border-radius:2px;background:var(--dim-bg);opacity:.55}
+.heatcell.future{opacity:.18}
+html[data-simple="1"] .sslink.on{background:transparent}
+
+/* 热身/放松清单 */
+.checklist{list-style:none;margin:10px 0;padding:0}
+.checklist li{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px dotted var(--line)}
+.checklist li:last-child{border-bottom:none}
+.checklist li.on .checklist-main b{text-decoration:line-through;color:var(--muted)}
+.checklist-main{display:flex;flex-direction:column;gap:2px;font-size:15px}
+.checklist-main .muted{font-size:13px}
+.check.small{width:34px;height:34px;font-size:16px;flex:none}
+.warmupcard{margin-top:12px}
+html[data-simple="1"] .check{transition:none}
+@media (prefers-reduced-motion:reduce){.check{transition:none}}
+
+/* 动作库详情：小人演示 + 教学视频按钮 */
+.libfig{border:1.5px dotted var(--line);border-radius:3px;background:var(--tile);
+  padding:6px 10px 2px;margin:4px 0 10px;text-align:center}
+.libfig .exfig{width:min(260px,100%);height:auto;display:block;margin:0 auto}
+.libfigcap{font-size:12px;color:var(--muted);letter-spacing:.18em;margin:2px 0 6px}
+.libbtns{display:flex;gap:10px;margin-top:12px}
+.libbtns .btn{flex:1}
+.exfig .ln{stroke:var(--red);stroke-width:5;stroke-linecap:round;fill:none}
+.exfig .head{fill:var(--card);stroke:var(--red);stroke-width:4}
+.exfig .eq{stroke:var(--ink);stroke-width:4;stroke-linecap:round;fill:none}
+.exfig .plate{fill:none;stroke:var(--ink);stroke-width:4}
+.exfig .ground{stroke:var(--muted);stroke-width:2.5;stroke-dasharray:5 5;stroke-linecap:round}
+.exfig .far{opacity:.3}
+.exfig .anim{transform-box:view-box;animation-duration:2.4s;
+  animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+.exfig .a-carry-body,.exfig .a-carry-thigh,.exfig .a-carry-thigh2{animation-duration:1.2s}
+.a-squat-body{animation-name:k-squat-body}.a-squat-thigh{animation-name:k-squat-thigh}
+.a-squat-shin{animation-name:k-squat-shin}.a-squat-torso{animation-name:k-squat-torso}
+.a-hinge-body{animation-name:k-hinge-body}.a-hinge-thigh{animation-name:k-hinge-thigh}
+.a-hinge-shin{animation-name:k-hinge-shin}.a-hinge-torso{animation-name:k-hinge-torso}
+.a-hinge-arm{animation-name:k-hinge-arm}
+.a-press-uarm{animation-name:k-press-uarm}.a-press-farm{animation-name:k-press-farm}
+.a-fly-uarm{animation-name:k-fly-uarm}.a-fly-farm{animation-name:k-fly-farm}
+.a-row-uarm{animation-name:k-row-uarm}.a-row-farm{animation-name:k-row-farm}
+.a-pull-uarm{animation-name:k-pull-uarm}.a-pull-farm{animation-name:k-pull-farm}
+.a-pull-bar{animation-name:k-pull-bar}
+.a-oh-uarm{animation-name:k-oh-uarm}.a-oh-farm{animation-name:k-oh-farm}
+.a-lat-l{animation-name:k-lat-l}.a-lat-r{animation-name:k-lat-r}
+.a-lat-fl{animation-name:k-lat-fl}.a-lat-fr{animation-name:k-lat-fr}
+.a-curl-farm{animation-name:k-curl-farm}.a-push-farm{animation-name:k-push-farm}
+.a-legpress-thigh{animation-name:k-legpress-thigh}
+.a-legpress-shin{animation-name:k-legpress-shin}
+.a-legext-shin{animation-name:k-legext-shin}.a-legcurl-shin{animation-name:k-legcurl-shin}
+.a-calf-body{animation-name:k-calf-body}.a-calf-foot{animation-name:k-calf-foot}
+.a-core-torso{animation-name:k-core-torso}.a-shrug{animation-name:k-shrug}
+.a-carry-body{animation-name:k-carry-body}.a-carry-thigh{animation-name:k-carry-thigh}
+.a-carry-thigh2{animation-name:k-carry-thigh2}
+.a-abd-l{animation-name:k-abd-l}.a-abd-r{animation-name:k-abd-r}
+.a-kick-thigh{animation-name:k-kick-thigh}.a-kick-shin{animation-name:k-kick-shin}
+@keyframes k-squat-body{0%,100%{transform:translate(0,0)}50%{transform:translate(-4px,17px)}}
+@keyframes k-squat-thigh{0%,100%{transform:rotate(0)}50%{transform:rotate(-64deg)}}
+@keyframes k-squat-shin{0%,100%{transform:rotate(0)}50%{transform:rotate(58deg)}}
+@keyframes k-squat-torso{0%,100%{transform:rotate(0)}50%{transform:rotate(30deg)}}
+@keyframes k-hinge-body{0%,100%{transform:translate(0,0)}50%{transform:translate(-7px,5px)}}
+@keyframes k-hinge-thigh{0%,100%{transform:rotate(0)}50%{transform:rotate(-14deg)}}
+@keyframes k-hinge-shin{0%,100%{transform:rotate(0)}50%{transform:rotate(14deg)}}
+@keyframes k-hinge-torso{0%,100%{transform:rotate(0)}50%{transform:rotate(60deg)}}
+@keyframes k-hinge-arm{0%,100%{transform:rotate(0)}50%{transform:rotate(-60deg)}}
+@keyframes k-press-uarm{0%,100%{transform:rotate(0)}50%{transform:rotate(-52deg)}}
+@keyframes k-press-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(52deg)}}
+@keyframes k-fly-uarm{0%,100%{transform:rotate(0)}50%{transform:rotate(-68deg)}}
+@keyframes k-fly-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(-18deg)}}
+@keyframes k-row-uarm{0%,100%{transform:rotate(0)}50%{transform:rotate(46deg)}}
+@keyframes k-row-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(-28deg)}}
+@keyframes k-pull-uarm{0%,100%{transform:rotate(0)}50%{transform:rotate(-55deg)}}
+@keyframes k-pull-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(95deg)}}
+@keyframes k-pull-bar{0%,100%{transform:translateY(0)}50%{transform:translateY(17px)}}
+@keyframes k-oh-uarm{0%,100%{transform:rotate(0)}50%{transform:rotate(-72deg)}}
+@keyframes k-oh-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(72deg)}}
+@keyframes k-lat-l{0%,100%{transform:rotate(0)}50%{transform:rotate(76deg)}}
+@keyframes k-lat-r{0%,100%{transform:rotate(0)}50%{transform:rotate(-76deg)}}
+@keyframes k-lat-fl{0%,100%{transform:rotate(0)}50%{transform:rotate(-8deg)}}
+@keyframes k-lat-fr{0%,100%{transform:rotate(0)}50%{transform:rotate(8deg)}}
+@keyframes k-curl-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(-132deg)}}
+@keyframes k-push-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(-82deg)}}
+@keyframes k-legpress-thigh{0%,100%{transform:rotate(0)}50%{transform:rotate(-36deg)}}
+@keyframes k-legpress-shin{0%,100%{transform:rotate(0)}50%{transform:rotate(52deg)}}
+@keyframes k-legext-shin{0%,100%{transform:rotate(0)}50%{transform:rotate(-78deg)}}
+@keyframes k-legcurl-shin{0%,100%{transform:rotate(0)}50%{transform:rotate(102deg)}}
+@keyframes k-calf-body{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes k-calf-foot{0%,100%{transform:rotate(0)}50%{transform:rotate(-16deg)}}
+@keyframes k-core-torso{0%,100%{transform:rotate(0)}50%{transform:rotate(-30deg)}}
+@keyframes k-shrug{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes k-carry-body{0%,50%,100%{transform:translateY(0)}25%,75%{transform:translateY(-3px)}}
+@keyframes k-carry-thigh{0%,100%{transform:rotate(-16deg)}50%{transform:rotate(16deg)}}
+@keyframes k-carry-thigh2{0%,100%{transform:rotate(16deg)}50%{transform:rotate(-16deg)}}
+@keyframes k-abd-l{0%,100%{transform:rotate(0)}50%{transform:rotate(20deg)}}
+@keyframes k-abd-r{0%,100%{transform:rotate(0)}50%{transform:rotate(-20deg)}}
+@keyframes k-kick-thigh{0%,100%{transform:rotate(0)}50%{transform:rotate(36deg)}}
+@keyframes k-kick-shin{0%,100%{transform:rotate(0)}50%{transform:rotate(-14deg)}}
+.a-hipthrust{animation-name:k-hipthrust}.a-glutebridge{animation-name:k-glutebridge}
+.a-pushup-body{animation-name:k-pushup-body}.a-pushup-uarm{animation-name:k-pushup-uarm}
+.a-pushup-farm{animation-name:k-pushup-farm}.a-pullup-body{animation-name:k-pullup-body}
+.a-dip-body{animation-name:k-dip-body}.a-legcurlseat-shin{animation-name:k-legcurlseat-shin}
+.a-revfly-uarm{animation-name:k-revfly-uarm}.a-facepull-farm{animation-name:k-facepull-farm}
+.a-facepull-rope{animation-name:k-facepull-rope}.a-hyperext-torso{animation-name:k-hyperext-torso}
+.a-cablefly-l{animation-name:k-cablefly-l}.a-cablefly-r{animation-name:k-cablefly-r}
+@keyframes k-hipthrust{0%,100%{transform:rotate(4deg)}50%{transform:rotate(-11deg)}}
+@keyframes k-glutebridge{0%,100%{transform:rotate(0)}50%{transform:rotate(-17deg)}}
+@keyframes k-pushup-body{0%,100%{transform:rotate(0)}50%{transform:rotate(7deg)}}
+@keyframes k-pushup-uarm{0%,100%{transform:rotate(0)}50%{transform:rotate(-24deg)}}
+@keyframes k-pushup-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(30deg)}}
+@keyframes k-pullup-body{0%,100%{transform:translateY(0)}50%{transform:translateY(-17px)}}
+@keyframes k-dip-body{0%,100%{transform:translateY(0)}50%{transform:translateY(15px)}}
+@keyframes k-legcurlseat-shin{0%,100%{transform:rotate(0)}50%{transform:rotate(72deg)}}
+@keyframes k-revfly-uarm{0%,100%{transform:rotate(0)}50%{transform:rotate(78deg)}}
+@keyframes k-facepull-farm{0%,100%{transform:rotate(0)}50%{transform:rotate(-46deg)}}
+@keyframes k-facepull-rope{0%,100%{transform:translateX(0)}50%{transform:translateX(-17px)}}
+@keyframes k-hyperext-torso{0%,100%{transform:rotate(0)}50%{transform:rotate(34deg)}}
+@keyframes k-cablefly-l{0%,100%{transform:rotate(0)}50%{transform:rotate(-52deg)}}
+@keyframes k-cablefly-r{0%,100%{transform:rotate(0)}50%{transform:rotate(52deg)}}
+html[data-simple="1"] .exfig .anim{animation:none}
+@media (prefers-reduced-motion:reduce){.exfig .anim{animation:none}}
+
+/* 进度照片：zine 纸框网格 + 滑杆对比（朱砂唯一强调，无绿色） */
+.photogrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.photocell{margin:0}
+.photobtn{position:relative;display:block;width:100%;padding:4px;background:var(--field);
+  border:1.5px solid var(--line);border-radius:3px;box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .18);cursor:pointer}
+.photobtn.on{border-color:var(--red);box-shadow:2px 2px 0 var(--red)}
+.photothumb{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:2px}
+.photoseal{position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:3px;
+  background:var(--red);color:var(--white);font-weight:900;font-size:13px;line-height:22px;text-align:center;
+  transform:rotate(-3deg)}
+.photocell figcaption{display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-size:12px;color:var(--muted)}
+.photomissing{display:flex;align-items:center;justify-content:center;aspect-ratio:3/4;
+  background:var(--tile);color:var(--muted);font-size:13px;border-radius:2px;text-align:center;padding:6px}
+.photocompare{position:relative;overflow:hidden;border:1.5px solid var(--line);border-radius:3px;
+  box-shadow:3px 3px 0 rgb(var(--rgb-ink) / .18);background:var(--field);aspect-ratio:3/4;max-height:62vh;margin:0 auto;width:100%}
+.photocompare .photolayer{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;aspect-ratio:auto}
+.photolayerwrap{position:absolute;inset:0}
+.photodivider{position:absolute;top:0;bottom:0;width:2.5px;background:var(--red);transform:translateX(-50%);
+  box-shadow:0 0 0 1px rgb(var(--rgb-card) / .7)}
+.photolab{position:absolute;top:8px;padding:2px 8px;border-radius:3px;background:rgb(var(--rgb-ink) / .72);
+  color:var(--card-cream);font-size:12px;font-family:ui-monospace,Menlo,monospace}
+.photolab.left{left:8px}.photolab.right{right:8px}
+.photoslider{width:100%;margin-top:12px;accent-color:var(--red)}
+
+/* 手账工具（P2） */
+.toolrow{display:flex;gap:8px;align-items:center}
+.toolrow input,.toolrow select{flex:1;min-width:0}
+.toolgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.toolgrid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:end;margin-top:6px}
+.toolgrid4 label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.toolgrid4 input,.toolgrid4 select{padding:8px 6px}
+.toolconfirm{margin-top:12px;border:1.5px dashed var(--red);border-radius:3px;padding:12px;display:flex;flex-direction:column;gap:8px;background:rgb(var(--rgb-red) / .05)}
+.planeditrow{border-top:1px dotted var(--line);padding:10px 0}
+.toolbtns{display:flex;gap:6px}
+.sharecanvas{width:100%;height:auto;display:block;border:1.5px solid var(--line);border-radius:3px;background:var(--card)}
+.stampgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stamp{border:1.5px dashed var(--line);border-radius:3px;padding:12px 8px;text-align:center;opacity:.45;display:flex;flex-direction:column;gap:4px;align-items:center}
+.stamp.on{opacity:1;border-style:solid;border-color:var(--red);background:rgb(var(--rgb-red) / .05)}
+.stampseal{width:44px;height:44px;display:grid;place-items:center;border-radius:3px;background:var(--dim-bg);color:var(--muted);font-weight:900;transform:rotate(-3deg)}
+.stamp.on .stampseal{background:var(--red);color:var(--cream)}
+.stamp small{color:var(--muted);font-size:11.5px;line-height:1.4}
+html[data-simple="1"] .stampseal{transform:none}

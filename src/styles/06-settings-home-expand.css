@@ -1,0 +1,150 @@
+/* 06-settings-home-expand.css：AI 配置表单 + 首页卡片展开/月历/展开态图表。由 styles.css 按序 @import，级联顺序勿调。 */
+/* AI 配置章：Key/模型输入 */
+.aiinput{display:inline-flex;align-items:center;gap:7px;flex:1;min-width:0;justify-content:flex-end}
+.aiinput input{flex:1;min-width:0;max-width:230px;font-weight:700;padding:9px 10px;
+  font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.aieye{appearance:none;border:1.5px solid var(--line);background:var(--field);color:var(--ink);
+  font:inherit;font-size:12.5px;font-weight:700;padding:8px 10px;border-radius:3px;cursor:pointer;flex:none}
+.aieye:active{color:var(--red)}
+.foodphoto{width:100%;margin-bottom:12px}
+.foodphoto:disabled{opacity:.55}
+.foodnote{color:var(--muted);font-size:13px;margin:-4px 0 10px;line-height:1.5}
+
+.glassseg.three{grid-template-columns:1fr 1fr 1fr;width:252px}
+.glassseg.three .glassseg-lens{width:calc((100% - 8px)/3)}
+.glassseg.four{grid-template-columns:1fr 1fr 1fr 1fr;width:min(308px,64vw)}
+.glassseg.four .glassseg-lens{width:calc((100% - 8px)/4)}
+.glassseg.four button{font-size:13px;padding:9px 2px}
+
+/* 设置上下排（AI 配置章）：说明整行横排，控件整行占满，防挤成竖列/小方块 */
+.setrow.stackrow{flex-direction:column;align-items:stretch;gap:9px}
+.setrow.stackrow .setlab{white-space:normal}
+.setrow.stackrow .setlab small{line-height:1.55}
+.setrow.stackrow .glassseg{width:100%}
+.setrow.stackrow .glassseg.four{width:100%}
+.setrow.stackrow .aiinput{display:flex;width:100%;justify-content:stretch}
+.setrow.stackrow .aiinput input{flex:1;min-width:0;max-width:none;min-height:48px;
+  padding:12px;font-size:14px}
+.setrow.stackrow .aieye{min-height:48px;padding:10px 14px}
+.keystatus{display:block;color:var(--muted);font-size:12px;margin-top:-3px}
+
+.setrow.stackrow .dots{display:none}
+
+.aiblock-head{margin:16px 0 2px;font-size:13px;font-weight:900;letter-spacing:.22em;color:var(--red)}
+.aiblock-head:first-of-type{margin-top:6px}
+
+/* 设置页不要页脚 */
+#app:has(.setsec) footer.note{display:none}
+
+/* 底栏加实，内容不透出来 */
+nav.glass{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(500px,calc(100% - 24px));display:flex;align-items:center;justify-content:space-around;padding:10px 8px;border-radius:32px;backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);border:1.5px solid var(--glass-border);box-shadow:0 18px 40px rgb(var(--rgb-brown) / .25),inset 0 1px 0 rgb(var(--rgb-white) / .9);z-index:70;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:rgb(var(--rgb-card) / .97)}
+html[data-theme="dark"] nav.glass{background:rgb(var(--rgb-glass-dark) / .97)}
+
+.titlerow{display:flex;align-items:center;gap:12px}
+.backbtn{appearance:none;width:42px;height:42px;flex:none;border-radius:50%;
+  border:1.5px solid var(--glass-border);background:var(--glass);color:var(--ink);
+  font-size:20px;font-weight:900;cursor:pointer;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  box-shadow:3px 3px 0 rgb(var(--rgb-ink) / .15)}
+.backbtn:active{transform:translate(1px,1px);box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .15)}
+
+/* 首页卡片点击展开居中 */
+.expandable{cursor:pointer}
+.expandable:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.cardoverlay{position:fixed;inset:0;z-index:75;background:rgb(var(--rgb-brown-dark) / .45);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  display:flex;align-items:center;justify-content:center;padding:16px;
+  animation:fade .25s ease both}
+.cardoverlay-inner{position:relative;width:min(92vw,480px);
+  animation:cardpop .38s cubic-bezier(.34,1.3,.4,1) both}
+.cardoverlay-inner .card{margin:0;max-height:86dvh;overflow-y:auto;scrollbar-width:none}
+.cardoverlay-inner .card::-webkit-scrollbar{display:none}
+@keyframes cardpop{from{opacity:0;transform:scale(.86) translateY(18px)}to{opacity:1;transform:none}}
+.cardclose{position:absolute;top:-14px;right:-6px;z-index:2;appearance:none;
+  width:40px;height:40px;border-radius:50%;border:1.5px solid var(--glass-border);
+  background:var(--glass);color:var(--ink);font-size:22px;font-weight:900;line-height:1;
+  cursor:pointer;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  box-shadow:3px 3px 0 rgb(var(--rgb-ink) / .2)}
+.cardclose:active{transform:translate(1px,1px);box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .2)}
+@media (prefers-reduced-motion:reduce){
+  .cardoverlay,.cardoverlay-inner{animation:none}
+}
+
+/* 日历展开态：真实月历 */
+.monthcal-head{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;
+  font-size:12px;color:var(--muted);padding:10px 0 6px;
+  border-bottom:2px dotted var(--dots)}
+.monthcal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;padding-top:8px}
+.mcell{display:flex;flex-direction:column;align-items:center;padding:3px 0 2px}
+.mcell .mdn{font-family:ui-monospace,Menlo,monospace;font-size:16px;font-weight:700;
+  width:34px;height:34px;line-height:34px;border-radius:50%}
+.mcell.today .mdn{background:var(--red);color:var(--cream);box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .25)}
+.mcell.out{opacity:.32}
+.mcell .mmark{height:14px;font-size:11px;color:var(--red);font-weight:900;line-height:14px}
+.monthcal-sum{margin:10px 0 0;padding-top:10px;border-top:2px dotted var(--dots);
+  text-align:center;font-weight:700}
+
+.monthnav{display:inline-flex;align-items:center;gap:8px}
+.monthnav-today{appearance:none;border:1px solid var(--red);color:var(--red);
+  background:transparent;border-radius:999px;padding:3px 10px;font-size:12px;
+  font-weight:800;cursor:pointer}
+
+/* 月历翻月：箭头悬在网格左右两侧，左右滑翻月，节日祝福行 */
+.monthcal-body{position:relative;padding:0 38px;touch-action:pan-y}
+.monthcal-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:2;
+  appearance:none;width:34px;height:34px;border-radius:50%;flex:none;
+  border:1.5px solid var(--glass-border);background:var(--glass);color:var(--ink);
+  font-size:20px;font-weight:900;line-height:1;cursor:pointer;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  box-shadow:3px 3px 0 rgb(var(--rgb-ink) / .15)}
+.monthcal-arrow.left{left:0}
+.monthcal-arrow.right{right:0}
+.monthcal-arrow:active{transform:translateY(-50%) translate(1px,1px);
+  box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .15)}
+.monthcal-slide.from-right{animation:monthslide-r .32s cubic-bezier(.22,1,.36,1) both}
+.monthcal-slide.from-left{animation:monthslide-l .32s cubic-bezier(.22,1,.36,1) both}
+@keyframes monthslide-r{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes monthslide-l{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+.festival-greeting{margin:12px 0 0;padding:9px 12px;text-align:center;
+  font-size:14px;font-weight:700;line-height:1.55;color:var(--ink);
+  background:rgb(var(--rgb-red) / .07);border:1px dashed rgb(var(--rgb-red) / .5);border-radius:3px}
+@media (prefers-reduced-motion:reduce){
+  .monthcal-slide.from-right,.monthcal-slide.from-left{animation:none}
+}
+
+/* 首页卡片展开态（逐张重设计）：账本行/图表/四格数据 */
+.expand-title{font-size:23px;margin:6px 0 4px;line-height:1.3}
+.expand-ledger li{align-items:center}
+.expand-ledger.compact li{padding:4px 0;font-size:14px}
+.expand-sub{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:1px}
+.expand-sub.red{color:var(--red);font-weight:800}
+.dark .expand-sub{color:var(--tan)}
+.expand-val{text-align:right;line-height:1.35}
+.expand-bignum{font-size:52px;font-weight:900;line-height:1.15}
+.expand-bignum small{font-size:17px;color:var(--muted)}
+.expand-chart{display:block;width:100%;height:auto;margin-top:8px}
+.chart-line{fill:none;stroke:var(--red);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.chart-dot{fill:var(--red);stroke:var(--cream-2);stroke-width:1.5}
+.chart-target{stroke:var(--tan);stroke-width:1.5;stroke-dasharray:5 4}
+.chart-target.light{stroke:var(--dots)}
+.chart-label{font-size:10.5px;fill:var(--tan);font-family:ui-monospace,Menlo,monospace}
+.chart-label.ink{fill:var(--muted)}
+.chart-bar{fill:var(--muted);opacity:.55}
+.chart-bar.today{fill:var(--red);opacity:1}
+.expand-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.expand-stats.three{grid-template-columns:repeat(3,1fr)}
+.expand-stat{border:1.5px solid var(--line);border-radius:3px;padding:8px 6px;text-align:center}
+.dark .expand-stat{border-color:rgb(var(--rgb-card) / .28)}
+.expand-stat span{display:block;font-size:11px;color:var(--muted);letter-spacing:.12em}
+.dark .expand-stat span{color:var(--tan)}
+.expand-stat strong{display:block;font-size:16.5px;margin-top:2px;white-space:nowrap}
+.dark .ledger li{border-color:rgb(var(--rgb-card) / .22)}
+.dark .ledger .dots{border-color:rgb(var(--rgb-card) / .3)}
+.expand-today{background:rgb(var(--rgb-red) / .07);margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:3px}
+.expand-sum{margin:12px 0;text-align:center;font-weight:700}
+.expand-entry{margin-top:14px}
+.expand-pr{width:auto;height:auto;padding:2px 9px;font-size:13px}
+.expand-undone{opacity:.45}
+
+.chart-point-label{font-size:10.5px;fill:var(--cream-2);font-family:ui-monospace,Menlo,monospace;font-weight:700}
+

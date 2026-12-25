@@ -69,7 +69,7 @@ export function Tour({ steps, open, onClose }: {
     const first = findStep(0, 1);
     if (first < 0) { onClose(); return; }
     setIdx(first);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开瞬间定位第一步，findStep/onClose 变化不重定位
   }, [open]);
 
   // 步骤变化：滚到目标附近再量位置（滚动动画期间延迟复量）
@@ -104,7 +104,7 @@ export function Tour({ steps, open, onClose }: {
   useEffect(() => {
     const h = bubbleRef.current?.offsetHeight;
     if (h && Math.abs(h - bubbleH) > 2) setBubbleH(h);
-  });
+  }, [open, idx, bubbleH]);
 
   if (!open || !rect) return null;
   const step = steps[idx];

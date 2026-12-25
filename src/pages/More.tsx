@@ -56,6 +56,20 @@ export function MorePage() {
         </button>
       </div>
       <div className="card">
+        <h3 className="serif">进度照片</h3>
+        <button className="menuitem" onClick={() => go("photos")}>
+          <span>按日期存照片，两张滑杆对比<small>只存本机，不进备份 JSON</small></span>
+          <span>→</span>
+        </button>
+      </div>
+      <div className="card">
+        <h3 className="serif">手账工具</h3>
+        <button className="menuitem" onClick={() => go("tools")}>
+          <span>智能添加、围度、计划编辑、分享图<small>自定义动作、历史补记、里程碑、教练记忆都在这</small></span>
+          <span>→</span>
+        </button>
+      </div>
+      <div className="card">
         <h3 className="serif">网页重后台</h3>
         <button className="menuitem" onClick={() => toast("网页版筹备中，同步上线后这里直达")}>
           <span>电脑上编排计划<small>动作库、肌肉图、超级组编排，数据与 App 同步</small></span>
@@ -101,7 +115,7 @@ export function MorePage() {
         <h3 className="serif">数据与同步</h3>
         <p className="muted">
           当前：本地存储。正式版：本地优先 + Supabase 同步接口已预留，
-          1 月开练前一周注册再接入，避免免费项目 7 天无活动被暂停。数据格式兼容 openGym JSON。
+          1 月开练前一周注册再接入，避免免费项目 7 天无活动被暂停。数据格式兼容 openGym JSON。进度照片文件不随备份 JSON 导出，只存本机。
         </p>
         <div className="grid2">
           <button className="btn ghost" onClick={() => fileRef.current?.click()}>导入我的数据</button>

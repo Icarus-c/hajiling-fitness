@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { nextRoutine } from "../core/logic";
+import { nextRoutineForState } from "../core/p2";
 import { WEEK } from "../core/seed";
 import { LedgerExercises } from "../components/bits";
 import { PlanImportBox, TemplateLibrary } from "../components/planTools";
@@ -8,7 +8,7 @@ import { useApp } from "../store";
 export function PlanPage() {
   const { state, selectedRoutine, setSelectedRoutine, startWorkout, openSheet } = useApp();
   const [showTemplates, setShowTemplates] = useState(false);
-  const next = nextRoutine(state.routines, new Date());
+  const next = nextRoutineForState(state, new Date());
   const selected = selectedRoutine ?? next?.id;
 
   if (!state.routines.length && !showTemplates) {
@@ -60,7 +60,7 @@ export function PlanPage() {
                 <span className="letter">{r.letter}</span>
                 <div>
                   <div className="mono muted" style={{ fontSize: 11 }}>
-                    {WEEK[r.weekday]} · {r.exercises.length} 个动作 ·{" "}
+                    {state.settings.planMode === "rotation" ? "轮换" : WEEK[r.weekday]} · {r.exercises.length} 个动作 ·{" "}
                     {r.exercises.reduce((a, e) => a + e.sets, 0)} 组
                   </div>
                   <div className="serif" style={{ fontSize: 19, fontWeight: 900 }}>{r.name}</div>

@@ -1,0 +1,76 @@
+import { createContext, useContext, type ReactNode } from "react";
+import type { AppState, ProgressPhoto, Routine, Settings } from "../core/types";
+import type { TimerState } from "./useRestTimer";
+
+export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings" | "muscle" | "tutorial" | "library" | "superset" | "stats" | "photos" | "tools";
+
+export interface AppContextValue {
+  state: AppState;
+  /** 通用账本更新（P2 工具页/计划编辑/历史编辑用，走同一增量更新+防抖写盘） */
+  updateState: (mutate: (draft: AppState) => void) => void;
+  page: Page;
+  go: (p: Page) => void;
+  toast: (msg: string) => void;
+  toastMsg: string | null;
+  sheet: ReactNode | null;
+  openSheet: (node: ReactNode) => void;
+  closeSheet: () => void;
+  selectedRoutine: string | null;
+  setSelectedRoutine: (id: string | null) => void;
+  trainIndex: number;
+  setTrainIndex: (i: number) => void;
+  /** 热身卡已处理（完成/跳过）的训练 startedAt；岛图标热身态判定用 */
+  warmupDoneFor: number | null;
+  setWarmupDoneFor: (startedAt: number | null) => void;
+  timer: TimerState | null;
+  timerPlus: () => void;
+  timerSkip: () => void;
+  timerPauseToggle: () => void;
+  latestWeight: number;
+  proteinToday: number;
+  startWorkout: (routineId: string) => void;
+  toggleSet: (ei: number, si: number) => void;
+  setField: (ei: number, si: number, field: "weight" | "reps" | "rir" | "painLevel", val: number) => void;
+  addSet: (ei: number, warmup: boolean) => void;
+  advanceAfterFly: (skip: boolean) => void;
+  finishWorkout: (confirmed?: boolean) => void;
+  discardWorkout: () => void;
+  addFood: (name: string, protein: number, kcal?: number) => void;
+  /** 进度照片元数据入账（文件已由 native/photos 落盘）。 */
+  addProgressPhoto: (photo: ProgressPhoto) => void;
+  /** 删进度照片：元数据与文件同步删。 */
+  deleteProgressPhoto: (id: number) => void;
+  deleteFood: (id: number) => void;
+  saveWeight: (w: number) => void;
+  updateSettings: (patch: Partial<Settings>) => void;
+  importOpenGym: (file: File) => void;
+  /** 统一导入：备份 JSON / openGym / 简单计划格式，自动识别。成功返回 true。 */
+  importAnyText: (text: string) => boolean;
+  /** 采用计划（模板/导入）：替换 routines，训练记录保留。导入时先快照。 */
+  applyRoutines: (routines: Routine[], opts?: { snapshotBefore?: boolean }) => void;
+  /** 重置为空白账本（调用方二次确认）；导入前快照保留，可恢复。 */
+  resetLedger: () => void;
+  /** 导入前快照信息（无则 null），设置页显示恢复入口用。 */
+  importSnapshotInfo: () => { savedAt: number } | null;
+  /** 恢复到导入前快照；恢复前再快照当前账本，可来回切。成功返回 true。 */
+  restoreImportSnapshot: () => boolean;
+  /** 按当前偏好/计划重排训练日提醒，返回结果给设置页提示。 */
+  syncReminders: () => Promise<{ ok: boolean; message: string }>;
+  /** 向导完成：写身高/体重/目标/蛋白质（可空）+ 计划（可空），标记 onboarded。 */
+  completeOnboarding: (data: {
+    routines?: Routine[]; heightCm?: number; weight?: number;
+    targetWeight?: number; proteinTarget?: number; goal?: import("../core/types").GoalType;
+  }) => void;
+  showOnboarding: boolean;
+  setShowOnboarding: (v: boolean) => void;
+  exportOpenGym: () => void;
+  exportBackup: () => void;
+}
+
+export const AppCtx = createContext<AppContextValue | null>(null);
+
+export function useApp(): AppContextValue {
+  const v = useContext(AppCtx);
+  if (!v) throw new Error("useApp must be used inside AppProvider");
+  return v;
+}

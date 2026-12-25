@@ -86,10 +86,10 @@ export function MusclePage() {
   const [mode, setMode] = useState<"done" | "planned">("done");
   const [expanded, setExpanded] = useState(false);
 
-  const range = weekRange(week === "this" ? 0 : -1);
+  const range = useMemo(() => weekRange(week === "this" ? 0 : -1), [week]);
   const rows = useMemo(
     () => muscleRows(mode === "done" ? doneCounts(state.sessions, range) : plannedCounts(state.routines)),
-    [state.sessions, state.routines, range.start, range.end, mode],
+    [state.sessions, state.routines, range, mode],
   );
   const totalSets = rows.reduce((a, r) => a + r.count, 0);
   const visible = expanded ? rows : rows.slice(0, SHOW_FIRST);

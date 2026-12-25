@@ -13,7 +13,7 @@ describe("空白新人种子", () => {
     expect(s.routines).toEqual([]);
     expect(s.weighIns).toEqual([]);
     expect(s.settings).toEqual({
-      heightCm: 0, targetWeight: 0, proteinTarget: 0, restSec: 150,
+      heightCm: 0, targetWeight: 0, proteinTarget: 0, kcalTarget: 0, restSec: 150, planMode: "weekday",
     });
     expect(nextRoutine(s.routines, new Date())).toBeNull();
   });

@@ -36,12 +36,13 @@ export function FoodSheet() {
   const { addFood, toast } = useApp();
   const [name, setName] = useState("");
   const [protein, setProtein] = useState("");
+  const [kcal, setKcal] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const prefs = loadPrefs();
-  useEffect(() => { if (prefs.mealMode === "manual") nameRef.current?.focus(); }, []);
+  useEffect(() => { if (prefs.mealMode === "manual") nameRef.current?.focus(); }, [prefs.mealMode]);
   const onPhoto = async (f: File) => {
     const p = loadPrefs();
     if (!providerKey(p)) { toast("先去设置 · AI 配置填 API Key"); return; }
@@ -51,6 +52,7 @@ export function FoodSheet() {
       const r = await recognizeMealPhoto(p.provider, providerKey(p), providerModel(p), b64, p.customBaseUrl);
       setName(r.name);
       setProtein(String(r.protein));
+      if (r.kcal !== undefined) setKcal(String(r.kcal));
       setNote(r.note);
       toast("识别好了，核对一下再记上");
     } catch (e) {
@@ -95,15 +97,25 @@ export function FoodSheet() {
       <label>吃了什么</label>
       <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder="如：鸡胸肉饭" />
       <div style={{ height: 10 }} />
-      <label>蛋白质（克）</label>
-      <input type="number" min="0" step="1" value={protein} onChange={(e) => setProtein(e.target.value)} placeholder="如：35" />
+      <div className="grid2">
+        <div>
+          <label>蛋白质（克）</label>
+          <input type="number" min="0" step="1" value={protein} onChange={(e) => setProtein(e.target.value)} placeholder="如：35" />
+        </div>
+        <div>
+          <label>热量（千卡，可空）</label>
+          <input type="number" min="0" step="10" value={kcal} onChange={(e) => setKcal(e.target.value)} placeholder="如：650" />
+        </div>
+      </div>
       <div style={{ height: 14 }} />
       <button
         className="btn redbtn"
         onClick={() => {
           const p = +protein;
           if (!(p > 0)) { toast("填一下蛋白质克数"); return; }
-          addFood(name.trim() || "一餐", p);
+          const k = +kcal;
+          if (kcal.trim() && !(k > 0 && k <= 10000)) { toast("热量填个合理数字，或留空"); return; }
+          addFood(name.trim() || "一餐", p, kcal.trim() ? k : undefined);
         }}
       >记上</button>
     </>

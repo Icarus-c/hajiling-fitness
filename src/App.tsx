@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { loadCoachSeen, shouldShowCoachBadge } from "./core/coachBadge";
 import { loadPrefs } from "./core/prefs";
 import { applyAppearance } from "./core/appearance";
@@ -13,20 +13,36 @@ import { FoodSheet, UpdateAvailable, WeightSheet } from "./components/sheets";
 import { shortcutRoute } from "./core/shortcut";
 import { consumeShortcutTarget, onShortcut } from "./native/shortcut";
 import { autoCheckForUpdate } from "./core/update";
-import { CoachPage } from "./pages/Coach";
 import { FoodPage } from "./pages/Food";
 import { HomePage } from "./pages/Home";
 import { MorePage } from "./pages/More";
-import { LibraryPage } from "./pages/Library";
-import { MusclePage } from "./pages/Muscle";
-import { StatsPage } from "./pages/Stats";
-import { SupersetPage } from "./pages/Superset";
 import { PlanPage } from "./pages/Plan";
-import { SettingsPage } from "./pages/Settings";
 import { TrainPage } from "./pages/Train";
-import { TutorialPage } from "./pages/Tutorial";
-import { Onboarding } from "./pages/Onboarding";
+// 非首屏页懒加载：底栏五页（首页/计划/训练/饮食/附录）随主包，
+// 附录子页/教练/设置/向导点开才加载对应 chunk（本地资产，无网络依赖）。
+const CoachPage = lazy(() =>
+  import("./pages/Coach").then((m) => ({ default: m.CoachPage })));
+const LibraryPage = lazy(() =>
+  import("./pages/Library").then((m) => ({ default: m.LibraryPage })));
+const MusclePage = lazy(() =>
+  import("./pages/Muscle").then((m) => ({ default: m.MusclePage })));
+const StatsPage = lazy(() =>
+  import("./pages/Stats").then((m) => ({ default: m.StatsPage })));
+const PhotosPage = lazy(() =>
+  import("./pages/Photos").then((m) => ({ default: m.PhotosPage })));
+const SupersetPage = lazy(() =>
+  import("./pages/Superset").then((m) => ({ default: m.SupersetPage })));
+const SettingsPage = lazy(() =>
+  import("./pages/Settings").then((m) => ({ default: m.SettingsPage })));
+const TutorialPage = lazy(() =>
+  import("./pages/Tutorial").then((m) => ({ default: m.TutorialPage })));
+const Onboarding = lazy(() =>
+  import("./pages/Onboarding").then((m) => ({ default: m.Onboarding })));
+const ToolsPage = lazy(() =>
+  import("./pages/Tools").then((m) => ({ default: m.ToolsPage })));
 import { AppProvider, useApp, type Page } from "./store";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { onMediaKey } from "./native/voice";
 
 const PAGE_TITLES: Partial<Record<Page, string>> = {
   plan: "训练计划",
@@ -38,6 +54,8 @@ const PAGE_TITLES: Partial<Record<Page, string>> = {
   library: "动作库",
   superset: "超级组编排",
   stats: "数据分析",
+  photos: "进度照片",
+  tools: "手账工具",
 };
 
 function Splash() {
@@ -137,7 +155,7 @@ function Masthead() {
           <span className="mono">VOL. 01</span>
         </div>
         <div className="titlerow">
-          {(page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats") && (
+          {(page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools") && (
             <button className="backbtn" onClick={() => go(page === "settings" ? "home" : "more")} aria-label="返回">←</button>
           )}
           <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
@@ -158,9 +176,7 @@ function AutoUpdateCheck() {
       }).catch(() => { /* 没网静默，不挡训练 */ });
     }, 4000);
     return () => window.clearTimeout(t);
-    // 只在挂载时排一次（向导期间不查）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [showOnboarding, openSheet]);
   return null;
 }
 
@@ -199,8 +215,6 @@ function ShortcutHandler() {
       off();
       document.removeEventListener("visibilitychange", onVisible);
     };
-    // go/openSheet 为稳定回调，只挂载一次
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 向导刚完成：补消费向导期间攒下的快捷方式目标
@@ -208,21 +222,54 @@ function ShortcutHandler() {
   useEffect(() => {
     if (wasOnboarding.current && !showOnboarding) consumeRef.current();
     wasOnboarding.current = showOnboarding;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showOnboarding]);
 
   return null;
 }
 
+/**
+ * 耳机媒体键：训练中播放/暂停键打卡当前组第一组未打卡正式组，
+ * 下一曲跳到下一个动作。经 MediaSession 转发（FreeBuds 5i 真机待验）。
+ */
+function EarbudHandler() {
+  const { state, trainIndex, toggleSet, advanceAfterFly, toast } = useApp();
+  const ref = useRef({ state, trainIndex, toggleSet, advanceAfterFly, toast });
+  ref.current = { state, trainIndex, toggleSet, advanceAfterFly, toast };
+  useEffect(() => onMediaKey((action) => {
+    const cur = ref.current;
+    const active = cur.state.active;
+    if (!active) return;
+    if (action === "nexttrack") { cur.advanceAfterFly(false); return; }
+    if (action === "play" || action === "pause") {
+      const entry = active.entries[cur.trainIndex];
+      const si = entry?.sets.findIndex((x) => !x.warmup && !x.done) ?? -1;
+      if (si >= 0) cur.toggleSet(cur.trainIndex, si);
+      else cur.toast("这个动作组都打完了");
+    }
+  }), []);
+  return null;
+}
+
+function PageFallback() {
+  return (
+    <div className="card" role="status">
+      <p className="muted" style={{ margin: 0 }}>翻页中…</p>
+    </div>
+  );
+}
+
 function OnboardingGate() {
   const { showOnboarding } = useApp();
-  return showOnboarding ? <Onboarding /> : null;
+  return showOnboarding ? (
+    <Suspense fallback={null}><Onboarding /></Suspense>
+  ) : null;
 }
 
 function Pages() {
   const { page } = useApp();
   return (
     <main id="pages" key={page}>
+      <Suspense fallback={<PageFallback />}>
       {page === "home" && <HomePage />}
       {page === "plan" && <PlanPage />}
       {page === "train" && <TrainPage />}
@@ -235,6 +282,9 @@ function Pages() {
       {page === "library" && <LibraryPage />}
       {page === "superset" && <SupersetPage />}
       {page === "stats" && <StatsPage />}
+      {page === "photos" && <PhotosPage />}
+      {page === "tools" && <ToolsPage />}
+      </Suspense>
     </main>
   );
 }
@@ -253,19 +303,21 @@ export default function App() {
     return () => window.clearInterval(t);
   }, []);
   return (
+    <ErrorBoundary>
     <AppProvider>
       <div id="app">
       <Splash />
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.4 · 数据只存在这台设备里
+          二十斤 v0.5 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>
       </div>
       <OnboardingGate />
       <ShortcutHandler />
+      <EarbudHandler />
       <AutoUpdateCheck />
       <HomeTour />
       <GlassTabBar />
@@ -273,5 +325,6 @@ export default function App() {
       <SheetHost />
       <Toast />
     </AppProvider>
+    </ErrorBoundary>
   );
 }

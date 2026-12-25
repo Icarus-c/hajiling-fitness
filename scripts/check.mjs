@@ -71,7 +71,8 @@ const countWord = (word) =>
 
 // ---- 3. styles.css 死类：.类名 在 tsx/ts 文本里找不到 ----
 {
-  const css = read(join(ROOT, "src/styles.css"));
+  // styles.css 是 @import 入口，类选择器在 src/styles/*.css 分片里
+  const css = walk(join(ROOT, "src/styles"), [".css"]).map(read).join("\n");
   const classes = new Set(
     [...css.matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]),
   );

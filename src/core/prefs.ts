@@ -3,6 +3,9 @@
  * 读不到 / 坏 JSON / 字段类型不对时逐项回退默认值，绝不抛错。
  */
 
+import { isReminderTime } from "./reminder";
+import { isDateKey } from "./backupReminder";
+
 export const PREFS_KEY = "hajiling-fitness-prefs";
 
 export type WeightUnit = "kg" | "jin";
@@ -45,12 +48,16 @@ export interface Prefs {
   vibration: boolean;
   /** 训练时屏幕常亮 */
   keepAwake: boolean;
-  /** 训练日提醒（先只存开关，通知开练后接入） */
+  /** 训练日提醒：按计划训练日发本地通知（今天已练跳过） */
   workoutReminder: boolean;
+  /** 训练日提醒时刻 HH:MM（默认 17:00） */
+  workoutReminderTime: string;
   /** 训练上岛通知（小米灵动岛/焦点通知，默认开） */
   islandNotification: boolean;
   /** 休息时长按动作自动（复合150-180/孤立90，默认开；关则用全局组间休息秒数） */
   autoRest: boolean;
+  /** 休息结束语音播报（TTS，默认关，工具页可开） */
+  restSpeech: boolean;
   /** 体重显示单位（数据仍按 kg 存） */
   unit: WeightUnit;
   /** 记一餐方式 */
@@ -85,6 +92,10 @@ export interface Prefs {
   coachCustomBaseUrl: string;
   /** 上次自动检查更新的日期 YYYY-MM-DD（每天最多自动查一次，空=没查过） */
   lastUpdateCheck: string;
+  /** 上次导出完整备份的日期 YYYY-MM-DD（空=从未导出，备份提醒用） */
+  lastBackupExportAt: string;
+  /** 备份提醒延后到 YYYY-MM-DD（关闭提醒时设 +7 天，空=未延后） */
+  backupSnoozeUntil: string;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -97,8 +108,10 @@ export const DEFAULT_PREFS: Prefs = {
   vibration: true,
   keepAwake: false,
   workoutReminder: false,
+  workoutReminderTime: "17:00",
   islandNotification: true,
   autoRest: true,
+  restSpeech: false,
   unit: "kg",
   mealMode: "manual",
   coachMode: "offline",
@@ -123,6 +136,8 @@ export const DEFAULT_PREFS: Prefs = {
   coachCustomModel: "",
   coachCustomBaseUrl: "",
   lastUpdateCheck: "",
+  lastBackupExportAt: "",
+  backupSnoozeUntil: "",
 };
 
 function modelOr(v: unknown, fallback: string): string {
@@ -156,8 +171,12 @@ export function parsePrefs(raw: string | null): Prefs {
     vibration: boolOr(o.vibration, DEFAULT_PREFS.vibration),
     keepAwake: boolOr(o.keepAwake, DEFAULT_PREFS.keepAwake),
     workoutReminder: boolOr(o.workoutReminder, DEFAULT_PREFS.workoutReminder),
+    workoutReminderTime: isReminderTime(o.workoutReminderTime)
+      ? o.workoutReminderTime.trim()
+      : DEFAULT_PREFS.workoutReminderTime,
     islandNotification: boolOr(o.islandNotification, DEFAULT_PREFS.islandNotification),
     autoRest: boolOr(o.autoRest, DEFAULT_PREFS.autoRest),
+    restSpeech: boolOr(o.restSpeech, DEFAULT_PREFS.restSpeech),
     unit: o.unit === "jin" ? "jin" : "kg",
     mealMode: o.mealMode === "photo" ? "photo" : "manual",
     coachMode: o.coachMode === "ai" ? "ai" : "offline",
@@ -187,10 +206,9 @@ export function parsePrefs(raw: string | null): Prefs {
     coachGeminiModel: modelOr(o.coachGeminiModel, DEFAULT_GEMINI_MODEL),
     coachCustomModel: typeof o.coachCustomModel === "string" ? o.coachCustomModel.trim() : "",
     coachCustomBaseUrl: typeof o.coachCustomBaseUrl === "string" ? o.coachCustomBaseUrl.trim() : "",
-    lastUpdateCheck:
-      typeof o.lastUpdateCheck === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.lastUpdateCheck)
-        ? o.lastUpdateCheck
-        : "",
+    lastUpdateCheck: isDateKey(o.lastUpdateCheck) ? o.lastUpdateCheck : "",
+    lastBackupExportAt: isDateKey(o.lastBackupExportAt) ? o.lastBackupExportAt : "",
+    backupSnoozeUntil: isDateKey(o.backupSnoozeUntil) ? o.backupSnoozeUntil : "",
   };
 }
 

@@ -1,5 +1,9 @@
 import { effectiveProteinTarget, historyFor, suggest, workingSets } from "./logic";
+import {
+  effectiveKcalTarget, kcalDirection, kcalDirectionLabel, type KcalDirection,
+} from "./calories";
 import { dateKey, WEEK } from "./seed";
+import { maxPain, PAIN_HIGH } from "./pain";
 import type { AppState } from "./types";
 
 /**
@@ -7,7 +11,7 @@ import type { AppState } from "./types";
  * 判断复用 suggest 的双重递进逻辑，理由与训练页建议保持一致。
  */
 
-export type DiagnosisKind = "add" | "steady" | "stuck" | "nodata";
+export type DiagnosisKind = "add" | "steady" | "stuck" | "nodata" | "pain";
 
 export interface ExerciseDiagnosis {
   exId: string;
@@ -34,6 +38,8 @@ export interface WeekReview {
   latestWeight: number;
   targetWeight: number;
   gapToTarget: number;
+  /** 方向：增肌/减脂/维持（目标 vs 当前）；没体重为 null */
+  direction: KcalDirection | null;
 }
 
 export interface CoachReport {
@@ -120,10 +126,12 @@ export function weekReview(state: AppState, now = new Date()): WeekReview {
     latestWeight: lw,
     targetWeight: state.settings.targetWeight,
     gapToTarget: Math.round((state.settings.targetWeight - lw) * 10) / 10,
+    direction: kcalDirection(state),
   };
 }
 
 const KIND_LABEL: Record<DiagnosisKind, string> = {
+  pain: "疼痛注意",
   add: "可加重",
   steady: "稳步推进",
   stuck: "卡住了",
@@ -155,8 +163,9 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
       const sug = suggest(exercise, state.sessions, bw);
       const last = workingSets(hist[0].entry);
       const lastWeight = Math.max(...last.map((s) => +s.weight || 0));
-      const kind: DiagnosisKind =
-        sug.kind === "add" ? "add" : sug.kind === "deload" ? "stuck" : "steady";
+      const pain = maxPain(last);
+      const kind: DiagnosisKind = pain >= PAIN_HIGH ? "pain"
+        : sug.kind === "add" ? "add" : sug.kind === "deload" ? "stuck" : "steady";
       out.push({
         exId: exercise.exId,
         name: exercise.name,
@@ -169,7 +178,7 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
     }
   }
   // 卡住的排最前，其次可加重，再稳步，最后没数据
-  const order: Record<DiagnosisKind, number> = { stuck: 0, add: 1, steady: 2, nodata: 3 };
+  const order: Record<DiagnosisKind, number> = { pain: 0, stuck: 1, add: 2, steady: 3, nodata: 4 };
   return out.sort((a, b) => order[a.kind] - order[b.kind]);
 }
 
@@ -195,28 +204,59 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
       : "蛋白质这周没记。先记一次体重，目标按体重×1.8 自动算，再开始记餐。");
   } else if (review.proteinDaysMet < review.proteinDaysRecorded) {
     advice.push(
-      `蛋白质达标 ${review.proteinDaysMet}/${review.proteinDaysRecorded} 天，日均 ${review.proteinDailyAvg}g，离 ${target}g 还差一截。差的那部分用一勺蛋白粉或一盒牛奶补，别指望正餐硬塞。`,
+      review.direction === "cut"
+        ? `蛋白质达标 ${review.proteinDaysMet}/${review.proteinDaysRecorded} 天，日均 ${review.proteinDailyAvg}g，离 ${target}g 还差一截。减脂期蛋白质更不能砍：把正餐里的主食/油脂换一部分成瘦肉、蛋、希腊酸奶，热量不涨、蛋白补上。`
+        : `蛋白质达标 ${review.proteinDaysMet}/${review.proteinDaysRecorded} 天，日均 ${review.proteinDailyAvg}g，离 ${target}g 还差一截。差的那部分用一勺蛋白粉或一盒牛奶补，别指望正餐硬塞。`,
     );
   } else {
     advice.push(`蛋白质天天达标（日均 ${review.proteinDailyAvg}g），吃这块没问题，继续。`);
   }
 
   if (review.weightChange !== null) {
-    if (review.weightChange < 0.1) {
+    const wc = review.weightChange;
+    const kcal = effectiveKcalTarget(state);
+    const kcalNote = kcal > 0 ? `（当前热量目标约 ${kcal} 大卡/天）` : "";
+    if (review.direction === "cut") {
+      if (wc > -0.1) {
+        advice.push(
+          `体重周均${wc >= 0 ? "没降" : `只降了 ${Math.abs(wc)}kg`}，减脂还没起速。先把热量缺口做实${kcalNote}：主食减一小碗、油少一勺，蛋白质别砍，一周后再看周均，别盯单日。`,
+        );
+      } else if (wc < -0.8) {
+        advice.push(
+          `体重周均降了 ${Math.abs(wc)}kg，太快了，肌肉也在掉。缺口收小一点${kcalNote}，蛋白质吃满，力量别让它掉。`,
+        );
+      } else {
+        advice.push(`体重周均 ${wc}kg，减脂速度正好，离目标还差 ${Math.abs(review.gapToTarget)}kg，照这个节奏走，蛋白质吃满保肌肉。`);
+      }
+    } else if (review.direction === "maintain") {
+      if (Math.abs(wc) <= 0.3) {
+        advice.push(`体重周均 ${wc >= 0 ? "+" : ""}${wc}kg，稳在维持区，正好${kcalNote}。靠训练把线条练出来，吃平就行。`);
+      } else if (wc > 0.3) {
+        advice.push(`体重周均涨了 ${wc}kg，维持期偏多了。热量略收一点${kcalNote}，两周后看周均回不回得来。`);
+      } else {
+        advice.push(`体重周均降了 ${Math.abs(wc)}kg，维持期掉得有点多。热量补回一点${kcalNote}，别把肌肉饿没了。`);
+      }
+    } else if (wc < 0.1) {
       advice.push(
-        `体重周均${review.weightChange <= 0 ? "没涨" : `只涨了 ${review.weightChange}kg`}。训练量够的话就是热量不够，每天再加一餐 400–500 大卡，一周后再看周均，别盯单日。`,
+        `体重周均${wc <= 0 ? "没涨" : `只涨了 ${wc}kg`}。训练量够的话就是热量不够，每天再加一餐 400–500 大卡${kcalNote}，一周后再看周均，别盯单日。`,
       );
-    } else if (review.weightChange > 0.6) {
+    } else if (wc > 0.6) {
       advice.push(
-        `体重周均涨了 ${review.weightChange}kg，偏快了，多半是脂肪。热量先别再加，维持两周看力量涨不涨。`,
+        `体重周均涨了 ${wc}kg，偏快了，多半是脂肪。热量先别再加${kcalNote}，维持两周看力量涨不涨。`,
       );
     } else {
-      advice.push(`体重周均 +${review.weightChange}kg，这个速度正好，离目标还差 ${review.gapToTarget}kg，照这个节奏走。`);
+      advice.push(`体重周均 +${wc}kg，这个速度正好，离目标还差 ${review.gapToTarget}kg，照这个节奏走。`);
     }
   } else {
     advice.push("体重记录太少，算不出周均变化。每周固定两三天早上称一下，我才能判断吃得够不够。");
   }
 
+  const painful = diagnoses.filter((d) => d.kind === "pain");
+  if (painful.length) {
+    advice.unshift(
+      `${painful.map((d) => d.name).join("、")}上次疼痛明显（≥${PAIN_HIGH}/10）：下次按建议降重或换同肌群动作，别硬顶；持续疼就停这个动作去看医生。`,
+    );
+  }
   const stuck = diagnoses.filter((d) => d.kind === "stuck");
   if (stuck.length) {
     advice.push(
@@ -250,7 +290,7 @@ export function reviewText(state: AppState, now = new Date()): string {
   );
   lines.push(
     (r.latestWeight > 0
-      ? `体重：当前 ${r.latestWeight}kg${r.targetWeight > 0 ? `，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg` : "，目标未设"}`
+      ? `体重：当前 ${r.latestWeight}kg${r.targetWeight > 0 ? `，目标 ${r.targetWeight}kg，${r.direction === "cut" ? `还差减 ${Math.abs(r.gapToTarget)}kg` : r.direction === "maintain" ? "维持期" : `还差 ${r.gapToTarget}kg`}` : "，目标未设"}${r.direction ? `（${kcalDirectionLabel(r.direction)}）` : ""}`
       : "体重：还没记录") +
       (r.weightChange !== null
         ? `；周均 ${r.weightPrevWeekAvg} → ${r.weightWeekAvg}kg（${r.weightChange >= 0 ? "+" : ""}${r.weightChange}kg）。`
@@ -287,7 +327,7 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
   lines.push("");
   lines.push("我的情况摘要：");
   lines.push(
-    `- ${state.settings.heightCm > 0 ? `身高 ${state.settings.heightCm}cm，` : ""}体重 ${r.latestWeight > 0 ? `${r.latestWeight}kg` : "未记录"}${r.targetWeight > 0 ? `，目标 ${r.targetWeight}kg，还差 ${r.gapToTarget}kg` : ""}；计划每周 ${state.routines.length} 练。`,
+    `- ${state.settings.heightCm > 0 ? `身高 ${state.settings.heightCm}cm，` : ""}体重 ${r.latestWeight > 0 ? `${r.latestWeight}kg` : "未记录"}${r.targetWeight > 0 ? `，目标 ${r.targetWeight}kg` : ""}${r.direction ? `，方向${kcalDirectionLabel(r.direction)}${effectiveKcalTarget(state) > 0 ? `，热量目标约 ${effectiveKcalTarget(state)} 大卡/天` : ""}${r.direction === "cut" ? "，不要劝我加餐增重" : ""}` : ""}；计划每周 ${state.routines.length} 练。`,
   );
   const since28 = dateKey(addDays(now, -28));
   const recent = state.sessions.filter((s) => s.date >= since28);
@@ -302,6 +342,12 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
     );
   } else {
     lines.push("- 还没正式开练，没有动作数据，下周是第一周。");
+  }
+  const painful = diagnoses.filter((d) => d.kind === "pain");
+  if (painful.length) {
+    advice.unshift(
+      `${painful.map((d) => d.name).join("、")}上次疼痛明显（≥${PAIN_HIGH}/10）：下次按建议降重或换同肌群动作，别硬顶；持续疼就停这个动作去看医生。`,
+    );
   }
   const stuck = diagnoses.filter((d) => d.kind === "stuck");
   if (stuck.length) lines.push(`- 卡住的动作：${stuck.map((d) => d.name).join("、")}。`);

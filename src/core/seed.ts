@@ -2,7 +2,7 @@ import { TEMPLATES } from "./templates";
 import type { AppState, Routine } from "./types";
 import { ymd } from "./format";
 
-export const APP_VERSION = "0.4.0";
+export const APP_VERSION = "0.5.0";
 
 export const EX_NAMES: Record<string, string> = {
   "0043": "杠铃深蹲", "0025": "杠铃卧推", "0027": "杠铃划船", "0426": "哑铃站姿推举",
@@ -25,11 +25,15 @@ export const SEED_ROUTINES: Routine[] =
 export function seedState(): AppState {
   return {
     version: APP_VERSION,
-    settings: { heightCm: 0, targetWeight: 0, proteinTarget: 0, restSec: 150 },
+    settings: { heightCm: 0, targetWeight: 0, proteinTarget: 0, kcalTarget: 0, restSec: 150, planMode: "weekday" },
     routines: [],
     weighIns: [],
     sessions: [],
     food: [],
+    progressPhotos: [],
+    customExercises: [],
+    measurements: [],
+    coachMemories: [],
     active: null,
   };
 }

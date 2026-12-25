@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { effectiveProteinTarget, epley1RM, nextRoutine } from "../core/logic";
+import { alternativesFor, nextRoutineForState, type AlternativeOption } from "../core/p2";
+import { effectiveProteinTarget, epley1RM, latestWeightOf, suggest } from "../core/logic";
 import { WEEK } from "../core/seed";
 import type { ActiveEntry } from "../core/types";
 import { LedgerExercises } from "../components/bits";
@@ -11,7 +12,60 @@ import { acquireKeepAwake, releaseKeepAwake } from "../native/feedback";
 import { elapsedSec, formatDuration, restProgress } from "../core/time";
 import { supersetLabel } from "../core/superset";
 import { warmupPlan } from "../core/warmup";
+import { clampPain, painKind, painLabel } from "../core/pain";
 import { WarmupCard } from "../components/warmup";
+import {
+  formatSetInput, parseSetInput, shouldSyncSetInput, type SetInputKind,
+} from "../core/setInput";
+
+/**
+ * 重量/次数输入：稳定 DOM 节点（key 不绑值），本地文本受控。
+ * 打字中间态（"62."、删空）只留本地不写盘；合法数值才提交；
+ * 外部值变化（建议刷新/打卡后）在未聚焦时同步，编辑中不抢字、不失焦。
+ */
+function SetNumberInput({
+  value, kind, label, onCommit,
+}: {
+  value: number;
+  kind: SetInputKind;
+  label: string;
+  onCommit: (v: number) => void;
+}) {
+  const [text, setText] = useState(() => formatSetInput(value));
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (shouldSyncSetInput(focusedRef.current)) setText(formatSetInput(value));
+  }, [value]);
+  return (
+    <input
+      type="text"
+      inputMode={kind === "weight" ? "decimal" : "numeric"}
+      pattern={kind === "weight" ? "[0-9]*[.,]?[0-9]*" : "[0-9]*"}
+      value={text}
+      aria-label={label}
+      onFocus={(e) => {
+        focusedRef.current = true;
+        e.target.select();
+      }}
+      onChange={(e) => {
+        setText(e.target.value);
+        const v = parseSetInput(e.target.value, kind);
+        if (v !== null) onCommit(v);
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        const v = parseSetInput(text, kind);
+        if (v !== null) {
+          onCommit(v);
+          setText(formatSetInput(v));
+        } else {
+          // 中间态/非法：回退到 store 里的值，不写坏数据
+          setText(formatSetInput(value));
+        }
+      }}
+    />
+  );
+}
 
 /** 训练总时长：从 startedAt 每秒走字。 */
 function ElapsedClock({ startedAt }: { startedAt: number }) {
@@ -59,11 +113,55 @@ function ExerciseCard({
   onFly: (dir: 1 | -1, skip: boolean) => void;
   ssLabel: string | null;
 }) {
-  const { toggleSet, setField, addSet, openSheet, toast, state } = useApp();
+  const { toggleSet, setField, addSet, openSheet, closeSheet, toast, state, updateState } = useApp();
+  const [openPain, setOpenPain] = useState<number | null>(null);
   const sug = entry.suggestion;
   const work = entry.sets.filter((x) => !x.warmup);
   const allDone = work.length > 0 && work.every((x) => x.done);
   const isLast = state.active ? index >= state.active.entries.length - 1 : true;
+  const replaceWith = (alt: AlternativeOption) => {
+    const def = {
+      exId: alt.custom ? `custom-${alt.name}` : `lib-${alt.name}`,
+      name: alt.name, sets: Math.max(1, work.length), reps: alt.repsMin,
+      repsMin: alt.repsMin, repsMax: alt.repsMax, inc: alt.inc,
+      startWeight: alt.startWeight, note: `${alt.equipment} · 替代 ${entry.name}`,
+      muscle: alt.muscle, equipment: alt.equipment,
+    };
+    const suggestion = suggest(def, state.sessions, latestWeightOf(state));
+    updateState((draft) => {
+      if (!draft.active?.entries[index]) return;
+      draft.active.entries[index] = {
+        ...draft.active.entries[index],
+        exId: def.exId, name: def.name, note: def.note,
+        repsMin: def.repsMin, repsMax: def.repsMax, inc: def.inc, suggestion,
+        sets: Array.from({ length: def.sets }, () => ({
+          weight: suggestion.weight, reps: suggestion.reps, rir: 3,
+          warmup: false, done: false, pr: null,
+        })),
+      };
+    });
+    closeSheet();
+    toast(`已换成「${alt.name}」，组数保留、重量按建议预填`);
+  };
+  const openReplace = () => {
+    const alts = alternativesFor(entry.name, state.customExercises ?? []);
+    openSheet(
+      <>
+        <h2 className="serif">换同肌群动作</h2>
+        <p className="muted">器械被占就换一个练同一块肌肉，含自定义动作。已打卡的组会被重置。</p>
+        {alts.length === 0 && <p className="muted">没有可替代动作，去附录手账工具加自定义动作。</p>}
+        <ul className="ledger">
+          {alts.slice(0, 12).map((alt) => (
+            <li key={alt.name}>
+              <span>{alt.name}<small className="muted"> {alt.equipment}{alt.custom ? " · 自定义" : ""}</small></span>
+              <span className="dots" />
+              <button className="chip" onClick={() => replaceWith(alt)}>换这个</button>
+            </li>
+          ))}
+        </ul>
+      </>,
+    );
+  };
 
   return (
     <>
@@ -90,17 +188,19 @@ function ExerciseCard({
           <div className={`setrow${st.done ? " done" : ""}`}>
             <div className={`idx${st.warmup ? " warm" : ""}`}>{st.warmup ? "热身" : si + 1}</div>
             <div>
-              <input
-                type="number" step="0.5" min="0" defaultValue={st.weight}
-                key={`w-${st.weight}`}
-                onChange={(e) => setField(index, si, "weight", +e.target.value)}
+              <SetNumberInput
+                value={st.weight}
+                kind="weight"
+                label={`第 ${si + 1} 组重量 kg`}
+                onCommit={(v) => setField(index, si, "weight", v)}
               />
             </div>
             <div>
-              <input
-                type="number" step="1" min="0" defaultValue={st.reps}
-                key={`r-${st.reps}`}
-                onChange={(e) => setField(index, si, "reps", +e.target.value)}
+              <SetNumberInput
+                value={st.reps}
+                kind="reps"
+                label={`第 ${si + 1} 组次数`}
+                onCommit={(v) => setField(index, si, "reps", v)}
               />
             </div>
             <div>
@@ -121,6 +221,30 @@ function ExerciseCard({
               {st.done ? "✓" : ""}
             </button>
           </div>
+          {!st.warmup && (
+            <div className="painrow">
+              <button
+                type="button"
+                className={`painbtn${painKind(clampPain(st.painLevel ?? 0)) === "high" ? " high" : clampPain(st.painLevel ?? 0) > 0 ? " some" : ""}`}
+                aria-expanded={openPain === si}
+                onClick={() => setOpenPain(openPain === si ? null : si)}
+              >
+                疼痛 {clampPain(st.painLevel ?? 0) > 0 ? `${clampPain(st.painLevel ?? 0)}/10 ${painLabel(clampPain(st.painLevel ?? 0))}` : "记一下"}
+              </button>
+              {openPain === si && (
+                <span className="painpick" role="radiogroup" aria-label={`第 ${si + 1} 组疼痛 0 到 10`}>
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => (
+                    <button key={v} type="button" role="radio"
+                      aria-checked={clampPain(st.painLevel ?? 0) === v}
+                      className={`painnum${clampPain(st.painLevel ?? 0) === v ? " on" : ""}${v >= 5 ? " high" : ""}`}
+                      onClick={() => { setField(index, si, "painLevel", v); setOpenPain(null); }}>
+                      {v}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </div>
+          )}
           {st.pr && (
             <div style={{ padding: "4px 0" }}>
               <span className="prbadge">PR</span> <b>{st.pr.type} {st.pr.value}</b>
@@ -135,6 +259,7 @@ function ExerciseCard({
         <button className="chip" onClick={() => openSheet(<PlateSheet target={sug.weight} />)}>
           杠铃片计算
         </button>
+        <button className="chip" onClick={openReplace}>换动作</button>
       </div>
       <div className="btnrow">
         <button
@@ -175,7 +300,7 @@ export function TrainPage() {
   }, [activeKey]);
 
   if (!a) {
-    const next = nextRoutine(state.routines, new Date());
+    const next = nextRoutineForState(state, new Date());
     if (!next) {
       return (
         <div className="card">
@@ -208,7 +333,7 @@ export function TrainPage() {
       </div>
       <div className="card trainstart">
         <div className="cheer">冲冲冲！💪</div>
-        <span className="tag">下一次 · {WEEK[next.weekday]}</span>
+        <span className="tag">下一次 · {state.settings.planMode === "rotation" ? "轮换制" : WEEK[next.weekday]}</span>
         <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>{next.name}</h2>
         <LedgerExercises routine={next} />
         <p className="muted">建议重量与理由会在开练后逐个动作显示。</p>

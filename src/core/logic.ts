@@ -1,6 +1,7 @@
 import type {
   AppState, ExerciseDef, PR, Routine, Session, SessionEntry, SetEntry, Suggestion,
 } from "./types";
+import { maxPain, PAIN_HIGH, PAIN_MILD } from "./pain";
 
 export function epley1RM(w: number, reps: number): number {
   if (!w || !reps) return 0;
@@ -52,8 +53,9 @@ export function historyFor(exercise: ExerciseDef, sessions: Session[]): HistoryI
 }
 
 /**
- * 双重递进：次数区间内先加次数，全满上限才加重量；
- * 没达下限不加；连续两次卡住降重约 10%。
+ * 双重递进 + RIR：次数区间内先加次数，全满上限且有余量（最小 RIR≥2）才加重量；
+ * 全满但 RIR 1 接近力竭先稳住，RIR 0 力竭不加重、退一档；
+ * 达下限未全满时 RIR 0 不推次数；没达下限不加；连续两次卡住降重约 10%。
  */
 export function suggest(
   exercise: ExerciseDef,
@@ -73,18 +75,59 @@ export function suggest(
   const lastWeight = Math.max(...last.map((s) => +s.weight || 0));
   const repsArr = last.map((s) => +s.reps || 0);
   const minReps = Math.min(...repsArr);
-  if (repsArr.every((r) => r >= exercise.repsMax)) {
+  // RIR 缺失/坏值按预填默认 3 处理（旧记录兼容）；取最小值=最吃力那组
+  const minRir = Math.min(...last.map((s) => {
+    const r = +s.rir;
+    return Number.isFinite(r) ? Math.max(0, Math.min(5, r)) : 3;
+  }));
+  const pain = maxPain(last);
+  if (pain >= PAIN_HIGH) {
+    const step = exercise.inc >= 2 ? 2.5 : 1;
+    const eased = Math.max(step, Math.round((lastWeight * 0.9) / step) * step);
     return {
-      weight: Math.round((lastWeight + exercise.inc) * 10) / 10,
-      reps: exercise.repsMin, kind: "add",
-      reason: `上次 ${last.length} 组全部做满 ${exercise.repsMax} 次上限，本次 +${exercise.inc}kg，次数回到 ${exercise.repsMin} 重新往上爬。`,
+      weight: eased, reps: exercise.repsMin, kind: "deload",
+      reason: `上次这个动作疼痛记到 ${pain}/10，明显疼了：本次不加重，降重约 10% 到 ${eased}kg 先做；还疼就换一个同肌群动作，别硬顶，持续疼去看医生。`,
+    };
+  }
+  if (repsArr.every((r) => r >= exercise.repsMax)) {
+    if (minRir >= 2 && pain >= PAIN_MILD) {
+      return {
+        weight: lastWeight, reps: exercise.repsMax, kind: "hold",
+        reason: `上次全满 ${exercise.repsMax} 次，但疼痛记到 ${pain}/10 有点疼：先不加重，重量不变把这一档做稳，疼痛退到 2 以下再加。`,
+      };
+    }
+    if (minRir >= 2) {
+      return {
+        weight: Math.round((lastWeight + exercise.inc) * 10) / 10,
+        reps: exercise.repsMin, kind: "add",
+        reason: `上次 ${last.length} 组全部做满 ${exercise.repsMax} 次上限，最吃力一组还留 RIR ${minRir} 有余量，本次 +${exercise.inc}kg，次数回到 ${exercise.repsMin} 重新往上爬。`,
+      };
+    }
+    if (minRir === 1) {
+      return {
+        weight: lastWeight, reps: exercise.repsMax, kind: "hold",
+        reason: `上次全满 ${exercise.repsMax} 次，但最吃力一组只留 RIR 1，接近力竭：本次重量不变、次数仍 ${exercise.repsMax}，先把这一档做稳（RIR 回到 2）再加重。`,
+      };
+    }
+    const eased = Math.round(Math.max(exercise.inc, lastWeight - exercise.inc) * 10) / 10;
+    return {
+      weight: eased, reps: exercise.repsMax, kind: "hold",
+      reason: `上次全满 ${exercise.repsMax} 次但已力竭（RIR 0）：不加重，本次退一档到 ${eased}kg 把动作质量做回来，留出余量再往上加。`,
     };
   }
   if (minReps >= exercise.repsMin) {
+    if (minRir === 0) {
+      return {
+        weight: lastWeight, reps: minReps, kind: "hold",
+        reason: `上次最少一组 ${minReps} 次且已力竭（RIR 0）：重量和次数都不推，本次先把 ${minReps} 次做稳、留出余量。`,
+      };
+    }
     const target = Math.min(exercise.repsMax, minReps + 1);
     return {
       weight: lastWeight, reps: target, kind: "reps",
-      reason: `上次最少一组 ${minReps} 次，还没全满 ${exercise.repsMax}，重量不变，先把次数往 ${target} 推。`,
+      reason: minRir === 1
+        ? `上次最少一组 ${minReps} 次、最吃力一组 RIR 1 接近力竭：不加重，先把次数往 ${target} 推。`
+        : `上次最少一组 ${minReps} 次（最吃力一组 RIR ${minRir}），还没全满 ${exercise.repsMax}，重量不变，先把次数往 ${target} 推。`,
     };
   }
   const prev = hist[1] ? workingSets(hist[1].entry) : null;
@@ -102,7 +145,7 @@ export function suggest(
   }
   return {
     weight: lastWeight, reps: exercise.repsMin, kind: "hold",
-    reason: `上次有一组只做到 ${minReps} 次，没到 ${exercise.repsMin} 下限：本次重量不变、不硬加，先把下限做满。`,
+    reason: `上次有一组只做到 ${minReps} 次，没到 ${exercise.repsMin} 下限${minRir === 0 ? "且已力竭（RIR 0）" : ""}：本次重量不变、不硬加，先把下限做满。`,
   };
 }
 

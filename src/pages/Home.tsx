@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { nextRoutineForState } from "../core/p2";
 import { createPortal } from "react-dom";
-import { effectiveProteinTarget, isTrainingDay, nextRoutine } from "../core/logic";
+import { effectiveProteinTarget, isTrainingDay } from "../core/logic";
 import { dateKey, WEEK } from "../core/seed";
 import type { Routine } from "../core/types";
 import { CountUp, LedgerExercises } from "../components/bits";
 import { FoodSheet, WeightSheet } from "../components/sheets";
 import { useApp } from "../store";
-import { convertWeight, formatWeight, loadPrefs, unitLabel } from "../core/prefs";
+import { convertWeight, formatWeight, loadPrefs, unitLabel, updatePrefs } from "../core/prefs";
+import { addDaysKey, backupReminder, BACKUP_SNOOZE_DAYS } from "../core/backupReminder";
 import { monthCells, plannedInMonth } from "../core/calendar";
 import { festivalOf } from "../core/festival";
 import {
@@ -581,11 +583,45 @@ function LatestSessionExpanded({ session, onHistory }: {
   );
 }
 
+
+/** 备份提醒条：距上次导出 >30 天出现，可导出或延后 7 天。 */
+function BackupReminderBanner() {
+  const { state, exportBackup } = useApp();
+  const [hidden, setHidden] = useState(false);
+  const today = dateKey(new Date());
+  const r = backupReminder(state, loadPrefs(), today);
+  if (hidden || !r.show) return null;
+  return (
+    <div className="card" role="status">
+      <span className="tag">备份提醒</span>
+      <p style={{ margin: "8px 0" }}>
+        {r.never
+          ? `账本记了 ${r.days} 天还没导出过备份。数据只存本机，导出一份 JSON 防丢。`
+          : `距上次导出备份已 ${r.days} 天。再导出一份新的，换机/误删都不怕。`}
+      </p>
+      <div className="btnrow">
+        <button className="btn redbtn" onClick={() => { exportBackup(); setHidden(true); }}>
+          现在导出
+        </button>
+        <button
+          className="btn ghost"
+          onClick={() => {
+            updatePrefs({ backupSnoozeUntil: addDaysKey(today, BACKUP_SNOOZE_DAYS) });
+            setHidden(true);
+          }}
+        >
+          7 天后再说
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function HomePage() {
   const { state, latestWeight: w, proteinToday: p, go, startWorkout, openSheet } = useApp();
   const now = new Date();
-  const next = nextRoutine(state.routines, now);
-  const isDay = isTrainingDay(state.routines, now);
+  const next = nextRoutineForState(state, now);
+  const isDay = state.settings.planMode === "rotation" ? true : isTrainingDay(state.routines, now);
   const target = effectiveProteinTarget(state);
   const pct = target > 0 ? Math.min(100, Math.round((p / target) * 100)) : 0;
   const tw = state.settings.targetWeight;
@@ -604,6 +640,7 @@ export function HomePage() {
 
   return (
     <>
+      <BackupReminderBanner />
       <WeekCalendar next={next} isDay={isDay} />
       {state.active ? (
         <ExpandableCard label="训练进行中" dataTour="start" expandedContent={<TrainingExpanded routine={next} isDay={isDay} onStart={() => next && startWorkout(next.id)} />}>
@@ -623,7 +660,7 @@ export function HomePage() {
         <ExpandableCard label={isDay ? "今日训练" : "下一次训练"} dataTour="start" expandedContent={<TrainingExpanded routine={next} isDay={isDay} onStart={() => startWorkout(next.id)} />}>
           <div className="row between">
             <span className="tag">{isDay ? "今日训练" : "下一次训练"}</span>
-            <span className="mono muted">{WEEK[next.weekday]}</span>
+            <span className="mono muted">{state.settings.planMode === "rotation" ? "轮换制" : WEEK[next.weekday]}</span>
           </div>
           <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>{next.name}</h2>
           <LedgerExercises routine={next} />

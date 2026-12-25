@@ -1,0 +1,71 @@
+/* 02-motion-nav.css：动效系统 + 液态玻璃底栏 + 快捷记录展开层。由 styles.css 按序 @import，级联顺序勿调。 */
+/* ===== 动效系统（对齐空间 theme.css） ===== */
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes tabpage{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes sheetin{from{transform:translateY(60px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes pop{0%{transform:rotate(-3deg) scale(.4);opacity:0}100%{transform:rotate(-3deg) scale(1);opacity:1}}
+
+@keyframes shine{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
+#pages{animation:tabpage .35s ease both}
+#pages>*{animation:rise .5s cubic-bezier(.22,1,.36,1) both}
+#pages>*:nth-child(2){animation-delay:60ms}#pages>*:nth-child(3){animation-delay:120ms}
+#pages>*:nth-child(4){animation-delay:180ms}#pages>*:nth-child(5){animation-delay:240ms}
+#pages>*:nth-child(6){animation-delay:300ms}
+
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.14em}
+.masthead{text-align:left;border-bottom:3px double var(--ink);padding-bottom:12px;margin-bottom:16px}
+.masthead .topline{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}
+.masthead h1{font-size:42px;margin:6px 0 0;letter-spacing:.04em}
+.masthead h1 .period{color:var(--red)}
+.pagehead{border-bottom:3px double var(--ink);padding-bottom:10px;margin-bottom:16px}
+.pagehead .topline{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.pagehead h1{font-size:32px;margin:4px 0 0}
+.routine{cursor:pointer;transition:transform .15s,box-shadow .15s,background .2s,color .2s}
+.routine:hover{transform:translate(-1px,-1px)}
+.menuitem:active{transform:translate(2px,2px);box-shadow:1px 1px 0 rgb(var(--rgb-ink) / .2)}
+.check{width:44px;height:44px;border-radius:50%;border:2px solid var(--card-border);background:var(--field);font-size:20px;cursor:pointer;transition:transform .15s,background .15s}.check:active{transform:scale(.88)}
+.chip{border:1px solid var(--line);background:var(--field);color:var(--ink);padding:6px 12px;font-size:13px;cursor:pointer;border-radius:3px;transition:transform .12s}.chip:active{transform:translateY(1px)}
+/* 液态玻璃弹簧透镜 */
+
+#lens{position:absolute;left:0;top:5px;bottom:5px;transform-origin:50% 50%;border-radius:999px;pointer-events:none;z-index:2;
+  background:var(--lens);backdrop-filter:blur(1.5px) saturate(1.6) brightness(1.07);
+  -webkit-backdrop-filter:blur(1.5px) saturate(1.6) brightness(1.07);
+  border:1px solid var(--lens-border);overflow:hidden;
+  box-shadow:inset 0 1px 0 rgb(var(--rgb-white) / .95),inset 0 -8px 14px rgb(var(--rgb-white) / .35),
+    inset 6px 0 12px rgb(var(--rgb-white) / .35),inset -6px 0 12px rgb(var(--rgb-ink) / .08),
+    0 8px 20px rgb(var(--rgb-ink) / .22);
+  will-change:transform,width,opacity}
+#lensInner{position:absolute;left:0;top:0;height:100%;will-change:transform}
+#lensInner span{position:absolute;top:50%;transform:translate(-50%,-50%);font-size:13px;font-weight:800;
+  color:var(--ink);white-space:nowrap}
+nav.glass button{appearance:none;border:none;background:transparent;font:inherit;font-size:13px;font-weight:700;color:var(--muted);padding:8px 12px;border-radius:999px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;position:relative;z-index:1;transition:color .2s}
+nav.glass button.on{background:transparent;box-shadow:none;color:transparent}
+nav.glass .plus{width:56px;height:56px;border-radius:50%;background:var(--dark);color:var(--white);font-size:30px;line-height:1;margin-top:-34px;padding:0;transition:transform .38s cubic-bezier(.34,1.3,.4,1),background .25s;box-shadow:3px 3px 0 var(--red)}
+nav.glass .plus.open{transform:rotate(45deg);background:var(--red);box-shadow:3px 3px 0 var(--shadow-ink)}
+nav.glass .plus.highlight{background:var(--red)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
+/* 快捷记录展开层（与空间一致） */
+.sheetwrap{position:fixed;inset:0;background:rgb(var(--rgb-brown-dark) / .38);display:none;z-index:60;justify-content:center;padding:0 12px calc(104px + env(safe-area-inset-bottom));align-items:center}
+
+.sheethead{display:flex;justify-content:space-between;align-items:flex-start}
+.sheethead .kicker{font-size:12px;color:var(--muted);letter-spacing:.18em;padding-top:6px}
+.closebtn{appearance:none;width:38px;height:38px;border:1.5px solid var(--line);background:transparent;
+  border-radius:3px;font-size:17px;color:var(--muted);cursor:pointer;flex:none}
+.closebtn:active{transform:translateY(1px)}
+
+.sheettitle .period{color:var(--red);font-size:20px}
+
+.tile:active{transform:translate(2px,2px);box-shadow:1px 1px 0 rgb(var(--rgb-ink) / .12)}
+
+.tile .ic-red{color:var(--red)} .tile .ic-gold{color:var(--gold)}
+
+.dashitem:active{transform:translateY(1px)}
+.dashitem svg{width:22px;height:22px;color:var(--red);flex:none}
+.dashitem .arrow{margin-left:auto;color:var(--muted);font-weight:400}
+.sheetclose{position:absolute;top:16px;right:16px}
+
+.sheet h2{margin:0 0 12px;padding-right:44px}
+

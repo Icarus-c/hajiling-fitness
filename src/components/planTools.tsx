@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { WEEK } from "../core/seed";
 import { parsePlanImport, PLAN_IMPORT_PROMPT } from "../core/planImport";
+import { looksLikeBackup } from "../core/backup";
 import {
   applyFocus, focusOptions, templatesOf,
   type Focus, type Gender, type PlanTemplate, type TemplateLevel,
@@ -104,6 +105,18 @@ export function PlanImportBox({ onImported }: { onImported?: () => void }) {
 
   const tryPreview = () => {
     setError("");
+    // 备份/openGym 不能当简单计划预览（会只导计划丢账本），直接统一导入
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const o = parsed as Record<string, unknown>;
+        if (looksLikeBackup(o) || o.week !== undefined) {
+          if (importAnyText(text)) onImported?.();
+          else setError("导入失败：看上方提示，现有数据没动");
+          return;
+        }
+      }
+    } catch { /* 不是纯 JSON，继续简单格式预览 */ }
     try {
       setPreview(parsePlanImport(text));
     } catch {
@@ -114,7 +127,7 @@ export function PlanImportBox({ onImported }: { onImported?: () => void }) {
   };
   const confirmUse = () => {
     if (!preview) return;
-    applyRoutines(preview);
+    applyRoutines(preview, { snapshotBefore: true });
     toast(`导入成功：${preview.length} 个训练日`);
     setPreview(null);
     onImported?.();

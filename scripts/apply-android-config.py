@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 4", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.4.0"', text)
+text = re.sub(r"versionCode \d+", "versionCode 5", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.0"', text)
 
 signing = """    signingConfigs {
         release {
@@ -36,8 +36,42 @@ if "signingConfig signingConfigs.release" not in text:
         1,
     )
 
+# R8：模板已有 minifyEnabled true，再开 shrinkResources 删未用资源。
+# 岛图标靠 getIdentifier 字符串引用（见 IslandPlugin），shrink 看不见，
+# 靠下面注入的 res/raw/keep.xml 保住；插件类靠 proguard keep 规则保住。
+if "shrinkResources" not in text:
+    text = text.replace(
+        "            minifyEnabled true",
+        "            minifyEnabled true\n            shrinkResources true",
+        1,
+    )
+
 path.write_text(text)
-print("android config applied: versionCode 4, versionName 0.4.0, signing from env")
+print("android config applied: versionCode 5, versionName 0.5.0, signing from env, R8 shrink")
+
+# R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
+# PluginMethod 注解方法，这里再显式保自家注入的三个类（岛/快捷方式插件
+# 靠反射按名调用、接收器靠 Manifest 字符串），双保险防 R8 full mode 误删改名。
+_PROGUARD = pathlib.Path("android/app/proguard-rules.pro")
+_KEEP_RULES = """
+# ---- 二十斤注入插件 keep（apply-android-config.py）----
+-keep class com.hajiling.fitness.MainActivity { *; }
+-keep class com.hajiling.fitness.IslandPlugin { *; }
+-keep class com.hajiling.fitness.ShortcutPlugin { *; }
+-keep class com.hajiling.fitness.IslandActionReceiver { *; }
+# Capacitor 插件方法/权限回调靠注解反射发现
+-keep @interface com.getcapacitor.annotation.** { *; }
+-keep @interface com.getcapacitor.PluginMethod { *; }
+-keepclassmembers class * extends com.getcapacitor.Plugin {
+    @com.getcapacitor.PluginMethod public <methods>;
+    @com.getcapacitor.annotation.PermissionCallback <methods>;
+    @com.getcapacitor.annotation.ActivityCallback <methods>;
+}
+"""
+_pg_text = _PROGUARD.read_text() if _PROGUARD.exists() else ""
+if "二十斤注入插件 keep" not in _pg_text:
+    _PROGUARD.write_text(_pg_text.rstrip() + "\n" + _KEEP_RULES)
+print("proguard keep rules applied: island/shortcut plugins + capacitor annotations")
 
 
 # 图标 base64 外置在 scripts/assets/*.b64（文本文件可推送），脚本读取后解码写入。
@@ -218,3 +252,18 @@ _string_items = "".join(
     + '    <string name="shortcut_disabled">这个快捷方式暂时不可用</string>\n'
     + "</resources>\n")
 print("app shortcuts injected: shortcuts.xml x4 + icons + ShortcutPlugin")
+
+
+# 资源 keep：岛三姿势图标在 Java 里用 getIdentifier("island_icon_train"...)
+# 字符串引用，shrinkResources 静态分析看不见，不保会被删（岛图标变系统默认）。
+# 长按快捷方式图标虽被 shortcuts.xml 引用，一并保住防工具链差异。
+_raw_dir = _res / "raw"
+_raw_dir.mkdir(parents=True, exist_ok=True)
+(_raw_dir / "keep.xml").write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<resources xmlns:tools="http://schemas.android.com/tools"\n'
+    '    tools:keep="@drawable/island_icon,@drawable/island_icon_train,'
+    '@drawable/island_icon_rest,@drawable/island_icon_warmup,'
+    '@drawable/shortcut_train,@drawable/shortcut_weight,'
+    '@drawable/shortcut_food,@drawable/shortcut_stats" />\n')
+print("resource keep applied: island + shortcut drawables")

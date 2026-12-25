@@ -12,6 +12,11 @@ import {
 import { UpdateSheet } from "../components/sheets";
 import { PlanImportBox } from "../components/planTools";
 import { effectiveProteinTarget } from "../core/logic";
+import { effectiveKcalTarget, kcalDirection, kcalDirectionLabel } from "../core/calories";
+import { GOAL_LABEL, goalSourceHint, resolveGoal } from "../core/goal";
+import type { GoalType } from "../core/types";
+import { addDaysKey, backupReminder, BACKUP_SNOOZE_DAYS } from "../core/backupReminder";
+import { todayStr } from "../core/seed";
 import { applyAppearance } from "../core/appearance";
 import { testAiConnection } from "../core/ai";
 import { useApp } from "../store";
@@ -376,9 +381,16 @@ function LinkRow({
 }
 
 export function SettingsPage() {
-  const { state, updateSettings, exportBackup, importOpenGym, openSheet, toast, setShowOnboarding, go } = useApp();
+  const {
+    state, updateSettings, exportBackup, importOpenGym, openSheet, toast,
+    setShowOnboarding, go, resetLedger, importSnapshotInfo,
+    restoreImportSnapshot, syncReminders,
+  } = useApp();
   const fileRef = useRef<HTMLInputElement>(null);
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
+  const [snapshotAt, setSnapshotAt] = useState<number | null>(
+    () => importSnapshotInfo()?.savedAt ?? null,
+  );
   const s = state.settings;
 
   const patch = (p: Partial<Prefs>) => {
@@ -451,16 +463,54 @@ export function SettingsPage() {
               }
             });
           }} />
-        <Row label="训练日提醒" sub="按你的计划训练日提醒，通知后续接入">
+        <Row label="训练日提醒" sub={`按计划训练日 ${prefs.workoutReminderTime} 发通知，今天已练自动跳过`}>
           <Toggle
             label="训练日提醒"
             on={prefs.workoutReminder}
-            onChange={(v) => patch({ workoutReminder: v })}
+            onChange={(v) => {
+              patch({ workoutReminder: v });
+              void syncReminders().then((r) => {
+                toast(r.message);
+                if (!r.ok && v) patch({ workoutReminder: false });
+              });
+            }}
           />
         </Row>
+        {prefs.workoutReminder && (
+          <Row label="提醒时刻" sub="训练日当天这个时间提醒">
+            <span className="settinginput">
+              <input
+                type="time"
+                value={prefs.workoutReminderTime}
+                aria-label="训练日提醒时刻"
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  patch({ workoutReminderTime: e.target.value });
+                  void syncReminders().then((r) => toast(r.message));
+                }}
+              />
+            </span>
+          </Row>
+        )}
       </Section>
 
       <Section no="三" name="目标" seal="标">
+        <StackRow label="长期目标" sub={goalSourceHint(state)}>
+          <div className="chiprow" role="tablist" aria-label="长期目标">
+            {(["gain", "lose", "maintain"] as GoalType[]).map((g) => (
+              <button key={g} type="button" role="tab"
+                aria-selected={resolveGoal(state) === g}
+                className={`chip${s.goal === g ? " on" : ""}`}
+                onClick={() => updateSettings({ goal: g })}>
+                {GOAL_LABEL[g]}
+              </button>
+            ))}
+            <button type="button" className={`chip${!s.goal ? " on" : ""}`}
+              onClick={() => updateSettings({ goal: undefined })}>
+              自动推断
+            </button>
+          </div>
+        </StackRow>
         <SettingField label="目标体重"
           sub={s.targetWeight > 0 ? "朝着这个数字吃和练" : "还没设，填一个目标"}
           unit={unitLabel(prefs.unit)}
@@ -474,6 +524,14 @@ export function SettingsPage() {
           unit="g/天"
           value={effectiveProteinTarget(state)} step={5} min={40} max={300}
           onSave={(v) => updateSettings({ proteinTarget: Math.round(v) })} />
+        <SettingField label="目标热量"
+          sub={(s.kcalTarget ?? 0) > 0 ? "手动设定，填 0 恢复自动估算"
+            : effectiveKcalTarget(state) > 0
+              ? `${kcalDirection(state) ? kcalDirectionLabel(kcalDirection(state)!) : ""}自动估算，改这里就固定`
+              : "记体重后按增肌/减脂方向自动算"}
+          unit="千卡/天"
+          value={effectiveKcalTarget(state)} step={50} min={0} max={6000}
+          onSave={(v) => updateSettings({ kcalTarget: Math.round(v) })} />
         <SettingField label="身高" unit="cm"
           value={s.heightCm} step={1} min={120} max={220}
           onSave={(v) => updateSettings({ heightCm: Math.round(v) })} />
@@ -524,13 +582,43 @@ export function SettingsPage() {
       </Section>
 
       <Section no="四" name="数据" seal="账">
-        <LinkRow label="导出备份" sub="完整 JSON，换手机或防丢时用" onClick={exportBackup} />
+        <LinkRow
+          label="导出备份"
+          sub={`完整 JSON，换手机或防丢时用（进度照片文件不随 JSON）· ${prefs.lastBackupExportAt ? `上次导出 ${prefs.lastBackupExportAt}` : "还没导出过"}`}
+          onClick={() => { exportBackup(); setPrefs(loadPrefs()); }}
+        />
+        {backupReminder(state, prefs, todayStr()).show && (
+          <LinkRow
+            label="备份提醒延后 7 天"
+            sub="距上次导出已超 30 天；延后期间首页不再提醒"
+            onClick={() => patch({ backupSnoozeUntil: addDaysKey(todayStr(), BACKUP_SNOOZE_DAYS) })}
+          />
+        )}
         <LinkRow label="导入我的数据" sub="备份 / openGym / 计划 JSON，自动识别"
           onClick={() => fileRef.current?.click()} />
         <LinkRow label="导入计划（粘贴）" sub="任意 AI 转格式后粘贴，或复制提示词"
           onClick={() => openSheet(<><h2 className="serif">导入计划</h2><PlanImportBox /></>)} />
+        {snapshotAt !== null && (
+          <LinkRow
+            label="恢复导入前数据"
+            sub={`导入/重置前自动留的快照 · ${new Date(snapshotAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`}
+            onClick={() => {
+              if (!window.confirm("恢复到导入前的数据？当前账本会先留一份快照，可再切回来。")) return;
+              if (restoreImportSnapshot()) {
+                setSnapshotAt(importSnapshotInfo()?.savedAt ?? null);
+              }
+            }}
+          />
+        )}
         <LinkRow label="重新走新手向导" sub="不删数据，重新选计划和目标"
           onClick={() => setShowOnboarding(true)} />
+        <LinkRow label="重置为空白账本" sub="清空计划与全部记录，重置前自动留快照"
+          onClick={() => {
+            if (!window.confirm("重置为空白账本？计划、训练、饮食、体重记录都会清空。")) return;
+            if (!window.confirm("再确认一次：真的清空，重新开始？")) return;
+            resetLedger();
+            setSnapshotAt(importSnapshotInfo()?.savedAt ?? null);
+          }} />
         <Row label="同步" sub="本地存储 · 云同步后续接入">
           <span className="setval">本机</span>
         </Row>

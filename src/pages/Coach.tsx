@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { markCoachSeen } from "../core/coachBadge";
 import { aiCoachPrompt, coachReport, reviewText } from "../core/coach";
+import { coachMemoryAdvice, deloadAdvice } from "../core/p2";
 import { effectiveProteinTarget } from "../core/logic";
 import { askAiCoach } from "../core/ai";
 import { useApp } from "../store";
@@ -116,11 +117,24 @@ export function CoachPage() {
             </div>
           </div>
           <div className="reviewcell">
-            <div className="lab">距目标</div>
-            <div className="val serif">{r.targetWeight > 0 && r.latestWeight > 0 ? <>{convertWeight(r.gapToTarget, unit)}<small style={{ fontSize: 14 }}> {unitLabel(unit)}</small></> : "—"}</div>
+            <div className="lab">距目标{r.direction ? ` · ${r.direction === "gain" ? "增肌" : r.direction === "cut" ? "减脂" : "维持"}` : ""}</div>
+            <div className="val serif">{r.targetWeight > 0 && r.latestWeight > 0 ? <>{convertWeight(Math.abs(r.gapToTarget), unit)}<small style={{ fontSize: 14 }}> {unitLabel(unit)}</small></> : "—"}</div>
             <div className="sub">{r.latestWeight > 0 ? `当前 ${formatWeight(r.latestWeight, unit)}${r.targetWeight > 0 ? ` → 目标 ${formatWeight(r.targetWeight, unit)}` : "，目标未设"}` : "还没记体重"}</div>
           </div>
         </div>
+      </div>
+
+      <div className="card">
+        <h3 className="serif">减载与记忆</h3>
+        <p className="muted">
+          {deloadAdvice(state.sessions).shouldDeload
+            ? <b style={{ color: "var(--red)" }}>建议减载周：</b> : null}
+          {deloadAdvice(state.sessions).reason}
+        </p>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          {coachMemoryAdvice(state.coachMemories ?? [], state.sessions)}
+          {" "}保存/标记执行情况在附录「手账工具」。
+        </p>
       </div>
 
       <div className="card">
