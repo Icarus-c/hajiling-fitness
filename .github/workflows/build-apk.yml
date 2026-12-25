@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -88,3 +91,14 @@ jobs:
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # 发布到 GitHub Release，应用内更新检查的下载链接指向这里
+      # （version.json 的 apkUrl = releases/download/v<version>/app-release.apk）
+      - name: Publish GitHub Release
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./version.json').version")
+          cp android/app/build/outputs/apk/release/*.apk app-release.apk
+          gh release create "v$VERSION" app-release.apk --title "二十斤 v$VERSION" --notes "自动发布" || gh release upload "v$VERSION" app-release.apk --clobber
