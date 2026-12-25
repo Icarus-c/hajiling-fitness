@@ -370,16 +370,28 @@ public class IslandPlugin extends Plugin {
             // 焦点通知本体（展开态三行，对齐 openGym 参考）：
             // 训练态 动作名 / 短计划名 / 第N组，共M组·重量×次数；
             // 休息态 休息·mm:ss / 短计划名 / 下一个：动作名，第N组…
+            // 颜色必须浅/深两套都给：岛展开卡恒深底，系统取 *Dark
+            // 变体，缺失时默认黑色导致黑底黑字（真机实证）；通知栏
+            // 浅底取无后缀版。TextInfo 无颜色字段，只有高亮开关。
             JSONObject baseInfo = new JSONObject()
                 .put("title", title)
                 .put("content", subText)
                 .put("subContent", text)
-                .put("colorTitle", "#D9481F")
+                .put("colorTitle", "#29241D")
+                .put("colorTitleDark", "#FFFFFF")
+                .put("colorContent", "#6B6257")
+                .put("colorContentDark", "#CFC6B8")
+                .put("colorSubContent", "#29241D")
+                .put("colorSubContentDark", "#FFFFFF")
                 .put("pic", "miui.focus.pic_imageText")
                 .put("type", 2);
             JSONObject hintInfo = new JSONObject()
                 .put("title", bigRightTitle)
                 .put("content", bigRightContent)
+                .put("colorTitle", "#29241D")
+                .put("colorTitleDark", "#FFFFFF")
+                .put("colorContent", "#6B6257")
+                .put("colorContentDark", "#CFC6B8")
                 .put("showHighlightColor", true)
                 .put("narrowFont", false);
             JSONObject paramV2 = new JSONObject()
