@@ -10,6 +10,14 @@ export interface AppContextValue {
   updateState: (mutate: (draft: AppState) => void) => void;
   page: Page;
   go: (p: Page) => void;
+  /** App 内返回：本地弹层→sheet→页面栈→父页→双击退出。返回是否已消费。 */
+  goBack: () => boolean;
+  /**
+   * 注册本地返回处理器（展开卡/引导气泡/向导步骤等页面内弹层）：
+   * 系统返回时按后注册先处理调用，返回 true 表示已消费。
+   * 返回注销函数，组件卸载/弹层关闭时调用。
+   */
+  registerBackHandler: (handler: () => boolean) => () => void;
   toast: (msg: string) => void;
   toastMsg: string | null;
   sheet: ReactNode | null;

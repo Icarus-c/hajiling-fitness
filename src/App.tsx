@@ -80,7 +80,7 @@ function Splash() {
 }
 
 function Masthead() {
-  const { page, go, state } = useApp();
+  const { page, go, goBack, state } = useApp();
   const [resolved, setResolved] = useState(() =>
     resolveTheme(loadThemeMode(), systemPrefersDark()),
   );
@@ -161,7 +161,7 @@ function Masthead() {
         </div>
         <div className="titlerow">
           {(page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools") && (
-            <button className="backbtn" onClick={() => go(page === "settings" ? "home" : "more")} aria-label="返回">←</button>
+            <button className="backbtn" onClick={goBack} aria-label="返回">←</button>
           )}
           <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
         </div>
@@ -410,7 +410,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.1 · 数据只存在这台设备里
+          二十斤 v0.5.2 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

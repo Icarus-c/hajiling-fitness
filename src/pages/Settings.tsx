@@ -384,7 +384,7 @@ function LinkRow({
 
 export function SettingsPage() {
   const {
-    state, updateSettings, exportBackup, importOpenGym, openSheet, toast,
+    state, updateSettings, exportBackup, exportOpenGym, importOpenGym, openSheet, toast,
     setShowOnboarding, go, resetLedger, importSnapshotInfo,
     restoreImportSnapshot, syncReminders,
   } = useApp();
@@ -417,6 +417,13 @@ export function SettingsPage() {
             label="简洁模式"
             on={prefs.simpleMode}
             onChange={(v) => patch({ simpleMode: v })}
+          />
+        </Row>
+        <Row label="附录按使用频率排序" sub="常用的入口自动靠前，关则固定顺序">
+          <Toggle
+            label="附录按使用频率排序"
+            on={prefs.moreSortByUse}
+            onChange={(v) => patch({ moreSortByUse: v })}
           />
         </Row>
       </Section>
@@ -669,6 +676,30 @@ export function SettingsPage() {
         <Row label="同步" sub="本地存储 · 云同步后续接入">
           <span className="setval">本机</span>
         </Row>
+        <StackRow label="数据与同步" sub="当前：本地存储。正式版：本地优先 + Supabase 同步接口已预留，1 月开练前一周注册再接入，避免免费项目 7 天无活动被暂停。数据格式兼容 openGym JSON。进度照片文件不随备份 JSON 导出，只存本机。">
+          <button type="button" className="btn ghost" onClick={exportOpenGym}>
+            导出 openGym 计划
+          </button>
+        </StackRow>
+        <StackRow label="历史记录" sub={state.sessions.length ? `共 ${state.sessions.length} 场训练` : undefined}>
+          {state.sessions.length === 0 ? (
+            <p className="muted">还没有训练记录。开练后这里是你的账本。</p>
+          ) : (
+            <ul className="ledger">
+              {state.sessions.slice().sort((a, b) => b.date.localeCompare(a.date)).map((s) => (
+                <li key={s.id}>
+                  <span>{s.date} · {s.name}</span>
+                  <span className="dots" />
+                  <span className="val">
+                    {s.entries.reduce(
+                      (a, e) => a + e.sets.filter((x) => x.done && !x.warmup).length, 0,
+                    )} 组
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </StackRow>
         <input
           type="file"
           ref={fileRef}

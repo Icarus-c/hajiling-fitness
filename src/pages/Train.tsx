@@ -14,7 +14,6 @@ import { supersetLabel } from "../core/superset";
 import { warmupPlan } from "../core/warmup";
 import { clampPain, painKind, painLabel } from "../core/pain";
 import { WarmupCard } from "../components/warmup";
-import { SmartAddCard } from "../components/SmartAdd";
 import {
   formatSetInput, parseSetInput, shouldSyncSetInput, type SetInputKind,
 } from "../core/setInput";
@@ -287,7 +286,7 @@ function ExerciseCard({
 }
 
 export function TrainPage() {
-  const { state, go, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday, timer, warmupDoneFor, setWarmupDoneFor } =
+  const { state, go, goBack, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday, timer, warmupDoneFor, setWarmupDoneFor } =
     useApp();
   const [flying, setFlying] = useState<{ dir: 1 | -1 } | null>(null);
   const flyTimer = useRef<number | undefined>(undefined);
@@ -371,7 +370,7 @@ export function TrainPage() {
     return (
       <div className="trainpage">
         <div className="trainhead">
-          <button className="btn small ghost" onClick={() => go("home")}>← 返回</button>
+          <button className="btn small ghost" onClick={goBack}>← 返回</button>
           <span className="serif traintitle">
             今日训练<span className="trainname"> · {a.name}</span>
           </span>
@@ -395,14 +394,13 @@ export function TrainPage() {
   return (
     <div className="trainpage">
       <div className="trainhead">
-        <button className="btn small ghost" onClick={() => go("home")}>← 返回</button>
+        <button className="btn small ghost" onClick={goBack}>← 返回</button>
         <span className="serif traintitle">
           今日训练<span className="trainname"> · {a.name}</span>
         </span>
         <ElapsedClock startedAt={a.startedAt} />
         <span className="tag ink">已打卡 {doneSets} / {totalSets} 组</span>
       </div>
-      <SmartAddCard compact />
       <div className="bar trainbar">
         <i style={{ width: `${totalSets ? Math.round((doneSets / totalSets) * 100) : 0}%` }} />
       </div>

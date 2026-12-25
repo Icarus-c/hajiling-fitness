@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.1",
     "@capacitor/filesystem": "^9.0.0",
     "@capacitor/haptics": "^9.0.0",
@@ -39,5 +40,5 @@
     "lint": "eslint src tests scripts eslint.config.js vite.config.ts capacitor.config.ts"
   },
   "type": "module",
-  "version": "0.5.1"
+  "version": "0.5.2"
 }

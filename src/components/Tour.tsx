@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { placeBubble, type TourRect } from "../core/tour";
 import { loadPrefs, updatePrefs } from "../core/prefs";
 import { useApp } from "../store";
+import { useBackHandler } from "./useBackHandler";
 
 /**
  * 新手引导气泡（coach marks）：遮罩镂空圈出目标（box-shadow 大扩散法），
@@ -205,6 +206,7 @@ export function HomeTour() {
     updatePrefs({ tourDone: true });
     setOpen(false);
   }, []);
+  useBackHandler(open, () => { close(); return true; });
 
   return <Tour steps={HOME_TOUR_STEPS} open={open} onClose={close} />;
 }

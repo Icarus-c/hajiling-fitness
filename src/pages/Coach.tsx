@@ -13,7 +13,7 @@ import { convertWeight, formatWeight, loadPrefs, coachProviderKey, coachProvider
  * 离线模式与原来完全一致。入口在首页刊头「教练」印章按钮，底栏五格不变。
  */
 export function CoachPage() {
-  const { state, go, toast } = useApp();
+  const { state, goBack, toast } = useApp();
   const report = useMemo(() => coachReport(state), [state]);
   const prefs = loadPrefs();
   const unit = prefs.unit;
@@ -59,7 +59,7 @@ export function CoachPage() {
   return (
     <>
       <div className="row between" style={{ marginBottom: 12 }}>
-        <button className="btn small ghost" onClick={() => go("home")}>← 返回</button>
+        <button className="btn small ghost" onClick={goBack}>← 返回</button>
         <span className="serif" style={{ fontSize: 21, fontWeight: 900 }}>教练</span>
         <span className="tag ink">{prefs.coachMode === "ai" ? "AI 教练 · 联网" : "离线规则 · 不联网"}</span>
       </div>

@@ -4,10 +4,12 @@ import { WEEK } from "../core/seed";
 import { LedgerExercises } from "../components/bits";
 import { PlanImportBox, TemplateLibrary } from "../components/planTools";
 import { useApp } from "../store";
+import { useBackHandler } from "../components/useBackHandler";
 
 export function PlanPage() {
   const { state, selectedRoutine, setSelectedRoutine, startWorkout, openSheet } = useApp();
   const [showTemplates, setShowTemplates] = useState(false);
+  useBackHandler(showTemplates, () => { setShowTemplates(false); return true; });
   const next = nextRoutineForState(state, new Date());
   const selected = selectedRoutine ?? next?.id;
 

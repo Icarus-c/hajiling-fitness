@@ -3,6 +3,7 @@ package com.hajiling.fitness;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -20,7 +21,6 @@ import android.speech.tts.TextToSpeech;
 import android.view.KeyEvent;
 
 import com.getcapacitor.JSObject;
-import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -63,6 +63,7 @@ public class EarbudVoicePlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private PluginCall listenCall;
     private boolean listenRetriedOnline = false;
+    private boolean listenRetriedPermission = false;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean ttsChinese = false;
@@ -74,8 +75,7 @@ public class EarbudVoicePlugin extends Plugin {
     public void getStatus(PluginCall call) {
         JSObject result = new JSObject();
         result.put("native", true);
-        result.put("micPermission",
-            getPermissionState("microphone") == PermissionState.GRANTED);
+        result.put("micPermission", hasMicPermission());
         result.put("recognizerAvailable",
             SpeechRecognizer.isRecognitionAvailable(getContext()));
         result.put("onDeviceAvailable", onDeviceAvailable());
@@ -89,6 +89,16 @@ public class EarbudVoicePlugin extends Plugin {
     private boolean onDeviceAvailable() {
         return Build.VERSION.SDK_INT >= 31
             && SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext());
+    }
+
+    /**
+     * 麦克风权限以 Android 实时状态为准，不用 Capacitor 的权限状态
+     * （含拒绝缓存）判断。授权回调在部分机型上会早于 PackageManager
+     * 状态刷新，回调里还会短暂复查，见 micPermissionCallback。
+     */
+    private boolean hasMicPermission() {
+        return getContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            == PackageManager.PERMISSION_GRANTED;
     }
 
     // ---------- 耳机媒体键会话 ----------
@@ -218,24 +228,47 @@ public class EarbudVoicePlugin extends Plugin {
 
     @PluginMethod
     public void listen(PluginCall call) {
-        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+        // 识别前实时查系统权限，不信 JS 状态行或旧缓存
+        if (!hasMicPermission()) {
             requestPermissionForAlias("microphone", call, "micPermissionCallback");
             return;
         }
+        emitVoiceState("permissionGranted");
         startListening(call);
     }
 
     @PermissionCallback
     private void micPermissionCallback(PluginCall call) {
-        if (getPermissionState("microphone") == PermissionState.GRANTED) {
+        waitForMicPermission(call, 0);
+    }
+
+    /**
+     * 授权结果回调可能先于 checkSelfPermission 状态更新到达
+     * （小米真机出现过刚授权却报被拒、状态行随后显示已授权）。
+     * 给系统约 1.2 秒传播窗口，期间一旦实时状态变已授权就直接识别；
+     * 窗口内始终未授权才按拒绝处理。
+     */
+    private void waitForMicPermission(PluginCall call, int attempt) {
+        if (hasMicPermission()) {
+            emitVoiceState("permissionGranted");
             startListening(call);
-        } else {
-            call.reject("麦克风权限被拒，去系统设置允许后再试，或用文字版。");
+            return;
         }
+        if (attempt >= 12) {
+            emitVoiceState("permissionDenied");
+            call.reject("麦克风权限被拒，去系统设置允许后再试，或用文字版。");
+            return;
+        }
+        mainHandler.postDelayed(() -> waitForMicPermission(call, attempt + 1), 100);
     }
 
     private void startListening(PluginCall call) {
         mainHandler.post(() -> {
+            if (!hasMicPermission()) {
+                emitVoiceState("permissionDenied");
+                call.reject("麦克风权限被拒，去系统设置允许后再试，或用文字版。");
+                return;
+            }
             if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
                 call.reject("这台设备没有可用的语音识别服务，先用文字版。");
                 return;
@@ -246,6 +279,7 @@ public class EarbudVoicePlugin extends Plugin {
             }
             listenCall = call;
             listenRetriedOnline = false;
+            listenRetriedPermission = false;
             runRecognizer(true);
         });
     }
@@ -284,6 +318,19 @@ public class EarbudVoicePlugin extends Plugin {
 
             @Override
             public void onError(int error) {
+                // 刚授权时识别服务可能仍拿到旧权限快照并报
+                // ERROR_INSUFFICIENT_PERMISSIONS；实时权限已授予则
+                // 重建识别器重试一次，不能误报成用户拒绝授权。
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                        && hasMicPermission() && !listenRetriedPermission) {
+                    listenRetriedPermission = true;
+                    emitVoiceState("permissionGranted");
+                    destroyRecognizer();
+                    mainHandler.postDelayed(() -> {
+                        if (listenCall != null) runRecognizer(preferOffline);
+                    }, 350);
+                    return;
+                }
                 // 离线优先失败（语言包缺失/网络类错误）时回退在线重试一次
                 boolean offlineFailed = preferOffline && !listenRetriedOnline
                     && (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
@@ -323,7 +370,9 @@ public class EarbudVoicePlugin extends Plugin {
     private String recognizerErrorMessage(int error) {
         switch (error) {
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                return "麦克风权限被拒，去系统设置允许后再试，或用文字版。";
+                return hasMicPermission()
+                    ? "麦克风已授权，但系统识别服务拒绝录音，稍等一下再试，或用文字版。"
+                    : "麦克风权限被拒，去系统设置允许后再试，或用文字版。";
             case SpeechRecognizer.ERROR_NO_MATCH:
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                 return "没听清，再说一次或用文字版。";

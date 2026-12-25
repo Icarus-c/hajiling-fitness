@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { parseSmartAdd, type SmartAdd } from "../core/p2";
 import { todayStr } from "../core/seed";
 import { parseVoiceCommand, voiceCommandLabel, type VoiceCommand } from "../core/voiceCommand";
-import { listenOnce, speak, voiceStatus, type VoiceStatus } from "../native/voice";
+import { listenOnce, onVoiceState, speak, voiceStatus, type VoiceStatus } from "../native/voice";
 import { loadPrefs } from "../core/prefs";
 import { useApp, type AppContextValue } from "../store";
 
 /**
- * 智能添加（训练页显眼入口 + 手账工具页共用）：
+ * 智能添加（附录手账工具入口；训练中耳机语音在 App 层弹确认）：
  * 一句话解析「卧推 3×5 @80」待确认写入；语音指令
  * （再来一组/加两点五公斤/撤销/下一动作/打卡）直接执行并播报。
  * 识别原生优先（离线），失败明确提示并保留文字版。
@@ -117,7 +117,7 @@ export function voiceStatusHint(s: VoiceStatus | null): string {
   return parts.join(" · ");
 }
 
-export function SmartAddCard({ compact = false }: { compact?: boolean }) {
+export function SmartAddCard() {
   const app = useApp();
   const { state, toast } = app;
   const [text, setText] = useState("");
@@ -127,12 +127,34 @@ export function SmartAddCard({ compact = false }: { compact?: boolean }) {
   );
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState<VoiceStatus | null>(null);
+  const statusSeqRef = useRef(0);
+
+  // 状态行只作展示，识别是否放行由原生 listen() 实时查权限决定；
+  // 授权事件、回前台、每次识别结束都重新向原生取，避免旧状态滞留。
+  const refreshStatus = useCallback(async () => {
+    const seq = ++statusSeqRef.current;
+    const s = await voiceStatus();
+    if (seq === statusSeqRef.current) setStatus(s);
+    return s;
+  }, []);
 
   useEffect(() => {
-    let alive = true;
-    void voiceStatus().then((s) => { if (alive) setStatus(s); });
-    return () => { alive = false; };
-  }, [listening]);
+    void refreshStatus();
+    const offVoiceState = onVoiceState((voiceState) => {
+      if (voiceState.startsWith("permission")) void refreshStatus();
+    });
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshStatus();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      statusSeqRef.current += 1;
+      offVoiceState();
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refreshStatus]);
 
   const handleText = (t: string, fromVoice: boolean) => {
     const cmd = parseVoiceCommand(t);
@@ -161,6 +183,7 @@ export function SmartAddCard({ compact = false }: { compact?: boolean }) {
     } catch (e) {
       toast(e instanceof Error ? e.message : "语音识别失败，先用文字版");
     } finally {
+      await refreshStatus();
       setListening(false);
     }
   };
@@ -177,7 +200,7 @@ export function SmartAddCard({ compact = false }: { compact?: boolean }) {
   };
 
   return (
-    <div className={compact ? "card smartadd-compact" : "card"}>
+    <div className="card">
       <h3 className="serif">🎙 智能添加</h3>
       <p className="muted">
         一句话填卡片，如「卧推 3×5 @80」；训练中也可说「再来一组」「加两点五公斤」

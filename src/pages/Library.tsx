@@ -7,6 +7,7 @@ import { ExerciseFigure } from "../components/ExerciseFigure";
 import { MUSCLES, MUSCLE_BY_ID, type MuscleId } from "../core/muscle";
 import { WEEK } from "../core/seed";
 import { useApp } from "../store";
+import { useBackHandler } from "../components/useBackHandler";
 
 function AddToPlanSheet({ exercise }: { exercise: CatalogExercise }) {
   const { state, applyRoutines, toast, closeSheet, go } = useApp();
@@ -57,6 +58,7 @@ export function LibraryPage() {
   const [muscle, setMuscle] = useState<MuscleId | "all">("all");
   const [keyword, setKeyword] = useState("");
   const [openName, setOpenName] = useState<string | null>(null);
+  useBackHandler(openName !== null, () => { setOpenName(null); return true; });
   const list = useMemo(
     () => filterCatalog(muscle, keyword, (id) => MUSCLE_BY_ID[id].name),
     [muscle, keyword],

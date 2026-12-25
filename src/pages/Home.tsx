@@ -6,6 +6,7 @@ import { dateKey, WEEK } from "../core/seed";
 import type { Routine } from "../core/types";
 import { CountUp, LedgerExercises } from "../components/bits";
 import { FoodSheet, WeightSheet } from "../components/sheets";
+import { useBackHandler } from "../components/useBackHandler";
 import { useApp } from "../store";
 import { convertWeight, formatWeight, loadPrefs, unitLabel, updatePrefs } from "../core/prefs";
 import { addDaysKey, backupReminder, BACKUP_SNOOZE_DAYS } from "../core/backupReminder";
@@ -36,6 +37,7 @@ function ExpandableCard({
   expandedContent?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  useBackHandler(open, () => { setOpen(false); return true; });
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
@@ -717,7 +719,7 @@ export function HomePage() {
         </ExpandableCard>
       </div>
       {latestSession && (
-        <ExpandableCard label="最近一次训练" expandedContent={<LatestSessionExpanded session={latestSession} onHistory={() => go("more")} />}>
+        <ExpandableCard label="最近一次训练" expandedContent={<LatestSessionExpanded session={latestSession} onHistory={() => go("settings")} />}>
           <h3 className="serif">最近一次训练</h3>
           <p className="muted">
             {latestSession.date} · {latestSession.name} · 共{" "}
@@ -725,7 +727,7 @@ export function HomePage() {
               (a, e) => a + e.sets.filter((x) => x.done && !x.warmup).length, 0,
             )} 组
           </p>
-          <button className="btn ghost" onClick={() => go("more")}>看全部历史</button>
+          <button className="btn ghost" onClick={() => go("settings")}>看全部历史</button>
         </ExpandableCard>
       )}
     </>

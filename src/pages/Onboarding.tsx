@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useBackHandler } from "../components/useBackHandler";
 import { LOGO_URL } from "../core/logo";
 import {
   recommendNovice, type Gender, type PlanTemplate,
@@ -45,6 +46,8 @@ export function Onboarding() {
     const prev = history[history.length - 1];
     if (prev) { setHistory(history.slice(0, -1)); setStep(prev); }
   };
+  // 系统返回：向导内退一步；第一步也消费（不退桌面，跳过按钮在右上角）
+  useBackHandler(true, () => { back(); return true; });
   const skip = () => {
     updatePrefs({ onboarded: true });
     setShowOnboarding(false);

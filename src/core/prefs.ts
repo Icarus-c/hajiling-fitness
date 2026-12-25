@@ -5,6 +5,7 @@
 
 import { isReminderTime } from "./reminder";
 import { isDateKey } from "./backupReminder";
+import { sanitizeMoreCounts, type MoreUseCounts } from "./moreOrder";
 
 export const PREFS_KEY = "hajiling-fitness-prefs";
 
@@ -102,6 +103,10 @@ export interface Prefs {
   lastBackupExportAt: string;
   /** 备份提醒延后到 YYYY-MM-DD（关闭提醒时设 +7 天，空=未延后） */
   backupSnoozeUntil: string;
+  /** 附录按使用频率排序（默认开；关则固定默认顺序） */
+  moreSortByUse: boolean;
+  /** 附录各入口点击次数（本地计数，排序用） */
+  moreUseCounts: MoreUseCounts;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -147,6 +152,8 @@ export const DEFAULT_PREFS: Prefs = {
   lastUpdateCheck: "",
   lastBackupExportAt: "",
   backupSnoozeUntil: "",
+  moreSortByUse: true,
+  moreUseCounts: {},
 };
 
 function modelOr(v: unknown, fallback: string): string {
@@ -221,6 +228,8 @@ export function parsePrefs(raw: string | null): Prefs {
     lastUpdateCheck: isDateKey(o.lastUpdateCheck) ? o.lastUpdateCheck : "",
     lastBackupExportAt: isDateKey(o.lastBackupExportAt) ? o.lastBackupExportAt : "",
     backupSnoozeUntil: isDateKey(o.backupSnoozeUntil) ? o.backupSnoozeUntil : "",
+    moreSortByUse: boolOr(o.moreSortByUse, DEFAULT_PREFS.moreSortByUse),
+    moreUseCounts: sanitizeMoreCounts(o.moreUseCounts),
   };
 }
 
