@@ -574,9 +574,21 @@ public class EarbudVoicePlugin extends Plugin {
     private boolean bluetoothHeadsetPresent() {
         if (audioManager == null) return false;
         try {
+            // SCO 输入设备通常要等 startBluetoothSco() 后才会出现；
+            // 先检查输入设备会漏掉“已连接 A2DP、但尚未建立 SCO”的耳机。
             for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
                 int type = device.getType();
                 if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || (Build.VERSION.SDK_INT >= 31 && type == AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                    return true;
+                }
+            }
+            // FreeBuds 等耳机通常先以 A2DP 输出连接。检测到它后再尝试 SCO，
+            // 若设备不支持通话麦克风，超时逻辑仍会回退手机麦克风。
+            for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                int type = device.getType();
+                if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                         || (Build.VERSION.SDK_INT >= 31 && type == AudioDeviceInfo.TYPE_BLE_HEADSET)) {
                     return true;
                 }
@@ -703,14 +715,37 @@ public class EarbudVoicePlugin extends Plugin {
         return listenStage == 0 ? "端上离线" : listenStage == 1 ? "系统在线" : "系统识别界面";
     }
 
+    /** 延长识别窗口：默认静音判定太短，动作句没说完就被截断。部分引擎会忽略，尽力而为。 */
+    private void applySpeechWindowExtras(Intent intent) {
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L);
+    }
+
     private void runRecognizer() {
         final int generation = listenGeneration;
         destroyRecognizer();
         boolean onDevice = listenStage == 0;
         boolean preferOffline = onDevice;
-        recognizer = onDevice
-            ? SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext())
-            : SpeechRecognizer.createSpeechRecognizer(getContext());
+        try {
+            recognizer = onDevice
+                ? SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext())
+                : SpeechRecognizer.createSpeechRecognizer(getContext());
+        } catch (Exception e) {
+            recordRecognizerError(-3, stageName());
+            if (listenStage < 2) {
+                listenStage++;
+                mainHandler.postDelayed(() -> {
+                    if (generation != listenGeneration || listenCall == null) return;
+                    if (listenStage == 2) runRecognizerIntent();
+                    else runRecognizer();
+                }, 300);
+            } else {
+                PluginCall call = takeListenCall();
+                if (call != null) call.reject("语音识别服务启动失败（" + stageName() + "），先用文字版。");
+            }
+            return;
+        }
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) { emitVoiceState("listening"); }
             @Override public void onBeginningOfSpeech() { }
@@ -802,6 +837,7 @@ public class EarbudVoicePlugin extends Plugin {
         intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        applySpeechWindowExtras(intent);
         try {
             recognizer.startListening(intent);
         } catch (Exception e) {
@@ -836,6 +872,7 @@ public class EarbudVoicePlugin extends Plugin {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN");
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        applySpeechWindowExtras(intent);
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "说一句话，如：卧推三组五次八十公斤");
         try {
             startActivityForResult(call, intent, "recognizerIntentCallback");
@@ -851,8 +888,14 @@ public class EarbudVoicePlugin extends Plugin {
         takeListenCall();
         if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
             recordRecognizerError(result.getResultCode(), stageName());
-            call.reject("系统识别已取消或没听清（结果码 " + result.getResultCode()
-                + "），再试一次或用文字版。");
+            // 结果码 2 = RESULT_CLIENT_ERROR：小米语音引擎未授权时典型表现
+            // （系统弹窗「似乎出错了呢 (2)」+「系统语音引擎需要您的授权」）
+            if (result.getResultCode() == RecognizerIntent.RESULT_CLIENT_ERROR) {
+                call.reject("系统语音引擎提示需要授权（结果码 2）。这是系统识别服务自身的授权状态，不等于 App 麦克风权限；可检查小爱语音隐私授权，或切换系统默认识别服务。也可先用文字版。");
+            } else {
+                call.reject("系统识别已取消或没听清（结果码 " + result.getResultCode()
+                    + "），再试一次或用文字版。");
+            }
             return;
         }
         ArrayList<String> texts = result.getData().getStringArrayListExtra(

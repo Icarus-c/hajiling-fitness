@@ -411,6 +411,8 @@ export function SettingsPage() {
     const next = updatePrefs(p);
     setPrefs(next);
     applyAppearance(next);
+    // 让训练中的原生耳机 MediaSession 即时响应开关变化
+    window.dispatchEvent(new Event("app-prefs-changed"));
   };
 
   return (

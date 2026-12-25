@@ -1,1 +1,1 @@
-{"apkUrl": "https://github.com/Icarus-c/hajiling-fitness/releases/download/v0.5.4/app-release.apk", "notes": "历史记录入口化、耳机只保留双击语音识别、语音识别强化（并发守卫/蓝牙切换/前台服务）。", "version": "0.5.4", "versionCode": 9}
+{"apkUrl": "https://github.com/Icarus-c/hajiling-fitness/releases/download/v0.5.5/app-release.apk", "notes": "耳机语音会话开关即时同步；蓝牙 A2DP 耳机识别后再切 SCO；识别窗口加长；小米系统识别授权错误单独提示；识别器初始化失败可降级。", "version": "0.5.5", "versionCode": 10}

@@ -270,7 +270,34 @@ function EarbudHandler() {
   const listeningRef = useRef(false);
   const activeStartedAt = app.state.active?.startedAt ?? null;
 
-  // 训练开始/结束（或开关变化）激活/释放原生耳机会话
+  // 训练开始/结束、设置开关变化、回前台时同步原生耳机会话。
+  useEffect(() => {
+    const syncSession = () => {
+      if (activeStartedAt !== null && loadPrefs().earbudVoice) {
+        void startEarbudSession();
+      } else {
+        void stopEarbudSession();
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      syncSession();
+      if (activeStartedAt !== null && loadPrefs().earbudVoice) {
+        void consumePendingEarbudKey().then((a) => {
+          if (a) window.dispatchEvent(new CustomEvent("earbud-pending-key", { detail: a }));
+        });
+      }
+    };
+    syncSession();
+    window.addEventListener("app-prefs-changed", syncSession);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("app-prefs-changed", syncSession);
+      document.removeEventListener("visibilitychange", onVisible);
+      void stopEarbudSession();
+    };
+  }, [activeStartedAt]);
+
   useEffect(() => {
     const prefs = loadPrefs();
     if (activeStartedAt !== null && prefs.earbudVoice) {
@@ -410,7 +437,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.4 · 数据只存在这台设备里
+          二十斤 v0.5.5 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

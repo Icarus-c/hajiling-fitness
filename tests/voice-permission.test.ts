@@ -55,3 +55,12 @@ describe("Toast 避岛与识别兜底", () => {
     expect(read("scripts/apply-android-config.py")).toContain("android.speech.action.RECOGNIZE_SPEECH");
   });
 });
+
+describe("离线优先语音路径", () => {
+  it("只走 Android 系统识别服务，不引入云端语音上传", () => {
+    const java = read("scripts/native/EarbudVoicePlugin.java");
+    expect(java).toContain("createOnDeviceSpeechRecognizer");
+    expect(java).toContain("EXTRA_PREFER_OFFLINE");
+    expect(java).not.toContain("https://");
+  });
+});

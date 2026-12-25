@@ -101,8 +101,33 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(apply).toContain("MODIFY_AUDIO_SETTINGS");
   });
 
+  it("识别窗口延长 extras 两条路径都带，结果码2提示授权小米语音引擎", () => {
+    expect(plugin).toContain("EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L");
+    expect(plugin).toContain("EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L");
+    expect(plugin).toContain("EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L");
+    expect(plugin.match(/applySpeechWindowExtras\(intent\)/g)).toHaveLength(2);
+    expect(plugin).toContain("RESULT_CLIENT_ERROR");
+    expect(plugin).toContain("系统识别服务自身的授权状态");
+  });
+
   it("R8 keep 覆盖新原生类", () => {
     expect(apply).toContain("-keep class com.hajiling.fitness.MediaButtonReceiver");
     expect(apply).toContain("-keep class com.hajiling.fitness.EarbudMediaService");
+  });
+});
+
+describe("GPT v0.5.5 合并回归", () => {
+  const plugin = read("scripts/native/EarbudVoicePlugin.java");
+  it("蓝牙 A2DP 已连接但 SCO 输入尚未建立时也会尝试切换", () => {
+    expect(plugin).toContain("AudioManager.GET_DEVICES_OUTPUTS");
+    expect(plugin).toContain("AudioDeviceInfo.TYPE_BLUETOOTH_A2DP");
+  });
+  it("识别器工厂初始化异常时进入下一段兜底，不让 JS Promise 悬挂", () => {
+    expect(plugin).toContain("语音识别服务启动失败");
+    expect(plugin).toContain("recordRecognizerError(-3, stageName())");
+  });
+  it("设置开关变化派发事件，训练层监听并释放/激活原生会话", () => {
+    expect(read("src/pages/Settings.tsx")).toContain('new Event("app-prefs-changed")');
+    expect(read("src/App.tsx")).toContain('addEventListener("app-prefs-changed", syncSession)');
   });
 });
