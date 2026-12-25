@@ -5,12 +5,15 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.provider.Settings;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -48,15 +51,14 @@ import java.util.Locale;
  *
  * 媒体键：训练开始由 JS startSession 激活 MediaSession，训练结束
  * stopSession 释放。真机（小米 HyperOS + FreeBuds 5i）验证裸会话
- * 收不到耳机双击/三击，强化接管四层：①Manifest MediaButtonReceiver
- * + setMediaButtonReceiver 绑定；②媒体播放前台服务发 MediaStyle
- * 通知绑定会话 token；③静音 AudioTrack 真实播放占住媒体路由；
+ * 收不到耳机双击，强化接管四层：①Manifest MediaButtonReceiver
+ * + setMediaButtonReceiver 绑定；②mediaPlayback|microphone 前台
+ * 服务发 MediaStyle 通知绑定会话 token（microphone 防后台录音拦截）；
+ * ③静音 AudioTrack 真实播放占住媒体路由；
  * ④播放状态 STATE_PLAYING + 周期刷新保持会话「最近活跃」。
- * 播放/暂停/耳机钩键 -> earbudKey(playPause)，下一曲 -> next，
- * 上一曲 -> previous。JS 侧决定语义（语音记录/确认、下一动作）。
- * 音乐暂停：可选请求 AUDIOFOCUS_GAIN_TRANSIENT 临时音频焦点，
- * 正在播的音乐会被系统暂停，stopSession 放弃焦点后音乐 App
- * 一般自动恢复（恢复与否取决于音乐 App 自身，界面已明示）。
+ * 只接播放/暂停/耳机钩键 -> earbudKey(playPause)，JS 侧只用它
+ * 触发语音识别；其他媒体键不接管。音频焦点只请求 MAY_DUCK
+ * 占住媒体键路由，不暂停音乐。
  *
  * 语音识别：SpeechRecognizer，优先端上离线（API 31+ 且设备支持），
  * 否则系统识别服务 + PREFER_OFFLINE，离线失败再回退在线重试一次。
@@ -79,6 +81,13 @@ public class EarbudVoicePlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private PluginCall listenCall;
     private boolean listenRetriedPermission = false;
+    private int listenGeneration = 0;
+    private boolean scoStartedByUs = false;
+    private boolean scoWaitRetried = false;
+    private boolean scoErrorRetried = false;
+    private boolean focusReleasedForListen = false;
+    private BroadcastReceiver scoReceiver;
+    private Runnable scoTimeout;
     private int listenStage = 0; // 0 端上离线，1 系统在线，2 系统识别界面
     private AudioTrack silentTrack;
     private boolean fgsStarted = false;
@@ -127,6 +136,10 @@ public class EarbudVoicePlugin extends Plugin {
         result.put("lastRecognizerErrorCode", diag.getInt("lastRecognizerErrorCode", 0));
         result.put("lastRecognizerErrorAt", diag.getLong("lastRecognizerErrorAt", 0));
         result.put("lastRecognizerErrorStage", diag.getString("lastRecognizerErrorStage", ""));
+        result.put("listening", listenCall != null);
+        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        result.put("bluetoothScoOn", am != null && am.isBluetoothScoOn());
+        result.put("lastScoState", diag.getString("lastScoState", ""));
         call.resolve(result);
     }
 
@@ -189,18 +202,17 @@ public class EarbudVoicePlugin extends Plugin {
 
     @PluginMethod
     public void startSession(PluginCall call) {
-        boolean pauseMusic = Boolean.TRUE.equals(call.getBoolean("pauseMusic", true));
         mainHandler.post(() -> {
             try {
                 ensureSession();
-                requestFocus(pauseMusic);
+                requestFocus();
                 JSObject result = new JSObject();
                 result.put("sessionActive", mediaSession != null && mediaSession.isActive());
                 result.put("audioFocusHeld", focusHeld);
                 result.put("fgsStarted", fgsStarted);
                 call.resolve(result);
             } catch (Exception e) {
-                call.reject("耳机接管启动失败：" + e.getMessage());
+                call.reject("耳机语音启动失败：" + e.getMessage());
             }
         });
     }
@@ -236,8 +248,6 @@ public class EarbudVoicePlugin extends Plugin {
 
                 @Override public void onPlay() { recordKey(getContext(), "playPause", KeyEvent.KEYCODE_MEDIA_PLAY, "callback"); emitKey("playPause"); }
                 @Override public void onPause() { recordKey(getContext(), "playPause", KeyEvent.KEYCODE_MEDIA_PAUSE, "callback"); emitKey("playPause"); }
-                @Override public void onSkipToNext() { recordKey(getContext(), "next", KeyEvent.KEYCODE_MEDIA_NEXT, "callback"); emitKey("next"); }
-                @Override public void onSkipToPrevious() { recordKey(getContext(), "previous", KeyEvent.KEYCODE_MEDIA_PREVIOUS, "callback"); emitKey("previous"); }
             }, mainHandler);
             // 绑定 Manifest 媒体按钮接收器：系统路由耳机键时认这个
             Intent buttonIntent = new Intent(Intent.ACTION_MEDIA_BUTTON);
@@ -257,7 +267,7 @@ public class EarbudVoicePlugin extends Plugin {
         // 会话被系统停用或路由被音乐 App 抢走时靠这一步抢回来。
         mediaSession.setMetadata(new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, "二十斤 · 训练中")
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "耳机键：播放=语音记录/确认，下一曲=下一动作")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "双击耳机开始语音识别")
             .putLong(MediaMetadata.METADATA_KEY_DURATION, -1)
             .build());
         publishPlaybackState();
@@ -275,10 +285,7 @@ public class EarbudVoicePlugin extends Plugin {
             ? Math.max(0, System.currentTimeMillis() - sessionStartedAt) : 0;
         mediaSession.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
-                | PlaybackState.ACTION_PLAY_PAUSE
-                | PlaybackState.ACTION_SKIP_TO_NEXT
-                | PlaybackState.ACTION_SKIP_TO_PREVIOUS
-                | PlaybackState.ACTION_STOP)
+                | PlaybackState.ACTION_PLAY_PAUSE)
             .setState(PlaybackState.STATE_PLAYING, position, 1.0f,
                 SystemClock.elapsedRealtime())
             .build());
@@ -321,7 +328,7 @@ public class EarbudVoicePlugin extends Plugin {
         }
     }
 
-    /** 媒体播放前台服务 + MediaStyle 通知绑定会话，抢媒体键路由。 */
+    /** mediaPlayback|microphone 前台服务 + MediaStyle 通知绑定会话。 */
     private void startMediaService() {
         try {
             Intent intent = new Intent(getContext(), EarbudMediaService.class);
@@ -347,10 +354,6 @@ public class EarbudVoicePlugin extends Plugin {
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_HEADSETHOOK:
                 return "playPause";
-            case KeyEvent.KEYCODE_MEDIA_NEXT:
-                return "next";
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                return "previous";
             default:
                 return null;
         }
@@ -421,7 +424,7 @@ public class EarbudVoicePlugin extends Plugin {
         } catch (Exception ignored) { /* JS 未监听时不崩 */ }
     }
 
-    private void requestFocus(boolean pauseMusic) {
+    private void requestFocus() {
         if (focusHeld) return;
         audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) return;
@@ -429,11 +432,9 @@ public class EarbudVoicePlugin extends Plugin {
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build();
-        // 暂停音乐用 TRANSIENT；不暂停也请求 MAY_DUCK 占住媒体路由，
+        // 只请求 MAY_DUCK 占住媒体键路由，不暂停音乐；
         // 否则耳机键容易被正在播的音乐 App 截走。
-        int gain = pauseMusic
-            ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-            : AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
+        int gain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
         focusRequest = new AudioFocusRequest.Builder(gain)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener(change -> {
@@ -446,6 +447,10 @@ public class EarbudVoicePlugin extends Plugin {
     }
 
     private void releaseSession() {
+        listenGeneration++;
+        PluginCall pendingListen = takeListenCall();
+        if (pendingListen != null) pendingListen.reject("训练已结束，语音输入已取消。");
+        destroyRecognizer();
         mainHandler.removeCallbacks(refreshState);
         stopSilentPlayback();
         try {
@@ -469,13 +474,24 @@ public class EarbudVoicePlugin extends Plugin {
 
     @PluginMethod
     public void listen(PluginCall call) {
-        // 识别前实时查系统权限，不信 JS 状态行或旧缓存
-        if (!hasMicPermission()) {
-            requestPermissionForAlias("microphone", call, "micPermissionCallback");
-            return;
-        }
-        emitVoiceState("permissionGranted");
-        startListening(call);
+        mainHandler.post(() -> {
+            // 单会话并发守卫：权限等待/SCO 等待/识别中都算占用，
+            // 重复触发（耳机连按、按钮连点）直接忽略新请求，
+            // 避免 SpeechRecognizer 并发报 RECOGNIZER_BUSY/权限错。
+            if (listenCall != null) {
+                call.reject("正在听上一句，稍等一下。");
+                return;
+            }
+            listenCall = call;
+            listenGeneration++;
+            // 识别前实时查系统权限，不信 JS 状态行或旧缓存
+            if (!hasMicPermission()) {
+                requestPermissionForAlias("microphone", call, "micPermissionCallback");
+                return;
+            }
+            emitVoiceState("permissionGranted");
+            startListening(call);
+        });
     }
 
     @PermissionCallback
@@ -492,11 +508,18 @@ public class EarbudVoicePlugin extends Plugin {
     private void waitForMicPermission(PluginCall call, int attempt) {
         if (hasMicPermission()) {
             emitVoiceState("permissionGranted");
+            // 训练会话可能在未授权时只以 mediaPlayback 类型启动了
+            // 前台服务；授权后趁 App 可见再 start 一次，补上
+            // microphone 类型，后续耳机触发的后台录音才不被拦截。
+            if (mediaSession != null && mediaSession.isActive()) {
+                startMediaService();
+            }
             startListening(call);
             return;
         }
         if (attempt >= 12) {
             emitVoiceState("permissionDenied");
+            takeListenCall();
             call.reject("麦克风权限被拒，去系统设置允许后再试，或用文字版。");
             return;
         }
@@ -505,24 +528,175 @@ public class EarbudVoicePlugin extends Plugin {
 
     private void startListening(PluginCall call) {
         mainHandler.post(() -> {
+            if (listenCall != call) return; // 已取消/被新会话取代
             if (!hasMicPermission()) {
                 emitVoiceState("permissionDenied");
+                takeListenCall();
                 call.reject("麦克风权限被拒，去系统设置允许后再试，或用文字版。");
                 return;
             }
             if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+                takeListenCall();
                 call.reject("这台设备没有可用的语音识别服务，先用文字版。");
                 return;
             }
-            if (listenCall != null) {
-                call.reject("正在听上一句，稍等一下。");
-                return;
-            }
-            listenCall = call;
             listenRetriedPermission = false;
+            scoWaitRetried = false;
+            scoErrorRetried = false;
             listenStage = onDeviceAvailable() ? 0 : 1;
-            runRecognizer();
+            int generation = listenGeneration;
+            // 识别前释放媒体音频焦点 + 暂停静音占路由播放，
+            // 避免与识别服务的录音/焦点请求冲突；识别结束恢复。
+            releaseFocusForListen();
+            // 蓝牙耳机在场时等 SCO（通话麦克风通道）切换完成再识别，
+            // 切换失败重试一次，仍失败也继续（走手机麦/系统界面兜底）。
+            waitForBluetoothSco(generation, () -> {
+                if (listenCall == call && generation == listenGeneration) runRecognizer();
+            });
         });
+    }
+
+    private void releaseFocusForListen() {
+        if (audioManager == null) {
+            audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        }
+        if (audioManager != null && focusRequest != null) {
+            try { audioManager.abandonAudioFocusRequest(focusRequest); } catch (Exception ignored) { }
+        }
+        focusHeld = false;
+        focusRequest = null;
+        focusReleasedForListen = true;
+        if (silentTrack != null) {
+            try { silentTrack.pause(); } catch (Exception ignored) { }
+        }
+    }
+
+    private boolean bluetoothHeadsetPresent() {
+        if (audioManager == null) return false;
+        try {
+            for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                int type = device.getType();
+                if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || (Build.VERSION.SDK_INT >= 31 && type == AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private void recordScoState(String state) {
+        diagPrefs(getContext()).edit().putString("lastScoState", state).apply();
+    }
+
+    private void waitForBluetoothSco(int generation, Runnable proceed) {
+        if (audioManager == null || !bluetoothHeadsetPresent()
+                || !audioManager.isBluetoothScoAvailableOffCall()) {
+            proceed.run();
+            return;
+        }
+        if (audioManager.isBluetoothScoOn()) {
+            recordScoState("connected");
+            proceed.run();
+            return;
+        }
+        emitVoiceState("bluetoothSwitching");
+        unregisterScoReceiver();
+        scoReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                int state = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE,
+                    AudioManager.SCO_AUDIO_STATE_ERROR);
+                if (state == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+                    recordScoState("connected");
+                    unregisterScoReceiver();
+                    if (generation == listenGeneration && listenCall != null) proceed.run();
+                } else if (state == AudioManager.SCO_AUDIO_STATE_ERROR) {
+                    recordScoState("error");
+                    retryOrProceedSco(generation, proceed);
+                }
+            }
+        };
+        try {
+            getContext().registerReceiver(scoReceiver,
+                new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED));
+        } catch (Exception e) {
+            scoReceiver = null;
+            proceed.run();
+            return;
+        }
+        startSco();
+        armScoTimeout(generation, proceed);
+    }
+
+    private void startSco() {
+        try {
+            audioManager.startBluetoothSco();
+            audioManager.setBluetoothScoOn(true);
+            scoStartedByUs = true;
+        } catch (Exception e) {
+            recordScoState("startFailed");
+        }
+    }
+
+    private void armScoTimeout(int generation, Runnable proceed) {
+        if (scoTimeout != null) mainHandler.removeCallbacks(scoTimeout);
+        scoTimeout = () -> retryOrProceedSco(generation, proceed);
+        mainHandler.postDelayed(scoTimeout, 1500);
+    }
+
+    private void retryOrProceedSco(int generation, Runnable proceed) {
+        if (generation != listenGeneration || listenCall == null) return;
+        if (!scoWaitRetried) {
+            scoWaitRetried = true;
+            recordScoState("retrying");
+            stopSco();
+            mainHandler.postDelayed(() -> {
+                if (generation != listenGeneration || listenCall == null) return;
+                startSco();
+                armScoTimeout(generation, proceed);
+            }, 300);
+            return;
+        }
+        // 两次切换都失败：不再卡住，走手机麦/后续系统界面兜底
+        recordScoState("timeoutProceed");
+        unregisterScoReceiver();
+        proceed.run();
+    }
+
+    private void unregisterScoReceiver() {
+        if (scoTimeout != null) {
+            mainHandler.removeCallbacks(scoTimeout);
+            scoTimeout = null;
+        }
+        if (scoReceiver != null) {
+            try { getContext().unregisterReceiver(scoReceiver); } catch (Exception ignored) { }
+            scoReceiver = null;
+        }
+    }
+
+    private void stopSco() {
+        if (audioManager != null && scoStartedByUs) {
+            try { audioManager.setBluetoothScoOn(false); } catch (Exception ignored) { }
+            try { audioManager.stopBluetoothSco(); } catch (Exception ignored) { }
+        }
+        scoStartedByUs = false;
+    }
+
+    /** 识别结束统一收尾：关 SCO、恢复静音占路由与媒体焦点（训练会话还在时）。 */
+    private void restoreAudioAfterListen() {
+        unregisterScoReceiver();
+        stopSco();
+        if (focusReleasedForListen) {
+            focusReleasedForListen = false;
+            if (mediaSession != null && mediaSession.isActive()) {
+                if (silentTrack != null) {
+                    try { silentTrack.play(); } catch (Exception ignored) { }
+                } else {
+                    startSilentPlayback();
+                }
+                requestFocus();
+            }
+        }
     }
 
     private String stageName() {
@@ -530,6 +704,7 @@ public class EarbudVoicePlugin extends Plugin {
     }
 
     private void runRecognizer() {
+        final int generation = listenGeneration;
         destroyRecognizer();
         boolean onDevice = listenStage == 0;
         boolean preferOffline = onDevice;
@@ -547,6 +722,7 @@ public class EarbudVoicePlugin extends Plugin {
 
             @Override
             public void onResults(Bundle results) {
+                if (generation != listenGeneration) return;
                 ArrayList<String> texts = results.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
                 PluginCall call = takeListenCall();
@@ -564,6 +740,23 @@ public class EarbudVoicePlugin extends Plugin {
 
             @Override
             public void onError(int error) {
+                if (generation != listenGeneration) return;
+                // 蓝牙 SCO 未切稳常报 ERROR_AUDIO：重切一次 SCO 后同阶段重试
+                if (error == SpeechRecognizer.ERROR_AUDIO && !scoErrorRetried
+                        && bluetoothHeadsetPresent()) {
+                    scoErrorRetried = true;
+                    scoWaitRetried = false;
+                    recordRecognizerError(error, stageName());
+                    destroyRecognizer();
+                    stopSco();
+                    mainHandler.postDelayed(() -> {
+                        if (generation != listenGeneration || listenCall == null) return;
+                        waitForBluetoothSco(generation, () -> {
+                            if (generation == listenGeneration && listenCall != null) runRecognizer();
+                        });
+                    }, 300);
+                    return;
+                }
                 // 刚授权时识别服务可能仍拿到旧权限快照并报
                 // ERROR_INSUFFICIENT_PERMISSIONS；实时权限已授予则
                 // 重建识别器重试一次，不能误报成用户拒绝授权。
@@ -702,7 +895,11 @@ public class EarbudVoicePlugin extends Plugin {
     @PluginMethod
     public void stopListening(PluginCall call) {
         mainHandler.post(() -> {
+            listenGeneration++; // 作废在途回调/延迟重试
             PluginCall pending = takeListenCall();
+            if (recognizer != null) {
+                try { recognizer.cancel(); } catch (Exception ignored) { }
+            }
             destroyRecognizer();
             if (pending != null) pending.reject("已取消语音输入。");
             call.resolve();
@@ -712,6 +909,7 @@ public class EarbudVoicePlugin extends Plugin {
     private PluginCall takeListenCall() {
         PluginCall call = listenCall;
         listenCall = null;
+        if (call != null) restoreAudioAfterListen();
         return call;
     }
 

@@ -113,9 +113,10 @@ export function voiceStatusHint(s: VoiceStatus | null): string {
   if (!s.recognizerAvailable) return "这台设备没有语音识别服务，文字版照常可用。";
   const parts = [s.onDeviceAvailable ? "离线识别可用" : "系统识别（可能联网）"];
   parts.push(s.micPermission ? "麦克风已授权" : "麦克风未授权，点语音时会申请");
-  if (s.sessionActive) parts.push("耳机接管中");
+  if (s.sessionActive) parts.push("耳机语音已开启");
   if (s.recognizerPackage) parts.push(`识别服务 ${s.recognizerPackage}`);
   parts.push(s.recognizerIntentAvailable ? "系统识别界面兜底可用" : "系统识别界面不可用");
+  if (s.lastScoState) parts.push(`蓝牙麦克风通道 ${s.bluetoothScoOn ? "已连接" : s.lastScoState}`);
   if (s.lastRecognizerErrorCode) {
     parts.push(`最近识别错误码 ${s.lastRecognizerErrorCode}（${s.lastRecognizerErrorStage || "?"}）`);
   }
@@ -188,7 +189,6 @@ export function SmartAddCard() {
   };
 
   const listen = async () => {
-    if (!loadPrefs().voiceEnabled) { toast("语音记录已在设置里关闭"); return; }
     setListening(true);
     try {
       const heard = await listenOnce();

@@ -9,7 +9,7 @@ import android.view.KeyEvent;
  * 媒体按钮广播接收器（Manifest 注册 android.intent.action.MEDIA_BUTTON）。
  *
  * 裸 MediaSession 在部分机型（小米 HyperOS 真机验证）上收不到蓝牙耳机
- * 双击/三击：系统把媒体键路由给最近的媒体通知/前台服务会话，没有
+ * 双击：系统把媒体键路由给最近的媒体通知/前台服务会话，没有
  * MediaButtonReceiver 的应用在路由表里排不上。注册本接收器并用
  * MediaSession.setMediaButtonReceiver 绑定后，系统才把耳机键派给我们。
  * 收到后转发给 EarbudVoicePlugin 统一记录诊断并派发 JS 事件；

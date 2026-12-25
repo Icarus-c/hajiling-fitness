@@ -517,7 +517,7 @@ export function ToolsPage() {
             toast(next ? "休息结束自动播报已开" : "休息播报已关");
           }}>休息自动播报{restSpeech ? " · 开" : " · 关"}</button>
         </div>
-        <p className="muted small">耳机联动（原生层）：训练中耳机播放键语音记录/确认、下一曲下一动作、上一曲撤销，开练可暂停音乐练完恢复（设置·二训练可关）；休息结束可自动语音播报。FreeBuds 5i 真机待验。</p>
+        <p className="muted small">耳机语音：训练中双击耳机开始语音识别，识别后在屏幕上确认（设置·二训练可关）；休息结束可自动语音播报。FreeBuds 5i 真机待验。</p>
       </div>
       <SmartAddCard />
       <CustomExerciseCard />

@@ -40,6 +40,8 @@ const Onboarding = lazy(() =>
   import("./pages/Onboarding").then((m) => ({ default: m.Onboarding })));
 const ToolsPage = lazy(() =>
   import("./pages/Tools").then((m) => ({ default: m.ToolsPage })));
+const HistoryPage = lazy(() =>
+  import("./pages/History").then((m) => ({ default: m.HistoryPage })));
 import { AppProvider, useApp, type Page } from "./store";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
@@ -61,6 +63,7 @@ const PAGE_TITLES: Partial<Record<Page, string>> = {
   stats: "数据分析",
   photos: "进度照片",
   tools: "手账工具",
+  history: "历史记录",
 };
 
 function Splash() {
@@ -160,7 +163,7 @@ function Masthead() {
           <span className="mono">VOL. 01</span>
         </div>
         <div className="titlerow">
-          {(page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools") && (
+          {(page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools" || page === "history") && (
             <button className="backbtn" onClick={goBack} aria-label="返回">←</button>
           )}
           <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
@@ -233,19 +236,18 @@ function ShortcutHandler() {
 }
 
 /**
- * 耳机接管（原生 MediaSession 优先，Web MediaSession 兜底）：
- * 训练开始激活会话（可选暂停音乐），结束释放（音乐恢复）。
- * 播放/暂停键 = 语音记录；有待确认的智能添加时 = 确认写入；
- * 语音关闭时退化为打卡当前组。下一曲 = 下一动作，上一曲 = 撤销。
- * 识别文本先过指令解析（再来一组/加两点五公斤/撤销…）直接执行，
- * 动作句走 parseSmartAdd 弹确认卡，确认才写入。
+ * 耳机语音（原生 MediaSession 优先，Web MediaSession 兜底）：
+ * 训练中只接耳机播放/暂停键（双击）触发语音识别；
+ * 识别结果在屏幕上点确认，不用耳机确认，也不管其他媒体键。
+ * 识别文本先过指令解析（再来一组/加两点五公斤…）直接执行，
+ * 动作句走 parseSmartAdd 弹确认卡，点确认才写入。
  */
 function VoiceConfirmSheet({ parsed, onDone }: { parsed: SmartAdd; onDone: () => void }) {
   const app = useApp();
   return (
     <div>
       <h3 className="serif">语音识别到</h3>
-      <p className="muted">再按一次耳机播放键确认，或点下面按钮。说错了就关掉重说。</p>
+      <p className="muted">在屏幕上点确认写入。说错了就关掉重说。</p>
       <div className="toolconfirm">
         <b className="serif">{parsed.name}</b>
         <span>{parsed.sets} 组 × {parsed.reps} 次 @ {parsed.weight}kg</span>
@@ -271,14 +273,13 @@ function EarbudHandler() {
   // 训练开始/结束（或开关变化）激活/释放原生耳机会话
   useEffect(() => {
     const prefs = loadPrefs();
-    if (activeStartedAt !== null && prefs.earbudTakeover) {
-      void startEarbudSession(prefs.musicPauseResume);
+    if (activeStartedAt !== null && prefs.earbudVoice) {
+      void startEarbudSession();
       // 回前台重新激活会话抢回媒体键路由，并消费广播落队列的按键
       const onVisible = () => {
         if (document.visibilityState !== "visible") return;
-        const cur = loadPrefs();
-        if (!cur.earbudTakeover) return;
-        void startEarbudSession(cur.musicPauseResume);
+        if (!loadPrefs().earbudVoice) return;
+        void startEarbudSession();
         void consumePendingEarbudKey().then((a) => {
           if (a) window.dispatchEvent(new CustomEvent("earbud-pending-key", { detail: a }));
         });
@@ -294,30 +295,11 @@ function EarbudHandler() {
   }, [activeStartedAt]);
 
   useEffect(() => {
-    const handleKey = (action: "playPause" | "next" | "previous") => {
+    const handleKey = () => {
       const cur = ref.current;
-      const prefs = loadPrefs();
-      if (!prefs.earbudTakeover || !cur.state.active) return;
-      if (action === "next") { cur.advanceAfterFly(false); return; }
-      if (action === "previous") {
-        const msg = executeVoiceCommand(cur, { kind: "undo" });
-        if (msg) cur.toast(msg);
-        return;
-      }
-      // playPause：有待确认先确认
+      if (!loadPrefs().earbudVoice || !cur.state.active) return;
       if (pendingRef.current) {
-        const parsed = pendingRef.current;
-        pendingRef.current = null;
-        if (writeSmartAdd(cur, parsed, "active")) {
-          cur.toast(`「${parsed.name}」已写入`);
-          if (prefs.restSpeech) speak(`已写入${parsed.name}`);
-        }
-        cur.closeSheet();
-        return;
-      }
-      if (!prefs.voiceEnabled) {
-        const msg = executeVoiceCommand(cur, { kind: "check" });
-        if (msg) cur.toast(msg);
+        cur.toast("识别结果在屏幕上点确认");
         return;
       }
       if (listeningRef.current) return;
@@ -342,7 +324,7 @@ function EarbudHandler() {
               <VoiceConfirmSheet parsed={parsed} onDone={() => { pendingRef.current = null; }} />,
             );
             if (loadPrefs().restSpeech) {
-              speak(`识别到${parsed.name}${parsed.sets}组${parsed.reps}次${parsed.weight}公斤，再按播放键确认`);
+              speak(`识别到${parsed.name}${parsed.sets}组${parsed.reps}次${parsed.weight}公斤，请在屏幕上确认`);
             }
           } else {
             latest.toast(`没听懂「${heard}」，试试「卧推三组五次八十公斤」或「再来一组」`);
@@ -355,15 +337,10 @@ function EarbudHandler() {
     };
     const offNative = onEarbudKey(handleKey);
     const onPending = (e: Event) => {
-      const a = (e as CustomEvent<string>).detail;
-      if (a === "playPause" || a === "next" || a === "previous") handleKey(a);
+      if ((e as CustomEvent<string>).detail === "playPause") handleKey();
     };
     window.addEventListener("earbud-pending-key", onPending);
-    const offWeb = onMediaKey((a) => {
-      if (a === "nexttrack") handleKey("next");
-      else if (a === "previoustrack") handleKey("previous");
-      else handleKey("playPause");
-    });
+    const offWeb = onMediaKey(handleKey);
     return () => {
       offNative(); offWeb();
       window.removeEventListener("earbud-pending-key", onPending);
@@ -406,6 +383,7 @@ function Pages() {
       {page === "stats" && <StatsPage />}
       {page === "photos" && <PhotosPage />}
       {page === "tools" && <ToolsPage />}
+      {page === "history" && <HistoryPage />}
       </Suspense>
     </main>
   );
@@ -432,7 +410,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.3 · 数据只存在这台设备里
+          二十斤 v0.5.4 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

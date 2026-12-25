@@ -112,6 +112,14 @@ describe("prefs 默认值与容错", () => {
     expect(parsePrefs('{"coachMode":1}').coachMode).toBe("offline");
     expect(parsePrefs("{}").coachMode).toBe("offline");
   });
+  it("耳机语音单开关：默认开，旧三开关任一关着迁移为关", () => {
+    expect(DEFAULT_PREFS.earbudVoice).toBe(true);
+    expect(parsePrefs("{}").earbudVoice).toBe(true);
+    expect(parsePrefs('{"earbudVoice":false}').earbudVoice).toBe(false);
+    expect(parsePrefs('{"earbudTakeover":false}').earbudVoice).toBe(false);
+    expect(parsePrefs('{"voiceEnabled":false}').earbudVoice).toBe(false);
+    expect(parsePrefs('{"musicPauseResume":false}').earbudVoice).toBe(true);
+  });
   it("unit 只认 jin，其余都按 kg", () => {
     expect(parsePrefs('{"unit":"jin"}').unit).toBe("jin");
     expect(parsePrefs('{"unit":"kg"}').unit).toBe("kg");

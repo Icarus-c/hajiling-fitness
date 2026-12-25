@@ -719,7 +719,7 @@ export function HomePage() {
         </ExpandableCard>
       </div>
       {latestSession && (
-        <ExpandableCard label="最近一次训练" expandedContent={<LatestSessionExpanded session={latestSession} onHistory={() => go("settings")} />}>
+        <ExpandableCard label="最近一次训练" expandedContent={<LatestSessionExpanded session={latestSession} onHistory={() => go("history")} />}>
           <h3 className="serif">最近一次训练</h3>
           <p className="muted">
             {latestSession.date} · {latestSession.name} · 共{" "}

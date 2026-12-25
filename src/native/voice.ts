@@ -2,9 +2,9 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 
 /**
  * 语音/耳机能力（原生优先，Web 兜底）：
- * - 原生 EarbudVoicePlugin（Java 注入）：MediaSession 耳机媒体键、
- *   SpeechRecognizer 离线优先识别、TextToSpeech 中文播报、音频焦点
- *   暂停/恢复音乐。真机（小米 14 Pro + FreeBuds 5i）待验。
+ * - 原生 EarbudVoicePlugin（Java 注入）：MediaSession 只接耳机
+ *   播放/暂停键触发 SpeechRecognizer 离线优先识别，另有
+ *   TextToSpeech 中文播报。真机（小米 14 Pro + FreeBuds 5i）待验。
  * - Web 兜底：SpeechRecognition / speechSynthesis / MediaSession，
  *   网页预览与旧包降级，界面明示状态不静默失败。
  */
@@ -31,16 +31,19 @@ export interface VoiceStatus {
   recognizerPackage?: string;
   recognizerService?: string;
   recognizerIntentAvailable?: boolean;
+  listening?: boolean;
+  bluetoothScoOn?: boolean;
+  lastScoState?: string;
   lastRecognizerErrorCode?: number;
   lastRecognizerErrorAt?: number;
   lastRecognizerErrorStage?: string;
 }
 
-export type EarbudKeyAction = "playPause" | "next" | "previous";
+export type EarbudKeyAction = "playPause";
 
 interface EarbudVoicePlugin {
   getStatus(): Promise<VoiceStatus>;
-  startSession(options: { pauseMusic: boolean }): Promise<{ sessionActive: boolean; audioFocusHeld: boolean }>;
+  startSession(): Promise<{ sessionActive: boolean; audioFocusHeld: boolean }>;
   stopSession(): Promise<{ sessionActive: boolean }>;
   consumePendingKey(): Promise<{ action: string }>;
   listen(): Promise<{ text: string; offline: boolean }>;
@@ -84,18 +87,18 @@ export async function voiceStatus(): Promise<VoiceStatus> {
   }
 }
 
-/** 训练开始激活耳机接管（媒体键路由 + 可选暂停音乐）。 */
-export async function startEarbudSession(pauseMusic: boolean): Promise<boolean> {
+/** 训练开始激活耳机语音（只接播放/暂停键）。 */
+export async function startEarbudSession(): Promise<boolean> {
   if (!isNative()) return false;
   try {
-    const r = await EarbudVoice.startSession({ pauseMusic });
+    const r = await EarbudVoice.startSession();
     return r.sessionActive;
   } catch {
     return false;
   }
 }
 
-/** 训练结束释放耳机接管（放弃音频焦点，音乐一般自动恢复）。 */
+/** 训练结束释放耳机语音会话。 */
 export async function stopEarbudSession(): Promise<void> {
   if (!isNative()) return;
   try { await EarbudVoice.stopSession(); } catch { /* 旧包无插件 */ }
@@ -106,8 +109,7 @@ export async function consumePendingEarbudKey(): Promise<EarbudKeyAction | null>
   if (!isNative()) return null;
   try {
     const r = await EarbudVoice.consumePendingKey();
-    return r.action === "playPause" || r.action === "next" || r.action === "previous"
-      ? r.action : null;
+    return r.action === "playPause" ? r.action : null;
   } catch {
     return null;
   }
@@ -220,12 +222,12 @@ export function speak(text: string): boolean {
   }
 }
 
-export type MediaKeyAction = "play" | "pause" | "nexttrack" | "previoustrack";
+export type MediaKeyAction = "play" | "pause";
 
 /** 注册耳机/媒体键处理，返回注销函数；不支持时返回空操作。 */
 export function onMediaKey(handler: (a: MediaKeyAction) => void): () => void {
   if (!("mediaSession" in navigator)) return () => undefined;
-  const actions: MediaKeyAction[] = ["play", "pause", "nexttrack", "previoustrack"];
+  const actions: MediaKeyAction[] = ["play", "pause"];
   try {
     for (const a of actions) {
       navigator.mediaSession.setActionHandler(a, () => handler(a));

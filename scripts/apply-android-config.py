@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 8", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.3"', text)
+text = re.sub(r"versionCode \d+", "versionCode 9", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.4"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +47,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 8, versionName 0.5.3, signing from env, R8 shrink")
+print("android config applied: versionCode 9, versionName 0.5.4, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的三个类（岛/快捷方式插件
@@ -152,11 +152,16 @@ if "android.permission.POST_PROMOTED_NOTIFICATIONS" not in _mtext:
     _perms += '<uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />\n    '
 if "android.permission.RECORD_AUDIO" not in _mtext:
     _perms += '<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    '
-if "android.permission.FOREGROUND_SERVICE" not in _mtext:
+if "android.permission.MODIFY_AUDIO_SETTINGS" not in _mtext:
+    _perms += '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    '
+if 'android:name="android.permission.FOREGROUND_SERVICE"' not in _mtext:
     _perms += '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    '
-if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in _mtext:
+if 'android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"' not in _mtext:
     _perms += ('<uses-permission android:name='
                '"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    ')
+if 'android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"' not in _mtext:
+    _perms += ('<uses-permission android:name='
+               '"android.permission.FOREGROUND_SERVICE_MICROPHONE" />\n    ')
 if "android.speech.RecognitionService" not in _mtext:
     _queries = (
         "<queries>\n"
@@ -194,11 +199,48 @@ if "MediaButtonReceiver" not in _mtext:
         '                <action android:name="android.intent.action.MEDIA_BUTTON" />\n'
         '            </intent-filter>\n'
         '        </receiver>\n'
-        '        <service android:name=".EarbudMediaService"'
-        ' android:exported="false"'
-        ' android:foregroundServiceType="mediaPlayback" />\n'
     )
     _mtext = _mtext.replace("</application>", _media_xml + "    </application>", 1)
+# 前台服务同时承担媒体键路由与后台语音识别：旧版 Manifest 只有
+# mediaPlayback 时原地升级，已是组合类型时重复注入保持不变。
+_FGS_TYPE = "mediaPlayback|microphone"
+_service_match = re.search(
+    r'<service\b[^>]*android:name="'
+    r'(?:\.|com\.hajiling\.fitness\.)?EarbudMediaService"[^>]*>',
+    _mtext,
+)
+if _service_match is None:
+    _service_xml = (
+        '        <service android:name=".EarbudMediaService"'
+        ' android:exported="false"'
+        f' android:foregroundServiceType="{_FGS_TYPE}" />\n'
+    )
+    _mtext = _mtext.replace(
+        "</application>", _service_xml + "    </application>", 1)
+else:
+    _service_tag = _service_match.group(0)
+    if "android:foregroundServiceType=" in _service_tag:
+        _service_tag = re.sub(
+            r'android:foregroundServiceType="[^"]*"',
+            f'android:foregroundServiceType="{_FGS_TYPE}"',
+            _service_tag,
+            count=1,
+        )
+    elif _service_tag.endswith("/>"):
+        _service_tag = (
+            _service_tag[:-2].rstrip()
+            + f' android:foregroundServiceType="{_FGS_TYPE}" />'
+        )
+    else:
+        _service_tag = (
+            _service_tag[:-1].rstrip()
+            + f' android:foregroundServiceType="{_FGS_TYPE}">'
+        )
+    _mtext = (
+        _mtext[:_service_match.start()]
+        + _service_tag
+        + _mtext[_service_match.end():]
+    )
 if "android.app.shortcuts" not in _mtext:
     _shortcut_meta = (
         '            <meta-data android:name="android.app.shortcuts"'

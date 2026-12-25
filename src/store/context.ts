@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { AppState, ProgressPhoto, Routine, Settings } from "../core/types";
 import type { TimerState } from "./useRestTimer";
 
-export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings" | "muscle" | "tutorial" | "library" | "superset" | "stats" | "photos" | "tools";
+export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings" | "muscle" | "tutorial" | "library" | "superset" | "stats" | "photos" | "tools" | "history";
 
 export interface AppContextValue {
   state: AppState;

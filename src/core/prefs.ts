@@ -59,12 +59,8 @@ export interface Prefs {
   autoRest: boolean;
   /** 休息结束语音播报（TTS，默认关，工具页可开） */
   restSpeech: boolean;
-  /** 耳机接管：训练中媒体键控制语音记录/下一动作（默认开） */
-  earbudTakeover: boolean;
-  /** 训练开始暂停音乐、结束恢复（音频焦点，默认开） */
-  musicPauseResume: boolean;
-  /** 语音记录总开关（关则耳机键只打卡/跳动作，默认开） */
-  voiceEnabled: boolean;
+  /** 耳机语音：训练中双击耳机（播放/暂停键）触发语音识别（默认开） */
+  earbudVoice: boolean;
   /** 体重显示单位（数据仍按 kg 存） */
   unit: WeightUnit;
   /** 记一餐方式 */
@@ -123,9 +119,7 @@ export const DEFAULT_PREFS: Prefs = {
   islandNotification: true,
   autoRest: true,
   restSpeech: false,
-  earbudTakeover: true,
-  musicPauseResume: true,
-  voiceEnabled: true,
+  earbudVoice: true,
   unit: "kg",
   mealMode: "manual",
   coachMode: "offline",
@@ -193,9 +187,10 @@ export function parsePrefs(raw: string | null): Prefs {
     islandNotification: boolOr(o.islandNotification, DEFAULT_PREFS.islandNotification),
     autoRest: boolOr(o.autoRest, DEFAULT_PREFS.autoRest),
     restSpeech: boolOr(o.restSpeech, DEFAULT_PREFS.restSpeech),
-    earbudTakeover: boolOr(o.earbudTakeover, DEFAULT_PREFS.earbudTakeover),
-    musicPauseResume: boolOr(o.musicPauseResume, DEFAULT_PREFS.musicPauseResume),
-    voiceEnabled: boolOr(o.voiceEnabled, DEFAULT_PREFS.voiceEnabled),
+    // 旧版三开关合并：任一旧开关关着都视为耳机语音关，不擅自重新打开
+    earbudVoice: typeof o.earbudVoice === "boolean"
+      ? o.earbudVoice
+      : boolOr(o.earbudTakeover, true) && boolOr(o.voiceEnabled, true),
     unit: o.unit === "jin" ? "jin" : "kg",
     mealMode: o.mealMode === "photo" ? "photo" : "manual",
     coachMode: o.coachMode === "ai" ? "ai" : "offline",

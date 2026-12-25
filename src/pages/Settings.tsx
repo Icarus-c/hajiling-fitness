@@ -394,6 +394,18 @@ export function SettingsPage() {
     () => importSnapshotInfo()?.savedAt ?? null,
   );
   const s = state.settings;
+  const latestSession = state.sessions
+    .slice()
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0];
+  const latestExerciseNames = latestSession
+    ? [...new Set(latestSession.entries.map((entry) => entry.name).filter(Boolean))]
+    : [];
+  const latestExerciseSummary = latestExerciseNames.length
+    ? `${latestExerciseNames.slice(0, 3).join("/")}${latestExerciseNames.length > 3 ? ` 等${latestExerciseNames.length}个动作` : ""}`
+    : "暂无动作";
+  const latestHistorySub = latestSession
+    ? `${latestSession.date} · ${latestSession.name} · ${latestExerciseSummary}`
+    : "暂无";
 
   const patch = (p: Partial<Prefs>) => {
     const next = updatePrefs(p);
@@ -472,25 +484,11 @@ export function SettingsPage() {
               }
             });
           }} />
-        <Row label="耳机接管" sub="训练中耳机播放键语音记录/确认，下一曲下一动作，上一曲撤销">
+        <Row label="耳机语音" sub="训练中双击耳机开始语音识别，识别后在屏幕上确认">
           <Toggle
-            label="耳机接管"
-            on={prefs.earbudTakeover}
-            onChange={(v) => patch({ earbudTakeover: v })}
-          />
-        </Row>
-        <Row label="音乐暂停恢复" sub="开练暂停正在播的音乐，练完放弃音频焦点一般自动恢复">
-          <Toggle
-            label="音乐暂停恢复"
-            on={prefs.musicPauseResume}
-            onChange={(v) => patch({ musicPauseResume: v })}
-          />
-        </Row>
-        <Row label="语音记录" sub="关掉后耳机播放键只打卡当前组，不唤起识别">
-          <Toggle
-            label="语音记录"
-            on={prefs.voiceEnabled}
-            onChange={(v) => patch({ voiceEnabled: v })}
+            label="耳机语音"
+            on={prefs.earbudVoice}
+            onChange={(v) => patch({ earbudVoice: v })}
           />
         </Row>
         <Row label="休息结束播报" sub="休息计时结束语音提醒下一组（中文 TTS）">
@@ -513,7 +511,7 @@ export function SettingsPage() {
               .then(() => toast("已播报，耳机里听听"))
               .catch((e: unknown) => toast(e instanceof Error ? e.message : "播报失败"));
           }} />
-        <LinkRow label="语音与耳机状态" sub="识别服务、麦克风权限、耳机接管状态"
+        <LinkRow label="语音与耳机状态" sub="识别服务、麦克风权限、耳机语音状态"
           onClick={() => {
             void voiceStatus().then((s) => toast(voiceStatusHint(s)));
           }} />
@@ -681,25 +679,11 @@ export function SettingsPage() {
             导出 openGym 计划
           </button>
         </StackRow>
-        <StackRow label="历史记录" sub={state.sessions.length ? `共 ${state.sessions.length} 场训练` : undefined}>
-          {state.sessions.length === 0 ? (
-            <p className="muted">还没有训练记录。开练后这里是你的账本。</p>
-          ) : (
-            <ul className="ledger">
-              {state.sessions.slice().sort((a, b) => b.date.localeCompare(a.date)).map((s) => (
-                <li key={s.id}>
-                  <span>{s.date} · {s.name}</span>
-                  <span className="dots" />
-                  <span className="val">
-                    {s.entries.reduce(
-                      (a, e) => a + e.sets.filter((x) => x.done && !x.warmup).length, 0,
-                    )} 组
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </StackRow>
+        <LinkRow
+          label="历史记录"
+          sub={latestHistorySub}
+          onClick={() => go("history")}
+        />
         <input
           type="file"
           ref={fileRef}

@@ -149,7 +149,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (action === "page" || action === "parent") {
       const target = action === "page"
         ? navStackRef.current[navStackRef.current.length - 1]
-        : (pageRef.current === "tutorial" ? "settings"
+        : ((pageRef.current === "tutorial" || pageRef.current === "history") ? "settings"
           : ["muscle", "library", "superset", "stats", "photos", "tools"]
             .includes(pageRef.current) ? "more" : "home") as Page;
       if (action === "page") navStackRef.current = navStackRef.current.slice(0, -1);

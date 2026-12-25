@@ -228,7 +228,7 @@ JS 侧 `core/islandActions.ts` 三层防重复：队列内同 id 去重 →
   教练页减载与记忆、数据分析 e1RM 定点接入。
 - 新账本字段均可选（customExercises/measurements/coachMemories/
   settings.planMode），备份校验同步，旧备份可导。
-- 语音/耳机走原生 EarbudVoicePlugin（MediaSession 媒体键+Manifest MediaButtonReceiver+媒体播放前台服务 MediaStyle 通知+静音 AudioTrack 真实播放四层接管、按键诊断落盘设置状态入口可查最近键码/时间/来源、SpeechRecognizer 离线优先、TextToSpeech 中文播报、音频焦点暂停/恢复音乐），Web Speech/MediaSession 兜底；分享走
+- 语音/耳机走原生 EarbudVoicePlugin（MediaSession 媒体键+Manifest MediaButtonReceiver+mediaPlayback|microphone 前台服务 MediaStyle 通知+静音 AudioTrack 真实播放四层接管、按键诊断落盘设置状态入口可查最近键码/时间/来源、只接播放/暂停键触发 SpeechRecognizer 离线优先识别、TextToSpeech 中文播报），Web Speech/MediaSession 兜底；分享走
   Web Share files，均为系统能力降级：不支持时明示，文字/下载兜底。
 
 - TODO 下一版：应用内下载更新包（原生 DownloadManager+进度+拉起安装），不跳浏览器；更新数据源 raw 优先防 jsDelivr 缓存旧版。

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-describe("耳机键强化接管（真机双击/三击无反应修复）", () => {
+describe("耳机语音（只接双击播放/暂停键）", () => {
   const plugin = read("scripts/native/EarbudVoicePlugin.java");
   const receiver = read("scripts/native/MediaButtonReceiver.java");
   const service = read("scripts/native/EarbudMediaService.java");
@@ -16,12 +16,20 @@ describe("耳机键强化接管（真机双击/三击无反应修复）", () => 
     expect(apply).toContain(".MediaButtonReceiver");
   });
 
-  it("媒体播放前台服务 + MediaStyle 通知绑定会话 token", () => {
+  it("mediaPlayback|microphone 前台服务 + MediaStyle 通知绑定会话 token", () => {
     expect(service).toContain("FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK");
+    expect(service).toContain("FOREGROUND_SERVICE_TYPE_MICROPHONE");
+    expect(service).toContain("Manifest.permission.RECORD_AUDIO");
+    expect(service).toContain("foregroundServiceType |=");
     expect(service).toContain("setMediaSession(token)");
     expect(plugin).toContain("startForegroundService");
-    expect(apply).toContain('android:foregroundServiceType="mediaPlayback"');
+    expect(plugin).toContain("补上\n            // microphone 类型");
+    expect(apply).toContain('_FGS_TYPE = "mediaPlayback|microphone"');
     expect(apply).toContain("FOREGROUND_SERVICE_MEDIA_PLAYBACK");
+    expect(apply).toContain("FOREGROUND_SERVICE_MICROPHONE");
+    // 旧 Manifest 只有 mediaPlayback 时原地升级，不重复添加 service
+    expect(apply).toContain("_service_match = re.search(");
+    expect(apply).toContain("android:foregroundServiceType=");
   });
 
   it("静音真实播放 + STATE_PLAYING 周期刷新 + 每次启动重激活", () => {
@@ -31,9 +39,37 @@ describe("耳机键强化接管（真机双击/三击无反应修复）", () => 
     expect(plugin).toContain("mediaSession.setActive(true)");
   });
 
-  it("音频焦点不暂停音乐时也请求 MAY_DUCK 占路由", () => {
+  it("音频焦点只请求 MAY_DUCK 占路由，不暂停音乐", () => {
     expect(plugin).toContain("AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK");
-    expect(plugin).toContain("requestFocus(pauseMusic)");
+    expect(plugin).toContain("requestFocus()");
+    expect(plugin).not.toContain("pauseMusic");
+    expect(plugin).not.toMatch(/AUDIOFOCUS_GAIN_TRANSIENT(?!_MAY_DUCK)/);
+  });
+
+  it("只接播放/暂停键：无下一曲/上一曲映射、回调与通知按钮", () => {
+    for (const src of [plugin, service]) {
+      expect(src).not.toContain("KEYCODE_MEDIA_NEXT");
+      expect(src).not.toContain("KEYCODE_MEDIA_PREVIOUS");
+    }
+    expect(plugin).not.toContain("onSkipToNext");
+    expect(plugin).not.toContain("onSkipToPrevious");
+    expect(plugin).not.toContain("ACTION_SKIP_TO");
+    expect(service).toContain('"语音识别"');
+    expect(read("src/native/voice.ts")).not.toContain("nexttrack");
+    expect(read("src/native/voice.ts")).not.toContain("previoustrack");
+  });
+
+  it("设置只留一个耳机语音开关，确认走屏幕", () => {
+    const settings = read("src/pages/Settings.tsx");
+    expect(settings).toContain('label="耳机语音"');
+    expect(settings).not.toContain("音乐暂停恢复");
+    expect(settings).not.toContain('label="耳机接管"');
+    expect(settings).not.toContain('label="语音记录"');
+    const app = read("src/App.tsx");
+    expect(app).toContain("在屏幕上点确认写入");
+    expect(app).not.toContain("再按一次耳机播放键确认");
+    expect(app).not.toContain('handleKey("next")');
+    expect(app).not.toContain('handleKey("previous")');
   });
 
   it("按键诊断落盘并在状态入口显示最近键码/时间/来源", () => {
@@ -51,6 +87,18 @@ describe("耳机键强化接管（真机双击/三击无反应修复）", () => 
     expect(plugin).toContain("consumePendingKey");
     expect(plugin).toContain("120000");
     expect(read("src/App.tsx")).toContain("consumePendingEarbudKey");
+  });
+
+  it("单会话守卫 + SCO 等待重试 + 识别前释放焦点", () => {
+    expect(plugin).toContain("单会话并发守卫");
+    expect(plugin).toContain("listenGeneration");
+    expect(plugin).toContain("waitForBluetoothSco");
+    expect(plugin).toContain("ACTION_SCO_AUDIO_STATE_UPDATED");
+    expect(plugin).toContain("startBluetoothSco");
+    expect(plugin).toContain("releaseFocusForListen");
+    expect(plugin).toContain("abandonAudioFocusRequest(focusRequest)");
+    expect(plugin).toContain("restoreAudioAfterListen");
+    expect(apply).toContain("MODIFY_AUDIO_SETTINGS");
   });
 
   it("R8 keep 覆盖新原生类", () => {
