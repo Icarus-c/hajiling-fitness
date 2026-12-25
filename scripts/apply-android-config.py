@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 7", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.2"', text)
+text = re.sub(r"versionCode \d+", "versionCode 8", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.3"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +47,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 7, versionName 0.5.2, signing from env, R8 shrink")
+print("android config applied: versionCode 8, versionName 0.5.3, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的三个类（岛/快捷方式插件
@@ -59,6 +59,8 @@ _KEEP_RULES = """
 -keep class com.hajiling.fitness.IslandPlugin { *; }
 -keep class com.hajiling.fitness.ShortcutPlugin { *; }
 -keep class com.hajiling.fitness.EarbudVoicePlugin { *; }
+-keep class com.hajiling.fitness.MediaButtonReceiver { *; }
+-keep class com.hajiling.fitness.EarbudMediaService { *; }
 -keep class com.hajiling.fitness.IslandActionReceiver { *; }
 # Capacitor 插件方法/权限回调靠注解反射发现
 -keep @interface com.getcapacitor.annotation.** { *; }
@@ -137,6 +139,8 @@ _SHORTCUT_JAVA = (_NATIVE / "ShortcutPlugin.java").read_text()
 (_java_dir / "ShortcutPlugin.java").write_text(_SHORTCUT_JAVA.strip() + "\n")
 _EARBUD_JAVA = (_NATIVE / "EarbudVoicePlugin.java").read_text()
 (_java_dir / "EarbudVoicePlugin.java").write_text(_EARBUD_JAVA.strip() + "\n")
+for _extra in ("MediaButtonReceiver.java", "EarbudMediaService.java"):
+    (_java_dir / _extra).write_text((_NATIVE / _extra).read_text().strip() + "\n")
 
 _manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
 _mtext = _manifest.read_text()
@@ -148,6 +152,11 @@ if "android.permission.POST_PROMOTED_NOTIFICATIONS" not in _mtext:
     _perms += '<uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />\n    '
 if "android.permission.RECORD_AUDIO" not in _mtext:
     _perms += '<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    '
+if "android.permission.FOREGROUND_SERVICE" not in _mtext:
+    _perms += '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    '
+if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in _mtext:
+    _perms += ('<uses-permission android:name='
+               '"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    ')
 if "android.speech.RecognitionService" not in _mtext:
     _queries = (
         "<queries>\n"
@@ -160,6 +169,11 @@ if "android.speech.RecognitionService" not in _mtext:
         "    </queries>\n    "
     )
     _mtext = _mtext.replace("<application", _queries + "<application", 1)
+if "android.speech.action.RECOGNIZE_SPEECH" not in _mtext:
+    _rq = ("<queries>\n        <intent>\n"
+           '            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />\n'
+           "        </intent>\n    </queries>\n    ")
+    _mtext = _mtext.replace("<application", _rq + "<application", 1)
 if _perms:
     _mtext = _mtext.replace("<application", _perms + "\n    <application", 1)
 if "IslandActionReceiver" not in _mtext:
@@ -172,6 +186,19 @@ if "IslandActionReceiver" not in _mtext:
         '        </receiver>\n'
     )
     _mtext = _mtext.replace("</application>", _receiver_xml + "    </application>", 1)
+if "MediaButtonReceiver" not in _mtext:
+    _media_xml = (
+        '        <receiver android:name=".MediaButtonReceiver"'
+        ' android:exported="true">\n'
+        '            <intent-filter android:priority="1000">\n'
+        '                <action android:name="android.intent.action.MEDIA_BUTTON" />\n'
+        '            </intent-filter>\n'
+        '        </receiver>\n'
+        '        <service android:name=".EarbudMediaService"'
+        ' android:exported="false"'
+        ' android:foregroundServiceType="mediaPlayback" />\n'
+    )
+    _mtext = _mtext.replace("</application>", _media_xml + "    </application>", 1)
 if "android.app.shortcuts" not in _mtext:
     _shortcut_meta = (
         '            <meta-data android:name="android.app.shortcuts"'

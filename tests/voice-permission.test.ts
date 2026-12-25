@@ -38,3 +38,20 @@ describe("麦克风权限状态", () => {
     expect(card).toContain("await refreshStatus()");
   });
 });
+
+describe("Toast 避岛与识别兜底", () => {
+  it("toast 顶部偏移避开灵动岛区", () => {
+    const css = read("src/styles/01-tokens-base.css");
+    expect(css).toContain("top:calc(max(env(safe-area-inset-top,0px),34px) + 88px)");
+  });
+  it("识别三段兜底且错误码透传", () => {
+    const java = read("scripts/native/EarbudVoicePlugin.java");
+    expect(java).toContain("runRecognizerIntent()");
+    expect(java).toContain("recognizerIntentCallback");
+    expect(java).toContain("recordRecognizerError(error, stageName())");
+    expect(java).toContain('result.put("recognizerPackage"');
+    expect(java).toContain('result.put("lastRecognizerErrorCode"');
+    expect(read("src/components/SmartAdd.tsx")).toContain("最近识别错误码");
+    expect(read("scripts/apply-android-config.py")).toContain("android.speech.action.RECOGNIZE_SPEECH");
+  });
+});

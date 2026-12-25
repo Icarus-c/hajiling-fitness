@@ -43,7 +43,7 @@ const ToolsPage = lazy(() =>
 import { AppProvider, useApp, type Page } from "./store";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
-  listenOnce, onEarbudKey, onMediaKey, speak, startEarbudSession, stopEarbudSession,
+  consumePendingEarbudKey, listenOnce, onEarbudKey, onMediaKey, speak, startEarbudSession, stopEarbudSession,
 } from "./native/voice";
 import { parseSmartAdd, type SmartAdd } from "./core/p2";
 import { parseVoiceCommand } from "./core/voiceCommand";
@@ -273,7 +273,21 @@ function EarbudHandler() {
     const prefs = loadPrefs();
     if (activeStartedAt !== null && prefs.earbudTakeover) {
       void startEarbudSession(prefs.musicPauseResume);
-      return () => { void stopEarbudSession(); };
+      // 回前台重新激活会话抢回媒体键路由，并消费广播落队列的按键
+      const onVisible = () => {
+        if (document.visibilityState !== "visible") return;
+        const cur = loadPrefs();
+        if (!cur.earbudTakeover) return;
+        void startEarbudSession(cur.musicPauseResume);
+        void consumePendingEarbudKey().then((a) => {
+          if (a) window.dispatchEvent(new CustomEvent("earbud-pending-key", { detail: a }));
+        });
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      return () => {
+        document.removeEventListener("visibilitychange", onVisible);
+        void stopEarbudSession();
+      };
     }
     void stopEarbudSession();
     return undefined;
@@ -340,12 +354,20 @@ function EarbudHandler() {
         .finally(() => { listeningRef.current = false; });
     };
     const offNative = onEarbudKey(handleKey);
+    const onPending = (e: Event) => {
+      const a = (e as CustomEvent<string>).detail;
+      if (a === "playPause" || a === "next" || a === "previous") handleKey(a);
+    };
+    window.addEventListener("earbud-pending-key", onPending);
     const offWeb = onMediaKey((a) => {
       if (a === "nexttrack") handleKey("next");
       else if (a === "previoustrack") handleKey("previous");
       else handleKey("playPause");
     });
-    return () => { offNative(); offWeb(); };
+    return () => {
+      offNative(); offWeb();
+      window.removeEventListener("earbud-pending-key", onPending);
+    };
   }, []);
   return null;
 }
@@ -410,7 +432,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.2 · 数据只存在这台设备里
+          二十斤 v0.5.3 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

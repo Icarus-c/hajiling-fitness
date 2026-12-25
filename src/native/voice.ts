@@ -18,6 +18,22 @@ export interface VoiceStatus {
   audioFocusHeld: boolean;
   ttsReady: boolean;
   ttsChinese: boolean;
+  /** 耳机键诊断（原生落盘，旧包缺失） */
+  fgsStarted?: boolean;
+  silentPlayback?: boolean;
+  sessionStartedAt?: number;
+  lastFocusResult?: number;
+  lastKeyAt?: number;
+  lastKeyCode?: number;
+  lastKeyAction?: string;
+  lastKeySource?: string;
+  keyEventCount?: number;
+  recognizerPackage?: string;
+  recognizerService?: string;
+  recognizerIntentAvailable?: boolean;
+  lastRecognizerErrorCode?: number;
+  lastRecognizerErrorAt?: number;
+  lastRecognizerErrorStage?: string;
 }
 
 export type EarbudKeyAction = "playPause" | "next" | "previous";
@@ -26,6 +42,7 @@ interface EarbudVoicePlugin {
   getStatus(): Promise<VoiceStatus>;
   startSession(options: { pauseMusic: boolean }): Promise<{ sessionActive: boolean; audioFocusHeld: boolean }>;
   stopSession(): Promise<{ sessionActive: boolean }>;
+  consumePendingKey(): Promise<{ action: string }>;
   listen(): Promise<{ text: string; offline: boolean }>;
   stopListening(): Promise<void>;
   speak(options: { text: string }): Promise<{ spoken: boolean; chinese: boolean }>;
@@ -82,6 +99,18 @@ export async function startEarbudSession(pauseMusic: boolean): Promise<boolean> 
 export async function stopEarbudSession(): Promise<void> {
   if (!isNative()) return;
   try { await EarbudVoice.stopSession(); } catch { /* 旧包无插件 */ }
+}
+
+/** 消费进程不在时媒体按钮广播落队列的按键（2 分钟内有效）。 */
+export async function consumePendingEarbudKey(): Promise<EarbudKeyAction | null> {
+  if (!isNative()) return null;
+  try {
+    const r = await EarbudVoice.consumePendingKey();
+    return r.action === "playPause" || r.action === "next" || r.action === "previous"
+      ? r.action : null;
+  } catch {
+    return null;
+  }
 }
 
 export function onEarbudKey(handler: (a: EarbudKeyAction) => void): () => void {

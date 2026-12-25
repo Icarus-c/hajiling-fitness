@@ -228,8 +228,9 @@ JS 侧 `core/islandActions.ts` 三层防重复：队列内同 id 去重 →
   教练页减载与记忆、数据分析 e1RM 定点接入。
 - 新账本字段均可选（customExercises/measurements/coachMemories/
   settings.planMode），备份校验同步，旧备份可导。
-- 语音/耳机走原生 EarbudVoicePlugin（MediaSession 媒体键、SpeechRecognizer 离线优先、TextToSpeech 中文播报、音频焦点暂停/恢复音乐），Web Speech/MediaSession 兜底；分享走
+- 语音/耳机走原生 EarbudVoicePlugin（MediaSession 媒体键+Manifest MediaButtonReceiver+媒体播放前台服务 MediaStyle 通知+静音 AudioTrack 真实播放四层接管、按键诊断落盘设置状态入口可查最近键码/时间/来源、SpeechRecognizer 离线优先、TextToSpeech 中文播报、音频焦点暂停/恢复音乐），Web Speech/MediaSession 兜底；分享走
   Web Share files，均为系统能力降级：不支持时明示，文字/下载兜底。
 
 - TODO 下一版：应用内下载更新包（原生 DownloadManager+进度+拉起安装），不跳浏览器；更新数据源 raw 优先防 jsDelivr 缓存旧版。
 - 返回键：App 内导航栈（core/navigation 纯逻辑）——本地弹层（展开卡/引导/向导/详情，useBackHandler 注册）→ sheet 栈 → 页面栈 → 兜底父页 → 首页双击退出（提示+2 秒窗）；原生 @capacitor/app backButton，网页 history 哨兵+popstate 同步。
+- TODO 12-28 Supabase+存储迁移做完且真机没问题后，重写使用教程。

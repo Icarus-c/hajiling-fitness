@@ -114,6 +114,20 @@ export function voiceStatusHint(s: VoiceStatus | null): string {
   const parts = [s.onDeviceAvailable ? "离线识别可用" : "系统识别（可能联网）"];
   parts.push(s.micPermission ? "麦克风已授权" : "麦克风未授权，点语音时会申请");
   if (s.sessionActive) parts.push("耳机接管中");
+  if (s.recognizerPackage) parts.push(`识别服务 ${s.recognizerPackage}`);
+  parts.push(s.recognizerIntentAvailable ? "系统识别界面兜底可用" : "系统识别界面不可用");
+  if (s.lastRecognizerErrorCode) {
+    parts.push(`最近识别错误码 ${s.lastRecognizerErrorCode}（${s.lastRecognizerErrorStage || "?"}）`);
+  }
+  if (s.lastKeyAt) {
+    const t = new Date(s.lastKeyAt);
+    const hh = String(t.getHours()).padStart(2, "0");
+    const mm = String(t.getMinutes()).padStart(2, "0");
+    const ss = String(t.getSeconds()).padStart(2, "0");
+    parts.push(`最近耳机键 ${hh}:${mm}:${ss} 键码${s.lastKeyCode ?? "?"} ${s.lastKeyAction || "未识别"}（${s.lastKeySource || "?"}，共${s.keyEventCount ?? 0}次）`);
+  } else if (s.native) {
+    parts.push("还没收到过耳机键（训练中双击后回来查这里）");
+  }
   return parts.join(" · ");
 }
 
