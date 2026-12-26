@@ -16,14 +16,18 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(apply).toContain(".MediaButtonReceiver");
   });
 
-  it("mediaPlayback|microphone 前台服务 + MediaStyle 通知绑定会话 token", () => {
+  it("mediaPlayback|microphone 前台服务 + 普通低重要性通知无媒体大卡", () => {
     expect(service).toContain("FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK");
     expect(service).toContain("FOREGROUND_SERVICE_TYPE_MICROPHONE");
     expect(service).toContain("Manifest.permission.RECORD_AUDIO");
     expect(service).toContain("foregroundServiceType |=");
-    expect(service).toContain("setMediaSession(token)");
-    // 锁屏隐藏媒体大卡，但保留 MediaStyle 会话绑定保耳机键路由
+    // 去掉 MediaStyle：HyperOS 忽略 VISIBILITY_SECRET 仍出锁屏大卡
+    expect(service).not.toContain("Notification.MediaStyle");
+    expect(service).not.toContain("setMediaSession");
+    expect(service).toContain("IMPORTANCE_LOW");
+    expect(service).toContain("Notification.PRIORITY_LOW");
     expect(service).toContain("Notification.VISIBILITY_SECRET");
+    expect(read("src/components/SmartAdd.tsx")).toContain("无媒体大卡模式");
     expect(service).not.toContain("VISIBILITY_PUBLIC");
     expect(plugin).toContain("startForegroundService");
     expect(plugin).toContain("补上\n            // microphone 类型");

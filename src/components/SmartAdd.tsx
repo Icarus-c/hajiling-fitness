@@ -208,7 +208,7 @@ export function voiceStatusHint(s: VoiceStatus | null): string {
   if (!s.recognizerAvailable) return "这台设备没有语音识别服务，文字版照常可用。";
   const parts = [s.onDeviceAvailable ? "离线识别可用" : "系统识别（可能联网）"];
   parts.push(s.micPermission ? "麦克风已授权" : "麦克风未授权，点语音时会申请");
-  if (s.sessionActive) parts.push("耳机语音已开启");
+  if (s.sessionActive) parts.push("耳机语音已开启（无媒体大卡模式，双击无反应先查下方最近耳机键）");
   if (s.recognizerPackage) parts.push(`识别服务 ${s.recognizerPackage}`);
   parts.push(s.recognizerIntentAvailable ? "系统识别界面兜底可用" : "系统识别界面不可用");
   if (s.lastScoState) parts.push(`蓝牙麦克风通道 ${s.bluetoothScoOn ? "已连接" : s.lastScoState}`);

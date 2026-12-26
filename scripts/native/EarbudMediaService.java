@@ -10,7 +10,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
-import android.media.session.MediaSession;
 import android.os.Build;
 import android.os.IBinder;
 import android.view.KeyEvent;
@@ -21,13 +20,13 @@ import android.view.KeyEvent;
  * 为什么需要：蓝牙耳机媒体键的系统路由优先给「有媒体通知的前台服务
  * 会话」。只有裸 MediaSession（无通知、无真实播放）时，小米 HyperOS
  * 真机上双击完全无反应——键被派给了上一个音乐 App 或直接丢弃。
- * 本服务发一条 MediaStyle 通知绑定插件的 MediaSession token，
- * 让系统把本会话认定为当前媒体会话；通知上的按钮也走同一条
- * MediaButtonReceiver 通道。训练结束插件 stopService 释放。
- * 通知不能整条去掉：前台服务必须有通知，MediaStyle+token 也是
- * HyperOS 把耳机键路由给本会话的关键一层；但锁屏上不需要它，
- * 故 VISIBILITY_SECRET 隐藏锁屏媒体大卡，通知栏里仍是低重要性
- * 小通知，耳机路由不受影响（待真机复验双击）。
+ * 原先发 MediaStyle 通知绑定会话 token，但 HyperOS 忽略
+ * VISIBILITY_SECRET，锁屏仍出媒体大卡。现改为普通低重要性
+ * 通知（无 MediaStyle、不绑 token）：前台服务通知义务满足，
+ * 耳机键路由靠 MediaSession 本身 + 静音真实播放 + 音频焦点 +
+ * MediaButtonReceiver 接收器四层。风险：少了媒体通知这一层，
+ * 个别 ROM 可能把双击派回音乐 App；状态页有提示，真机双击
+ * 无反应时先查状态页最近耳机键记录。通知按钮仍走接收器通道。
  *
  * microphone 类型用于耳机触发时 App 可能不在前台的语音识别，避免
  * Android 后台录音限制拦截。Android 14 起启动 microphone 类型前台
@@ -46,10 +45,7 @@ public class EarbudMediaService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        MediaSession.Token token = intent == null
-            ? null
-            : intent.getParcelableExtra(EXTRA_TOKEN);
-        Notification notification = buildNotification(token);
+        Notification notification = buildNotification();
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 int foregroundServiceType =
@@ -75,7 +71,7 @@ public class EarbudMediaService extends Service {
         return START_NOT_STICKY;
     }
 
-    private Notification buildNotification(MediaSession.Token token) {
+    private Notification buildNotification() {
         NotificationManager manager =
             (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null && Build.VERSION.SDK_INT >= 26) {
@@ -101,15 +97,11 @@ public class EarbudMediaService extends Service {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-            // 锁屏不显示媒体大卡（训练进度看岛通知那张就够）；
-            // 通知栏下拉仍可见，MediaStyle 会话绑定保持不变。
+            .setPriority(Notification.PRIORITY_LOW)
+            // 普通通知 + SECRET：锁屏不显示，通知栏下拉可见。
             .setVisibility(Notification.VISIBILITY_SECRET)
             .addAction(android.R.drawable.ic_media_pause, "语音识别",
                 keyIntent(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 2));
-        Notification.MediaStyle style = new Notification.MediaStyle()
-            .setShowActionsInCompactView(0);
-        if (token != null) style.setMediaSession(token);
-        builder.setStyle(style);
         return builder.build();
     }
 

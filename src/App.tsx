@@ -486,7 +486,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.6 · 数据只存在这台设备里
+          二十斤 v0.5.7 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

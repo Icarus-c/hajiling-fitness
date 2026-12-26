@@ -53,7 +53,7 @@ import java.util.Locale;
  * stopSession 释放。真机（小米 HyperOS + FreeBuds 5i）验证裸会话
  * 收不到耳机双击，强化接管四层：①Manifest MediaButtonReceiver
  * + setMediaButtonReceiver 绑定；②mediaPlayback|microphone 前台
- * 服务发 MediaStyle 通知绑定会话 token（microphone 防后台录音拦截）；
+ * 服务发普通低重要性通知（无媒体大卡，microphone 防后台录音拦截）；
  * ③静音 AudioTrack 真实播放占住媒体路由；
  * ④播放状态 STATE_PLAYING + 周期刷新保持会话「最近活跃」。
  * 只接播放/暂停/耳机钩键 -> earbudKey(playPause)，JS 侧只用它
@@ -328,7 +328,7 @@ public class EarbudVoicePlugin extends Plugin {
         }
     }
 
-    /** mediaPlayback|microphone 前台服务 + MediaStyle 通知绑定会话。 */
+    /** mediaPlayback|microphone 前台服务 + 普通通知（无 MediaStyle 大卡）。 */
     private void startMediaService() {
         try {
             Intent intent = new Intent(getContext(), EarbudMediaService.class);

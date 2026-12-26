@@ -2,7 +2,7 @@ import { TEMPLATES } from "./templates";
 import type { AppState, Routine } from "./types";
 import { ymd } from "./format";
 
-export const APP_VERSION = "0.5.6";
+export const APP_VERSION = "0.5.7";
 
 export const EX_NAMES: Record<string, string> = {
   "0043": "杠铃深蹲", "0025": "杠铃卧推", "0027": "杠铃划船", "0426": "哑铃站姿推举",
