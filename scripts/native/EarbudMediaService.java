@@ -24,6 +24,10 @@ import android.view.KeyEvent;
  * 本服务发一条 MediaStyle 通知绑定插件的 MediaSession token，
  * 让系统把本会话认定为当前媒体会话；通知上的按钮也走同一条
  * MediaButtonReceiver 通道。训练结束插件 stopService 释放。
+ * 通知不能整条去掉：前台服务必须有通知，MediaStyle+token 也是
+ * HyperOS 把耳机键路由给本会话的关键一层；但锁屏上不需要它，
+ * 故 VISIBILITY_SECRET 隐藏锁屏媒体大卡，通知栏里仍是低重要性
+ * 小通知，耳机路由不受影响（待真机复验双击）。
  *
  * microphone 类型用于耳机触发时 App 可能不在前台的语音识别，避免
  * Android 后台录音限制拦截。Android 14 起启动 microphone 类型前台
@@ -95,7 +99,11 @@ public class EarbudMediaService extends Service {
             .setContentText("双击耳机开始语音识别")
             .setContentIntent(contentIntent)
             .setOngoing(true)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            // 锁屏不显示媒体大卡（训练进度看岛通知那张就够）；
+            // 通知栏下拉仍可见，MediaStyle 会话绑定保持不变。
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .addAction(android.R.drawable.ic_media_pause, "语音识别",
                 keyIntent(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 2));
         Notification.MediaStyle style = new Notification.MediaStyle()

@@ -48,8 +48,8 @@ import {
   consumePendingEarbudKey, listenOnce, onEarbudKey, onMediaKey, speak, startEarbudSession, stopEarbudSession,
 } from "./native/voice";
 import { parseSmartAdd, type SmartAdd } from "./core/p2";
-import { parseVoiceCommand } from "./core/voiceCommand";
-import { executeVoiceCommand, writeSmartAdd } from "./components/SmartAdd";
+import { parseFinishConfirm, parseVoiceCommand, resolveFinishConfirm } from "./core/voiceCommand";
+import { executeVoiceCommand, finishExerciseNow, writeSmartAdd } from "./components/SmartAdd";
 
 const PAGE_TITLES: Partial<Record<Page, string>> = {
   plan: "训练计划",
@@ -262,6 +262,22 @@ function VoiceConfirmSheet({ parsed, onDone }: { parsed: SmartAdd; onDone: () =>
   );
 }
 
+function FinishConfirmSheet({ remaining, onPick }: {
+  remaining: number;
+  onPick: (mode: "all" | "skipOnly") => void;
+}) {
+  return (
+    <div>
+      <h3 className="serif">还剩 {remaining} 组</h3>
+      <p className="muted">说「全部打卡」或「只切下一个」，也可以点下面按钮。听不清默认只切下一个。</p>
+      <div className="toolconfirm">
+        <button className="btn redbtn" onClick={() => onPick("all")}>剩余组全部打卡</button>
+        <button className="btn ghost" onClick={() => onPick("skipOnly")}>只切下一个</button>
+      </div>
+    </div>
+  );
+}
+
 function EarbudHandler() {
   const app = useApp();
   const ref = useRef(app);
@@ -337,10 +353,43 @@ function EarbudHandler() {
           const latest = ref.current;
           const cmd = parseVoiceCommand(heard);
           if (cmd) {
-            const msg = executeVoiceCommand(latest, cmd);
-            if (msg) {
-              latest.toast(msg);
-              if (loadPrefs().restSpeech) speak(msg);
+            const res = executeVoiceCommand(latest, cmd);
+            if (res?.confirmRemaining) {
+              // 剩多组：TTS 提问后自动聆听，屏幕按钮兜底；
+              // 听不清/超时默认只切换，不误记多组。
+              let settled = false;
+              const pick = (mode: "all" | "skipOnly", defaulted = false) => {
+                if (settled) return;
+                settled = true;
+                const cur = ref.current;
+                const msg = finishExerciseNow(cur, mode);
+                cur.closeSheet();
+                cur.toast(msg);
+                if (loadPrefs().restSpeech) {
+                  speak(defaulted ? `没听清，只切下一个。${msg}` : msg);
+                }
+              };
+              latest.openSheet(
+                <FinishConfirmSheet remaining={res.confirmRemaining} onPick={pick} />,
+              );
+              if (loadPrefs().restSpeech) speak(res.msg);
+              window.setTimeout(() => {
+                if (settled) return;
+                listeningRef.current = true;
+                const timeout = new Promise<null>((r) =>
+                  window.setTimeout(() => r(null), 8000));
+                void Promise.race([listenOnce().catch(() => null), timeout])
+                  .then((answer) => {
+                    const resolved = resolveFinishConfirm(
+                      answer ? parseFinishConfirm(answer) : null,
+                    );
+                    pick(resolved.action, resolved.defaulted);
+                  })
+                  .finally(() => { listeningRef.current = false; });
+              }, loadPrefs().restSpeech ? 2600 : 300);
+            } else if (res) {
+              latest.toast(res.msg);
+              if (loadPrefs().restSpeech) speak(res.msg);
             }
             return;
           }
@@ -437,7 +486,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.5 · 数据只存在这台设备里
+          二十斤 v0.5.6 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

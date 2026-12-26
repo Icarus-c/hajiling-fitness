@@ -34,6 +34,10 @@ export interface AppContextValue {
   timerPlus: () => void;
   timerSkip: () => void;
   timerPauseToggle: () => void;
+  /** 语音指令用：启动/重置休息、延长休息、结束休息。 */
+  startRest: (sec: number, label?: string | null) => void;
+  restPlusBy: (sec: number) => void;
+  stopRest: () => void;
   latestWeight: number;
   proteinToday: number;
   startWorkout: (routineId: string) => void;

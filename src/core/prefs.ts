@@ -57,7 +57,7 @@ export interface Prefs {
   islandNotification: boolean;
   /** 休息时长按动作自动（复合150-180/孤立90，默认开；关则用全局组间休息秒数） */
   autoRest: boolean;
-  /** 休息结束语音播报（TTS，默认关，工具页可开） */
+  /** 简洁播报（TTS，默认开）：休息剩10秒预告、结束报开始、切换报动作名 */
   restSpeech: boolean;
   /** 耳机语音：训练中双击耳机（播放/暂停键）触发语音识别（默认开） */
   earbudVoice: boolean;
@@ -118,7 +118,7 @@ export const DEFAULT_PREFS: Prefs = {
   workoutReminderTime: "17:00",
   islandNotification: true,
   autoRest: true,
-  restSpeech: false,
+  restSpeech: true,
   earbudVoice: true,
   unit: "kg",
   mealMode: "manual",

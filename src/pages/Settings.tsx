@@ -493,9 +493,9 @@ export function SettingsPage() {
             onChange={(v) => patch({ earbudVoice: v })}
           />
         </Row>
-        <Row label="休息结束播报" sub="休息计时结束语音提醒下一组（中文 TTS）">
+        <Row label="简洁播报" sub="休息剩10秒预告下一组、结束报开始、切换报动作名；音乐只压低不暂停">
           <Toggle
-            label="休息结束播报"
+            label="简洁播报"
             on={prefs.restSpeech}
             onChange={(v) => patch({ restSpeech: v })}
           />

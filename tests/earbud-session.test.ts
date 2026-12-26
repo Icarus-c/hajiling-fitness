@@ -22,6 +22,9 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(service).toContain("Manifest.permission.RECORD_AUDIO");
     expect(service).toContain("foregroundServiceType |=");
     expect(service).toContain("setMediaSession(token)");
+    // 锁屏隐藏媒体大卡，但保留 MediaStyle 会话绑定保耳机键路由
+    expect(service).toContain("Notification.VISIBILITY_SECRET");
+    expect(service).not.toContain("VISIBILITY_PUBLIC");
     expect(plugin).toContain("startForegroundService");
     expect(plugin).toContain("补上\n            // microphone 类型");
     expect(apply).toContain('_FGS_TYPE = "mediaPlayback|microphone"');

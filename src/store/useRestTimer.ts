@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelRestNotification, scheduleRestNotification, vibrateRestDone,
 } from "../native/feedback";
@@ -16,7 +16,11 @@ export interface TimerState {
 }
 
 /** 组间休息计时：倒计时 tick、+15S、暂停/继续、跳过，结束震动+toast。 */
-export function useRestTimer(toast: (msg: string) => void) {
+export function useRestTimer(
+  toast: (msg: string) => void,
+  /** 休息剩 10 秒预告文案（简洁播报）；返回 null 则只报秒数。 */
+  restCue?: () => string | null,
+) {
   const [timer, setTimer] = useState<TimerState | null>(null);
 
   const stopTimer = useCallback(() => {
@@ -29,6 +33,7 @@ export function useRestTimer(toast: (msg: string) => void) {
     void scheduleRestNotification(sec);
   }, []);
 
+  const warnedForRef = useRef(0);
   const timerEndAt = timer?.endAt;
   const timerPaused = timer?.paused;
   useEffect(() => {
@@ -40,14 +45,18 @@ export function useRestTimer(toast: (msg: string) => void) {
         window.clearInterval(int);
         setTimer(null);
         toast("休息结束，开始下一组");
-        if (loadPrefs().restSpeech) speak("休息结束，开始下一组");
+        if (loadPrefs().restSpeech) speak("开始");
         void vibrateRestDone();
       } else {
+        if (left <= 10 && warnedForRef.current !== endAt && loadPrefs().restSpeech) {
+          warnedForRef.current = endAt;
+          speak(restCue?.() ?? "10秒后开始下一组");
+        }
         setTimer((t) => (t ? { ...t, leftSec: left } : t));
       }
     }, 500);
     return () => window.clearInterval(int);
-  }, [timerEndAt, timerPaused, toast]);
+  }, [timerEndAt, timerPaused, toast, restCue]);
 
   const timerPlus = useCallback(() => {
     setTimer((t) => {
@@ -58,6 +67,16 @@ export function useRestTimer(toast: (msg: string) => void) {
       const endAt = t.endAt + 15000;
       void scheduleRestNotification(Math.max(1, Math.round((endAt - Date.now()) / 1000)));
       return { ...t, endAt, leftSec: Math.round((endAt - Date.now()) / 1000), totalSec: t.totalSec + 15 };
+    });
+  }, []);
+
+  const timerPlusBy = useCallback((sec: number) => {
+    setTimer((t) => {
+      if (!t) return t;
+      if (t.paused) return { ...t, leftSec: t.leftSec + sec, totalSec: t.totalSec + sec };
+      const endAt = t.endAt + sec * 1000;
+      void scheduleRestNotification(Math.max(1, Math.round((endAt - Date.now()) / 1000)));
+      return { ...t, endAt, leftSec: Math.round((endAt - Date.now()) / 1000), totalSec: t.totalSec + sec };
     });
   }, []);
 
@@ -76,5 +95,5 @@ export function useRestTimer(toast: (msg: string) => void) {
     });
   }, []);
 
-  return { timer, startTimer, stopTimer, timerPlus, timerPauseToggle };
+  return { timer, startTimer, stopTimer, timerPlus, timerPlusBy, timerPauseToggle };
 }

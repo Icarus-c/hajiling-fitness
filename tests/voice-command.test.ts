@@ -40,3 +40,48 @@ describe("parseVoiceCommand", () => {
     expect(parseVoiceCommand("")).toBeNull();
   });
 });
+
+import {
+  decideFinishExercise, parseDurationSec, parseFinishConfirm, resolveFinishConfirm,
+} from "../src/core/voiceCommand";
+
+describe("语音指令扩展", () => {
+  it("做这一组/这个动作做完了", () => {
+    expect(parseVoiceCommand("做这一组")).toEqual({ kind: "startSet" });
+    expect(parseVoiceCommand("开始记录")).toEqual({ kind: "startSet" });
+    expect(parseVoiceCommand("这个动作做完了")).toEqual({ kind: "finishExercise" });
+    expect(parseVoiceCommand("这一组做完了")).toEqual({ kind: "check" });
+  });
+  it("休息时长与多歇", () => {
+    expect(parseVoiceCommand("休息一下")).toEqual({ kind: "rest" });
+    expect(parseVoiceCommand("休息两分钟")).toEqual({ kind: "rest", seconds: 120 });
+    expect(parseVoiceCommand("歇九十秒")).toEqual({ kind: "rest", seconds: 90 });
+    expect(parseVoiceCommand("多歇三十秒")).toEqual({ kind: "restPlus", seconds: 30 });
+    expect(parseVoiceCommand("加十五秒")).toEqual({ kind: "restPlus", seconds: 15 });
+    expect(parseDurationSec("一分半")).toBe(90);
+    expect(parseDurationSec("半分钟")).toBe(30);
+  });
+  it("查询类只播报", () => {
+    expect(parseVoiceCommand("还剩几组")).toEqual({ kind: "queryRemaining" });
+    expect(parseVoiceCommand("休息还剩多久")).toEqual({ kind: "queryRest" });
+    expect(parseVoiceCommand("下一个是什么")).toEqual({ kind: "queryNext" });
+  });
+  it("黑名单单独好/嗯/完了不收", () => {
+    expect(parseVoiceCommand("好")).toBeNull();
+    expect(parseVoiceCommand("嗯")).toBeNull();
+    expect(parseVoiceCommand("完了")).toBeNull();
+    expect(parseFinishConfirm("好")).toBeNull();
+    expect(parseFinishConfirm("完了")).toBeNull();
+  });
+  it("确认状态机", () => {
+    expect(decideFinishExercise(1)).toBe("direct");
+    expect(decideFinishExercise(3)).toBe("confirm");
+    expect(parseFinishConfirm("全部打卡")).toBe("all");
+    expect(parseFinishConfirm("都做完了")).toBe("all");
+    expect(parseFinishConfirm("只切下一个")).toBe("skipOnly");
+    expect(parseFinishConfirm("跳过")).toBe("skipOnly");
+    expect(parseFinishConfirm("嗯嗯啊")).toBeNull();
+    expect(resolveFinishConfirm("all")).toEqual({ action: "all", defaulted: false });
+    expect(resolveFinishConfirm(null)).toEqual({ action: "skipOnly", defaulted: true });
+  });
+});

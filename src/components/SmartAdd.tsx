@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseSmartAdd, type SmartAdd } from "../core/p2";
 import { todayStr } from "../core/seed";
-import { parseVoiceCommand, voiceCommandLabel, type VoiceCommand } from "../core/voiceCommand";
+import {
+  decideFinishExercise, parseVoiceCommand, voiceCommandLabel, type VoiceCommand,
+} from "../core/voiceCommand";
+import { resolveRest } from "../core/rest";
 import { listenOnce, onVoiceState, speak, voiceStatus, type VoiceStatus } from "../native/voice";
 import { loadPrefs } from "../core/prefs";
 import { useApp, type AppContextValue } from "../store";
@@ -13,10 +16,51 @@ import { useApp, type AppContextValue } from "../store";
  * 识别原生优先（离线），失败明确提示并保留文字版。
  */
 
-/** 执行语音指令，返回提示文案；无进行中训练返回 null。 */
+export interface VoiceExecResult {
+  msg: string;
+  /** 「这个动作做完了」剩多组：界面需语音确认（全部打卡/只切下一个）。 */
+  confirmRemaining?: number;
+}
+
+const remainingFormal = (e: { sets: { warmup: boolean; done: boolean }[] }) =>
+  e.sets.filter((x) => !x.warmup && !x.done).length;
+
+function currentSetInfo(app: AppContextValue): string {
+  const active = app.state.active;
+  const entry = active?.entries[app.trainIndex];
+  if (!entry) return "没有进行中的动作";
+  const si = entry.sets.findIndex((x) => !x.warmup && !x.done);
+  if (si < 0) return `${entry.name}已全部打卡`;
+  const formal = entry.sets.filter((x) => !x.warmup);
+  const nth = formal.indexOf(entry.sets[si]) + 1;
+  return `${entry.name}，第${nth}组，${entry.sets[si].weight}公斤${entry.sets[si].reps}次`;
+}
+
+/** 完成当前动作：all=剩余组补打卡后切换；skipOnly=只切换。返回播报文案。 */
+export function finishExerciseNow(
+  app: AppContextValue, mode: "all" | "skipOnly",
+): string {
+  const { state, trainIndex, toggleSet, advanceAfterFly } = app;
+  const entry = state.active?.entries[trainIndex];
+  if (!entry) return "没有进行中的动作";
+  if (mode === "all") {
+    entry.sets.forEach((x, si) => {
+      if (!x.warmup && !x.done) toggleSet(trainIndex, si);
+    });
+  }
+  const next = state.active?.entries.find(
+    (e, i) => i !== trainIndex && remainingFormal(e) > 0,
+  );
+  advanceAfterFly(false);
+  return next
+    ? `${entry.name}完成，下一个${next.name}`
+    : `${entry.name}完成，全部动作练完了`;
+}
+
+/** 执行语音指令；无进行中训练返回 null。 */
 export function executeVoiceCommand(
   app: AppContextValue, cmd: VoiceCommand,
-): string | null {
+): VoiceExecResult | null {
   const { state, trainIndex, toggleSet, addSet, advanceAfterFly, updateState } = app;
   const active = state.active;
   if (!active) return null;
@@ -31,7 +75,7 @@ export function executeVoiceCommand(
       const targets = si >= 0
         ? entry.sets.map((x, i) => (i >= si && !x.warmup && !x.done ? i : -1)).filter((i) => i >= 0)
         : [];
-      if (!targets.length) return "这个动作组都打完了，没法调重量";
+      if (!targets.length) return { msg: "这个动作组都打完了，没法调重量" };
       updateState((draft) => {
         const e = draft.active?.entries[trainIndex];
         if (!e) return;
@@ -48,25 +92,76 @@ export function executeVoiceCommand(
         for (let si = sets.length - 1; si >= 0; si--) {
           if (sets[si].done && !sets[si].warmup) {
             toggleSet(ei, si);
-            return voiceCommandLabel(cmd);
+            return { msg: voiceCommandLabel(cmd) };
           }
         }
       }
-      return "还没有打卡的组可撤销";
+      return { msg: "还没有打卡的组可撤销" };
     }
-    case "next":
+    case "next": {
+      const next = active.entries.find(
+        (e, i) => i !== trainIndex && remainingFormal(e) > 0,
+      );
       advanceAfterFly(false);
-      break;
+      return { msg: next ? `下一个${next.name}` : "全部动作练完了" };
+    }
     case "check": {
       const si = entry.sets.findIndex((x) => !x.warmup && !x.done);
-      if (si < 0) return "这个动作组都打完了";
+      if (si < 0) return { msg: "这个动作组都打完了" };
       toggleSet(trainIndex, si);
       break;
     }
-    case "rest":
-      return "打卡后会自动开始休息计时";
+    case "startSet":
+      app.stopRest();
+      return { msg: currentSetInfo(app) };
+    case "finishExercise": {
+      const remaining = remainingFormal(entry);
+      if (remaining === 0) return { msg: finishExerciseNow(app, "skipOnly") };
+      if (decideFinishExercise(remaining) === "confirm") {
+        return {
+          msg: `还剩${remaining}组，全部打卡还是只切下一个`,
+          confirmRemaining: remaining,
+        };
+      }
+      return { msg: finishExerciseNow(app, "all") };
+    }
+    case "rest": {
+      if (app.timer && !cmd.seconds) {
+        return { msg: `正在休息，还剩${app.timer.leftSec}秒` };
+      }
+      const sec = cmd.seconds
+        ?? resolveRest(entry.name, state.settings.restSec, loadPrefs().autoRest).seconds;
+      app.startRest(sec, cmd.seconds ? null : resolveRest(
+        entry.name, state.settings.restSec, loadPrefs().autoRest).label);
+      return { msg: `休息${sec}秒` };
+    }
+    case "restPlus":
+      if (app.timer) app.restPlusBy(cmd.seconds);
+      else app.startRest(cmd.seconds);
+      return { msg: `多歇${cmd.seconds}秒` };
+    case "queryRemaining": {
+      const cur = remainingFormal(entry);
+      const all = active.entries.reduce((a, e) => a + remainingFormal(e), 0);
+      return { msg: `${entry.name}还剩${cur}组，全场还剩${all}组` };
+    }
+    case "queryRest":
+      return {
+        msg: app.timer
+          ? `休息还剩${app.timer.leftSec}秒${app.timer.paused ? "，已暂停" : ""}`
+          : "现在没在休息",
+      };
+    case "queryNext": {
+      const next = active.entries.find(
+        (e, i) => i !== trainIndex && remainingFormal(e) > 0,
+      );
+      if (!next) return { msg: "没有下一个动作了" };
+      const si = next.sets.findIndex((x) => !x.warmup && !x.done);
+      return {
+        msg: `下一个${next.name}，${next.sets[si].weight}公斤${next.sets[si].reps}次`,
+      };
+    }
   }
-  return voiceCommandLabel(cmd);
+  return { msg: voiceCommandLabel(cmd) };
 }
 
 /** 把智能添加解析结果写入目标（active/session/plan），成功返回 true。 */
@@ -174,10 +269,10 @@ export function SmartAddCard() {
   const handleText = (t: string, fromVoice: boolean) => {
     const cmd = parseVoiceCommand(t);
     if (cmd && state.active) {
-      const msg = executeVoiceCommand(app, cmd);
-      if (msg) {
-        toast(msg);
-        if (fromVoice && loadPrefs().restSpeech) speak(msg);
+      const res = executeVoiceCommand(app, cmd);
+      if (res) {
+        toast(res.msg);
+        if (fromVoice && loadPrefs().restSpeech) speak(res.msg);
         setText("");
         setParsed(null);
         return;

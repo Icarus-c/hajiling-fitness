@@ -227,7 +227,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     .filter((f) => f.date === todayStr())
     .reduce((a, f) => a + (+f.protein || 0), 0);
 
-  const restTimer = useRestTimer(toast);
+  const trainIndexRef = useRef(0);
+  const restCue = useCallback(() => {
+    const active = stateRef.current.active;
+    if (!active) return null;
+    const from = trainIndexRef.current;
+    for (let k = 0; k < active.entries.length; k++) {
+      const e = active.entries[(from + k) % active.entries.length];
+      const si = e.sets.findIndex((x) => !x.warmup && !x.done);
+      if (si >= 0) {
+        const formal = e.sets.filter((x) => !x.warmup);
+        const nth = formal.indexOf(e.sets[si]) + 1;
+        return `10秒后开始：${e.name}，第${nth}组，${e.sets[si].weight}公斤${e.sets[si].reps}次`;
+      }
+    }
+    return null;
+  }, []);
+  const restTimer = useRestTimer(toast, restCue);
   const workout = useWorkout({
     stateRef, update, toast, go, openSheet, closeSheet, latestWeight,
     startTimer: restTimer.startTimer, stopTimer: restTimer.stopTimer,
@@ -241,6 +257,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     stopTimer: restTimer.stopTimer, timerPlus: restTimer.timerPlus,
     timerPauseToggle: restTimer.timerPauseToggle, toast,
   });
+  trainIndexRef.current = workout.trainIndex;
   const { syncReminders } = useReminders(state, stateRef);
   const ledger = useLedger({ stateRef, update, toast, closeSheet, flushSaver });
   const importExport = useImportExport({
@@ -259,6 +276,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setWarmupDoneFor: workout.setWarmupDoneFor,
     timer: restTimer.timer, timerPlus: restTimer.timerPlus,
     timerSkip: restTimer.stopTimer, timerPauseToggle: restTimer.timerPauseToggle,
+    startRest: restTimer.startTimer, restPlusBy: restTimer.timerPlusBy,
+    stopRest: restTimer.stopTimer,
     latestWeight, proteinToday,
     startWorkout: workout.startWorkout, toggleSet: workout.toggleSet,
     setField: workout.setField, addSet: workout.addSet,
