@@ -122,6 +122,10 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
   it("音乐播放时抢回媒体键：检测其他音乐+周期重激活+焦点丢失抢回，无大卡", () => {
     expect(plugin).toContain("getActivePlaybackConfigurations");
     expect(plugin).toContain("otherMusicActive()");
+    // getClientUid 是隐藏 API，直接调用 CI 编译失败；只能反射+计数兜底
+    expect(plugin).not.toContain(".getClientUid()");
+    expect(plugin).toContain('getMethod("getClientUid")');
+    expect(plugin).toContain("mediaCount > ownMediaTracks");
     expect(plugin).toContain('reclaimRouting("musicActive")');
     expect(plugin).toContain('reclaimRouting("focusLoss")');
     expect(plugin).toContain("AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK");

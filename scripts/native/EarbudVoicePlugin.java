@@ -376,21 +376,49 @@ public class EarbudVoicePlugin extends Plugin {
         } catch (Exception ignored) { }
     }
 
-    /** 其他 App 是否正在播媒体（排除本 App 微音量轨道与 TTS）。 */
+    /**
+     * 其他 App 是否正在播媒体（排除本 App 微音量轨道与 TTS）。
+     * AudioPlaybackConfiguration.getClientUid 是隐藏 API，直接调用
+     * CI 编译不过（找不到符号）；改反射调用，拿不到 UID（隐藏 API
+     * 被系统拦截）时按 USAGE_MEDIA 播放计数兜底：本 App 只有一条
+     * 微音量轨道，计数超过它即有其他 App 在播。TTS 走导航引导
+     * usage，不计入。
+     */
     private boolean otherMusicActive() {
         try {
             AudioManager am = audioManager != null ? audioManager
                 : (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
             if (am == null) return false;
+            int mediaCount = 0;
+            boolean uidKnown = false;
             for (AudioPlaybackConfiguration config : am.getActivePlaybackConfigurations()) {
-                if (config.getClientUid() == Process.myUid()) continue;
                 AudioAttributes attrs = config.getAudioAttributes();
-                if (attrs != null && attrs.getUsage() == AudioAttributes.USAGE_MEDIA) {
-                    return true;
+                if (attrs == null || attrs.getUsage() != AudioAttributes.USAGE_MEDIA) {
+                    continue;
+                }
+                mediaCount++;
+                Integer uid = clientUidByReflection(config);
+                if (uid != null) {
+                    uidKnown = true;
+                    if (uid != Process.myUid()) return true;
                 }
             }
+            if (uidKnown) return false;
+            int ownMediaTracks = silentTrack != null
+                && silentTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING ? 1 : 0;
+            return mediaCount > ownMediaTracks;
         } catch (Exception ignored) { }
         return false;
+    }
+
+    /** 反射读隐藏 API getClientUid；被拦截/不存在返回 null 走计数兜底。 */
+    private Integer clientUidByReflection(AudioPlaybackConfiguration config) {
+        try {
+            Object uid = config.getClass().getMethod("getClientUid").invoke(config);
+            return uid instanceof Integer ? (Integer) uid : null;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /**
