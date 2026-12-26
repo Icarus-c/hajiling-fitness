@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 14", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.9"', text)
+text = re.sub(r"versionCode \d+", "versionCode 15", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.6.0"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +47,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 14, versionName 0.5.9, signing from env, R8 shrink")
+print("android config applied: versionCode 15, versionName 0.6.0, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的类（岛/快捷方式/密钥插件
@@ -195,6 +195,13 @@ if "IslandActionReceiver" not in _mtext:
         '        </receiver>\n'
     )
     _mtext = _mtext.replace("</application>", _receiver_xml + "    </application>", 1)
+if "MediaButtonReceiver" in _mtext and 'android:priority="1000"' not in _mtext:
+    # 旧 Manifest 已有接收器但无优先级时原地补最高优先级，不重复添加
+    _mtext = re.sub(
+        r'(<receiver\b[^>]*android:name="(?:\.|com\.hajiling\.fitness\.)?MediaButtonReceiver"[^>]*>\s*<intent-filter)(?![^>]*android:priority)',
+        r'\1 android:priority="1000"',
+        _mtext, count=1,
+    )
 if "MediaButtonReceiver" not in _mtext:
     _media_xml = (
         '        <receiver android:name=".MediaButtonReceiver"'

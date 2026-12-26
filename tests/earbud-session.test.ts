@@ -42,15 +42,17 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
   it("静音真实播放 + STATE_PLAYING 周期刷新 + 每次启动重激活", () => {
     expect(plugin).toContain("startSilentPlayback");
     expect(plugin).toContain("STATE_PLAYING");
-    expect(plugin).toContain("postDelayed(this, 15000)");
+    expect(plugin).toContain("postDelayed(this, 4000)");
     expect(plugin).toContain("mediaSession.setActive(true)");
   });
 
-  it("音频焦点只请求 MAY_DUCK 占路由，不暂停音乐", () => {
+  it("常驻 MAY_DUCK 占路由；识别/播报独占焦点暂停音乐、结束恢复", () => {
     expect(plugin).toContain("AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK");
     expect(plugin).toContain("requestFocus()");
-    expect(plugin).not.toContain("pauseMusic");
-    expect(plugin).not.toMatch(/AUDIOFOCUS_GAIN_TRANSIENT(?!_MAY_DUCK)/);
+    expect(plugin).toContain("AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE");
+    expect(plugin).toContain("acquireVoiceFocus()");
+    expect(plugin).toContain("releaseVoiceFocus()");
+    expect(plugin).toContain("voiceFocusRefs");
   });
 
   it("只接播放/暂停键：无下一曲/上一曲映射、回调与通知按钮", () => {
@@ -115,6 +117,21 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(plugin.match(/applySpeechWindowExtras\(intent\)/g)).toHaveLength(2);
     expect(plugin).toContain("RESULT_CLIENT_ERROR");
     expect(plugin).toContain("系统识别服务自身的授权状态");
+  });
+
+  it("音乐播放时抢回媒体键：检测其他音乐+周期重激活+焦点丢失抢回，无大卡", () => {
+    expect(plugin).toContain("getActivePlaybackConfigurations");
+    expect(plugin).toContain("otherMusicActive()");
+    expect(plugin).toContain('reclaimRouting("musicActive")');
+    expect(plugin).toContain('reclaimRouting("focusLoss")');
+    expect(plugin).toContain("AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK");
+    expect(plugin).toContain("requestFocus(true)");
+    expect(plugin).toContain("setVolume(0.01f)");
+    expect(plugin).not.toContain("setVolume(0f)");
+    expect(service).toContain("Notification.CATEGORY_TRANSPORT");
+    expect(service).not.toContain("Notification.MediaStyle");
+    expect(apply).toContain('android:priority="1000"');
+    expect(read("src/components/SmartAdd.tsx")).toContain("媒体键抢占中");
   });
 
   it("R8 keep 覆盖新原生类", () => {

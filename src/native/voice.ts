@@ -23,6 +23,10 @@ export interface VoiceStatus {
   silentPlayback?: boolean;
   sessionStartedAt?: number;
   lastFocusResult?: number;
+  lastFocusChange?: number;
+  otherMusicActive?: boolean;
+  reclaimCount?: number;
+  lastReclaimAt?: number;
   lastKeyAt?: number;
   lastKeyCode?: number;
   lastKeyAction?: string;

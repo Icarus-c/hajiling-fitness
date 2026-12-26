@@ -96,7 +96,7 @@ public class EarbudMediaService extends Service {
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
             .setPriority(Notification.PRIORITY_LOW)
             // 普通通知 + SECRET：锁屏不显示，通知栏下拉可见。
             .setVisibility(Notification.VISIBILITY_SECRET)
