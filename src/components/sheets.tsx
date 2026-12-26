@@ -4,10 +4,11 @@ import { APP_VERSION, WEEK } from "../core/seed";
 import { useApp } from "../store";
 import {
   convertWeight, formatWeight, fromDisplayWeight, loadPrefs, unitLabel,
-  providerKey, providerModel,
+  providerModel, storedProviderKey,
 } from "../core/prefs";
 import { fileToCompressedBase64, recognizeMealPhoto } from "../core/ai";
 import { SmartAddCard } from "./SmartAdd";
+import { resolveProviderAiKey } from "../native/secrets";
 import {
   checkForUpdate, type UpdateCheckResult, type VersionInfo,
 } from "../core/update";
@@ -25,11 +26,13 @@ export function FoodSheet() {
   useEffect(() => { if (prefs.mealMode === "manual") nameRef.current?.focus(); }, [prefs.mealMode]);
   const onPhoto = async (f: File) => {
     const p = loadPrefs();
-    if (!providerKey(p)) { toast("先去设置 · AI 配置填 API Key"); return; }
+    if (!storedProviderKey(p)) { toast("先去设置 · AI 配置填 API Key"); return; }
     setBusy(true);
     try {
+      // Key 在 prefs 里是密文，调用前才解密（旧明文会先自动迁移）
+      const key = await resolveProviderAiKey("meal");
       const b64 = await fileToCompressedBase64(f);
-      const r = await recognizeMealPhoto(p.provider, providerKey(p), providerModel(p), b64, p.customBaseUrl);
+      const r = await recognizeMealPhoto(p.provider, key, providerModel(p), b64, p.customBaseUrl);
       setName(r.name);
       setProtein(String(r.protein));
       if (r.kcal !== undefined) setKcal(String(r.kcal));
@@ -50,7 +53,7 @@ export function FoodSheet() {
             className="btn foodphoto"
             disabled={busy}
             onClick={() => {
-              if (!providerKey(loadPrefs())) {
+              if (!storedProviderKey(loadPrefs())) {
                 toast("先去设置 · AI 配置填 API Key");
                 return;
               }

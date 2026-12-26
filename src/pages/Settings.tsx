@@ -23,6 +23,10 @@ import { useApp } from "../store";
 import { hideIsland, testIslandNotification } from "../native/island";
 import { listenOnce, speakNative, voiceStatus } from "../native/voice";
 import { voiceStatusHint } from "../components/SmartAdd";
+import {
+  aiKeySecurityStatus, maskAiKey, resolveAiKey, saveAiKey,
+  type AiKeySecurityStatus,
+} from "../native/secrets";
 
 /**
  * 设置页：手账目录式。六章（一外观/二训练/三目标/四数据/五关于/六AI配置），
@@ -35,9 +39,9 @@ const MODES: { id: "custom" | "system"; label: string }[] = [
   { id: "system", label: "跟随系统" },
 ];
 
-type MealKeyField = "zhipuKey" | "qwenKey" | "geminiKey" | "customKey";
+type MealKeyField = "zhipuKeyCipher" | "qwenKeyCipher" | "geminiKeyCipher" | "customKeyCipher";
 type MealModelField = "zhipuModel" | "qwenModel" | "geminiModel" | "customModel";
-type CoachKeyField = "coachZhipuKey" | "coachQwenKey" | "coachGeminiKey" | "coachCustomKey";
+type CoachKeyField = "coachZhipuKeyCipher" | "coachQwenKeyCipher" | "coachGeminiKeyCipher" | "coachCustomKeyCipher";
 type CoachModelField = "coachZhipuModel" | "coachQwenModel" | "coachGeminiModel" | "coachCustomModel";
 
 const PROVIDERS: {
@@ -45,17 +49,17 @@ const PROVIDERS: {
   keyField: MealKeyField; modelField: MealModelField;
   coachKeyField: CoachKeyField; coachModelField: CoachModelField; apply: string;
 }[] = [
-  { id: "zhipu", label: "智谱", keyField: "zhipuKey", modelField: "zhipuModel",
-    coachKeyField: "coachZhipuKey", coachModelField: "coachZhipuModel",
+  { id: "zhipu", label: "智谱", keyField: "zhipuKeyCipher", modelField: "zhipuModel",
+    coachKeyField: "coachZhipuKeyCipher", coachModelField: "coachZhipuModel",
     apply: "免费 Key 在 open.bigmodel.cn 申请" },
-  { id: "qwen", label: "通义", keyField: "qwenKey", modelField: "qwenModel",
-    coachKeyField: "coachQwenKey", coachModelField: "coachQwenModel",
+  { id: "qwen", label: "通义", keyField: "qwenKeyCipher", modelField: "qwenModel",
+    coachKeyField: "coachQwenKeyCipher", coachModelField: "coachQwenModel",
     apply: "免费 Key 在 bailian.console.aliyun.com 申请" },
-  { id: "gemini", label: "Gemini", keyField: "geminiKey", modelField: "geminiModel",
-    coachKeyField: "coachGeminiKey", coachModelField: "coachGeminiModel",
+  { id: "gemini", label: "Gemini", keyField: "geminiKeyCipher", modelField: "geminiModel",
+    coachKeyField: "coachGeminiKeyCipher", coachModelField: "coachGeminiModel",
     apply: "免费 Key 在 aistudio.google.com 申请" },
-  { id: "custom", label: "自定义", keyField: "customKey", modelField: "customModel",
-    coachKeyField: "coachCustomKey", coachModelField: "coachCustomModel",
+  { id: "custom", label: "自定义", keyField: "customKeyCipher", modelField: "customModel",
+    coachKeyField: "coachCustomKeyCipher", coachModelField: "coachCustomModel",
     apply: "填任意 OpenAI 兼容接口的地址、模型名和 Key" },
 ];
 
@@ -88,28 +92,138 @@ function Seg2({
 /**
  * 一套 AI 服务商配置（服务商/接口地址/Key/模型/测试连接）。
  * 拍照识别与教练各用一份，字段互不影响；scope 决定读写哪侧 prefs。
+ *
+ * Key 安全：已保存的 Key 只显示尾号掩码，永不回显完整内容、没有查看入口；
+ * 输入框永远空白，改 Key 必须重新填写整串。Android 上保存即 Keystore
+ * 加密落盘（失败报错不回退明文），网页预览降级明文并明示。
  */
 function ProviderConfig({
-  scope, prefs, patch, toast,
+  scope, prefs, patch, refreshPrefs, toast,
 }: {
   scope: "meal" | "coach";
   prefs: Prefs;
   patch: (p: Partial<Prefs>) => void;
+  refreshPrefs: () => void;
   toast: (msg: string) => void;
 }) {
-  const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [newKey, setNewKey] = useState("");
+  const [tail, setTail] = useState<string | null>(null);
+  const [maskState, setMaskState] = useState<"loading" | "ready" | "error">("loading");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [security, setSecurity] = useState<AiKeySecurityStatus | null>(null);
   const provider = scope === "meal" ? prefs.provider : prefs.coachProvider;
   const meta = PROVIDERS.find((x) => x.id === provider)!;
   const keyField = scope === "meal" ? meta.keyField : meta.coachKeyField;
   const modelField = scope === "meal" ? meta.modelField : meta.coachModelField;
   const baseUrl = scope === "meal" ? prefs.customBaseUrl : prefs.coachCustomBaseUrl;
-  const key = prefs[keyField];
+  const stored = prefs[keyField];
   const model = prefs[modelField];
-  const setProvider = (id: AiProvider) =>
+  const dirtyRef = useRef(false);
+  const newKeyRef = useRef("");
+  const fieldRef = useRef(keyField);
+  fieldRef.current = keyField;
+  const saveTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void aiKeySecurityStatus().then((s) => { if (alive) setSecurity(s); });
+    return () => { alive = false; };
+  }, []);
+
+  // 切服务商/字段：清掉未保存输入，重新取尾号掩码（不取完整 Key）
+  useEffect(() => {
+    let alive = true;
+    dirtyRef.current = false;
+    newKeyRef.current = "";
+    setNewKey("");
+    setSaveState("idle");
+    setMaskState("loading");
+    void maskAiKey(keyField)
+      .then((t) => {
+        if (!alive) return;
+        setTail(t);
+        setMaskState("ready");
+        refreshPrefs();
+      })
+      .catch(() => { if (alive) setMaskState("error"); });
+    return () => { alive = false; };
+    // refreshPrefs 是父级稳定回调语义（setPrefs(loadPrefs())），不进依赖防循环
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyField]);
+
+  // 离开设置页时把已输入未保存的新 Key 落盘，别丢
+  useEffect(() => () => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    if (dirtyRef.current && newKeyRef.current) {
+      void saveAiKey(fieldRef.current, newKeyRef.current).catch(() => undefined);
+    }
+  }, []);
+
+  const flushKeySave = async (): Promise<boolean> => {
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    if (!dirtyRef.current) return true;
+    const field = fieldRef.current;
+    const value = newKeyRef.current;
+    setSaveState("saving");
+    try {
+      await saveAiKey(field, value);
+      if (fieldRef.current === field && newKeyRef.current === value) {
+        dirtyRef.current = false;
+        newKeyRef.current = "";
+        setNewKey("");
+        setSaveState("saved");
+        setTail(await maskAiKey(field).catch(() => null));
+        setMaskState("ready");
+      }
+      refreshPrefs();
+      return true;
+    } catch (e) {
+      setSaveState("error");
+      toast(e instanceof Error ? e.message : "API Key 保存失败");
+      return false;
+    }
+  };
+
+  const onNewKeyChange = (raw: string) => {
+    const value = raw.trim();
+    setNewKey(value);
+    newKeyRef.current = value;
+    dirtyRef.current = value !== "";
+    setSaveState("idle");
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    if (value) {
+      // 粘贴后稍等自动加密保存；继续改则重置计时
+      saveTimer.current = window.setTimeout(() => { void flushKeySave(); }, 600);
+    }
+  };
+
+  const setProvider = (id: AiProvider) => {
+    void flushKeySave();
     patch(scope === "meal" ? { provider: id } : { coachProvider: id });
+  };
   const setBaseUrl = (v: string) =>
     patch(scope === "meal" ? { customBaseUrl: v } : { coachCustomBaseUrl: v });
+
+  const keyStatusText = maskState === "loading"
+    ? "读取中…"
+    : maskState === "error"
+      ? "已保存的 Key 解密失败，重新填写整串可覆盖"
+      : tail === null
+        ? "未填"
+        : tail
+          ? `已保存 · 尾号 ••••${tail}（完整 Key 不可查看，修改请重新填写）`
+          : "已保存（完整 Key 不可查看，修改请重新填写）";
+  const saveStatusText = saveState === "saving"
+    ? "加密保存中…"
+    : saveState === "saved"
+      ? (security?.mode === "keystore" ? "已加密保存" : "已保存")
+      : saveState === "error"
+        ? "保存失败，检查后失焦重试"
+        : "";
 
   return (
     <>
@@ -146,21 +260,44 @@ function ProviderConfig({
           </span>
         </StackRow>
       )}
-      <StackRow label="API Key" sub={`${meta.apply} · 只存这台手机，不上传、不进备份`}>
+      <StackRow
+        label="API Key"
+        sub={`${meta.apply} · ${security?.hint ?? "只存这台设备，不上传、不进备份"}`}
+      >
         <span className="aiinput">
           <input
-            type={showKey ? "text" : "password"}
-            value={key}
-            placeholder="粘贴你的 Key"
+            type="password"
+            value={newKey}
+            placeholder={stored ? "重新填写整串以修改" : "粘贴你的 Key"}
             autoComplete="off"
-            onChange={(e) => patch({ [keyField]: e.target.value.trim() })}
-            aria-label={`${meta.label} API Key`}
+            onChange={(e) => onNewKeyChange(e.target.value)}
+            onBlur={() => { void flushKeySave(); }}
+            aria-label={`${meta.label} API Key（重新填写以修改）`}
           />
-          <button type="button" className="aieye" onClick={() => setShowKey(!showKey)}>
-            {showKey ? "隐藏" : "显示"}
-          </button>
+          {stored && !newKey && (
+            <button
+              type="button"
+              className="aieye"
+              onClick={() => {
+                if (!window.confirm(`清除已保存的${meta.label} Key？清除后需重新填写。`)) return;
+                void saveAiKey(keyField, "")
+                  .then(() => {
+                    setTail(null);
+                    setMaskState("ready");
+                    setSaveState("idle");
+                    refreshPrefs();
+                    toast("已清除");
+                  })
+                  .catch((e: unknown) => toast(e instanceof Error ? e.message : "清除失败"));
+              }}
+            >
+              清除
+            </button>
+          )}
         </span>
-        <small className="keystatus">{key ? `已填 · 共 ${key.length} 位` : "未填"}</small>
+        <small className="keystatus">
+          {keyStatusText}{saveStatusText ? ` · ${saveStatusText}` : ""}
+        </small>
       </StackRow>
       <StackRow
         label="模型"
@@ -185,11 +322,18 @@ function ProviderConfig({
         sub="发一个最小请求验证 Key 和模型"
         onClick={async () => {
           if (testing) return;
-          if (!key) { toast("先填 API Key"); return; }
           if (provider === "custom" && !baseUrl.trim()) { toast("先填接口地址"); return; }
           if (provider === "custom" && !model.trim()) { toast("先填模型名"); return; }
           setTesting(true);
           try {
+            // 新填的先加密落盘再测；没新填就解密已保存的测（不回显）
+            let key = newKeyRef.current;
+            if (key) {
+              if (!(await flushKeySave())) return;
+            } else if (stored) {
+              key = await resolveAiKey(keyField);
+            }
+            if (!key) { toast("先填 API Key"); return; }
             await testAiConnection(provider, key, model, baseUrl);
             toast(scope === "meal" ? "连上了，拍照识别可用" : "连上了，AI 教练可用");
           } catch (e) {
@@ -406,6 +550,7 @@ export function SettingsPage() {
     ? `${latestSession.date} · ${latestSession.name} · ${latestExerciseSummary}`
     : "暂无";
 
+  const refreshPrefs = () => setPrefs(loadPrefs());
   const patch = (p: Partial<Prefs>) => {
     const next = updatePrefs(p);
     setPrefs(next);
@@ -719,7 +864,7 @@ export function SettingsPage() {
           />
         </StackRow>
         {prefs.mealMode === "photo" && (
-          <ProviderConfig scope="meal" prefs={prefs} patch={patch} toast={toast} />
+          <ProviderConfig scope="meal" prefs={prefs} patch={patch} refreshPrefs={refreshPrefs} toast={toast} />
         )}
 
         <div className="aiblock-head">教练</div>
@@ -732,7 +877,7 @@ export function SettingsPage() {
           />
         </StackRow>
         {prefs.coachMode === "ai" && (
-          <ProviderConfig scope="coach" prefs={prefs} patch={patch} toast={toast} />
+          <ProviderConfig scope="coach" prefs={prefs} patch={patch} refreshPrefs={refreshPrefs} toast={toast} />
         )}
       </Section>
     </>

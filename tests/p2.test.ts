@@ -51,8 +51,10 @@ describe("P2 围度/减载/轮换", () => {
     const sessions: Session[] = [];
     for (const monday of ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"]) {
       for (const off of [0, 2, 4]) {
+        // 本地日期拼串，不用 toISOString（UTC 会把上海时区的周一推成周日）
         const d = new Date(`${monday}T00:00:00`); d.setDate(d.getDate() + off);
-        sessions.push(session(d.toISOString().slice(0, 10)));
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        sessions.push(session(key));
       }
     }
     const advice = deloadAdvice(sessions, new Date("2026-12-26T10:00:00"));

@@ -127,7 +127,7 @@ export function PlanImportBox({ onImported }: { onImported?: () => void }) {
   };
   const confirmUse = () => {
     if (!preview) return;
-    applyRoutines(preview, { snapshotBefore: true });
+    if (!applyRoutines(preview, { snapshotBefore: true })) return;
     toast(`导入成功：${preview.length} 个训练日`);
     setPreview(null);
     onImported?.();

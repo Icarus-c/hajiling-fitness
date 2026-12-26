@@ -6,6 +6,13 @@ import type { ProgressPhoto } from "./types";
  */
 
 export const PHOTO_DIR = "progress-photos";
+/** 重置隔离区：照片先移这里，快照恢复时移回，不直接删（删了快照就恢复不了）。 */
+export const PHOTO_TRASH_DIR = "progress-photos-trash";
+
+/** 照片路径对应的隔离区路径（只换目录，文件名不变）。 */
+export function photoTrashPath(path: string): string {
+  return `${PHOTO_TRASH_DIR}/${path.split("/").pop() ?? path}`;
+}
 
 /** 新照片相对路径（id 即时间戳，同毫秒冲突由调用方递增）。 */
 export function photoPath(id: number): string {

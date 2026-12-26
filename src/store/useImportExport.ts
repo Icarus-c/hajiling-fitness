@@ -8,7 +8,7 @@ import type { AppState, Routine } from "../core/types";
 import {
   loadImportSnapshot, repository, resetStoredState, saveImportSnapshot,
 } from "../data/repository";
-import { deleteProgressPhotoFile } from "../native/photos";
+import { restoreProgressPhotoFile, trashProgressPhotoFile } from "../native/photos";
 import type { Page } from "./context";
 
 function download(name: string, obj: unknown) {
@@ -51,22 +51,33 @@ export function useImportExport(deps: ImportExportDeps) {
 
   const applyRoutines = useCallback(
     (routines: Routine[], opts?: { snapshotBefore?: boolean }) => {
-      if (opts?.snapshotBefore) saveImportSnapshot(stateRef.current);
+      if (opts?.snapshotBefore && !saveImportSnapshot(stateRef.current)) {
+        toast("快照没存上（存储可能已满），先导出备份再导入，现有数据没动");
+        return false;
+      }
       update((draft) => { draft.routines = routines; });
       setSelectedRoutine(null);
+      return true;
     },
-    [stateRef, update, setSelectedRoutine],
+    [stateRef, update, setSelectedRoutine, toast],
   );
 
   const resetLedger = useCallback(() => {
-    // 重置前也留一份快照，后悔了能在设置里恢复
-    saveImportSnapshot(stateRef.current);
-    cancelSaver();
-    // 重置同时清掉进度照片文件（元数据随账本清空，文件别留孤儿）
-    for (const ph of stateRef.current.progressPhotos ?? []) {
-      void deleteProgressPhotoFile(ph.path);
+    // 重置前也留一份快照，后悔了能在设置里恢复；快照存不上就不重置
+    if (!saveImportSnapshot(stateRef.current)) {
+      toast("快照没存上（存储可能已满），先导出备份再重置，现有数据没动");
+      return;
     }
-    const blank = resetStoredState();
+    cancelSaver();
+    const { state: blank, saved } = resetStoredState();
+    if (!saved) {
+      toast("重置没存上（存储可能已满），现有数据没动");
+      return;
+    }
+    // 照片移进隔离区不直删：快照恢复时移回，照片才恢复得了
+    for (const ph of stateRef.current.progressPhotos ?? []) {
+      void trashProgressPhotoFile(ph.path);
+    }
     stateRef.current = blank;
     setState(blank);
     setSelectedRoutine(null);
@@ -92,12 +103,22 @@ export function useImportExport(deps: ImportExportDeps) {
       toast("没有可恢复的快照");
       return false;
     }
-    // 恢复前把当前账本再快照，来回切不丢
-    saveImportSnapshot(stateRef.current);
+    // 恢复前把当前账本再快照，来回切不丢；任一步存不上就停手不覆盖
+    if (!saveImportSnapshot(stateRef.current)) {
+      toast("快照没存上（存储可能已满），恢复已取消，现有数据没动");
+      return false;
+    }
     cancelSaver();
+    if (!repository.save(snap.state)) {
+      toast("恢复没存上（存储可能已满），现有数据没动");
+      return false;
+    }
     stateRef.current = snap.state;
     setState(snap.state);
-    repository.save(snap.state);
+    // 重置时移进隔离区的照片移回原位
+    for (const ph of snap.state.progressPhotos ?? []) {
+      void restoreProgressPhotoFile(ph.path);
+    }
     setSelectedRoutine(null);
     setTrainIndex(0);
     closeSheet();
@@ -139,16 +160,22 @@ export function useImportExport(deps: ImportExportDeps) {
     } catch { /* 不是纯 JSON，落到简单格式宽容解析 */ }
 
     if (json && looksLikeBackup(json)) {
-      const checked = validateBackup(json);
+      const checked = validateBackup(json, { requireComplete: true });
       if (!checked.ok) {
         toast(`导入失败：备份已损坏（${checked.error}），现有数据没动`);
         return false;
       }
-      saveImportSnapshot(stateRef.current);
+      if (!saveImportSnapshot(stateRef.current)) {
+        toast("导入失败：快照没存上（存储可能已满），现有数据没动");
+        return false;
+      }
       cancelSaver();
+      if (!repository.save(checked.state)) {
+        toast("导入失败：新账本没存上（存储可能已满），现有数据没动");
+        return false;
+      }
       stateRef.current = checked.state;
       setState(checked.state);
-      repository.save(checked.state);
       setSelectedRoutine(null);
       setTrainIndex(0);
       closeSheet();
@@ -168,7 +195,10 @@ export function useImportExport(deps: ImportExportDeps) {
         }
         parsed.routines = checked.state.routines;
         parsed.weighIns = checked.state.weighIns;
-        saveImportSnapshot(stateRef.current);
+        if (!saveImportSnapshot(stateRef.current)) {
+          toast("导入失败：快照没存上（存储可能已满），现有数据没动");
+          return false;
+        }
         update((draft) => {
           draft.routines = parsed.routines;
           if (parsed.weighIns.length) draft.weighIns = parsed.weighIns;
@@ -188,7 +218,7 @@ export function useImportExport(deps: ImportExportDeps) {
 
     try {
       const routines = parsePlanImport(text);
-      applyRoutines(routines, { snapshotBefore: true });
+      if (!applyRoutines(routines, { snapshotBefore: true })) return false;
       closeSheet();
       toast(`导入成功：${routines.length} 个训练日`);
       return true;

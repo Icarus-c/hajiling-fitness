@@ -2,6 +2,7 @@ import { catalogByName, EXERCISE_CATALOG } from "./exercises";
 import { ymd } from "./format";
 import { epley1RM, nextRoutine, workingSets } from "./logic";
 import { muscleOfExercise, type MuscleId } from "./muscle";
+import { isNegatedOrQuestion, normalizeCnNumbers } from "./voiceCommand";
 import { sessionVolume } from "./stats";
 import type {
   AppState, CoachMemory, CustomExercise, ExerciseDef, Measurement,
@@ -117,7 +118,9 @@ export function deloadAdvice(sessions: Session[], now = new Date()): DeloadAdvic
       : 3;
     const pain = sets.some((x) => (x.painLevel ?? 0) >= 5);
     const hard = week.length >= 3 || (week.length >= 2 && (avgRir <= 1.5 || pain));
-    const deloaded = prevVolume !== null && prevVolume > 0 && volume < prevVolume * 0.65;
+    // 往回数时 prevVolume 是更新一周：更新一周容量骤降到本周 65% 以下，
+    // 说明已经减载过了，计数到此为止（方向别反：本周比新一周低是正常爬坡）
+    const deloaded = prevVolume !== null && volume > 0 && prevVolume < volume * 0.65;
     if (!hard || deloaded) break;
     hardWeeks++;
     prevVolume = volume;
@@ -162,7 +165,9 @@ export interface SmartAdd {
  * 「杠铃划船 4*8 60公斤」。解析不出返回 null，界面让用户改。
  */
 export function parseSmartAdd(text: string): SmartAdd | null {
-  const t = text.trim().replace(/[，,]/g, " ");
+  if (isNegatedOrQuestion(text)) return null;
+  // 中文数字统一：「卧推三组五次八十公斤」「深蹲三乘五」先归一再解析
+  const t = normalizeCnNumbers(text.trim()).replace(/[，,]/g, " ");
   if (!t) return null;
   let sets = 0, reps = 0, weight = 0;
   const sr = /(\d+)\s*(?:组\s*)?[×xX*]\s*(\d+)\s*(?:次|个)?/.exec(t)

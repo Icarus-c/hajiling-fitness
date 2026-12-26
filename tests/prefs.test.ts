@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   convertWeight, DEFAULT_PREFS, formatWeight, fromDisplayWeight, loadPrefs, parsePrefs,
-  PREFS_KEY, providerKey, providerModel, coachProviderKey, coachProviderModel, savePrefs, updatePrefs,
+  PREFS_KEY, storedProviderKey, providerModel, storedCoachProviderKey, coachProviderModel, savePrefs, updatePrefs,
 } from "../src/core/prefs";
 
 function stubStorage() {
@@ -64,7 +64,7 @@ describe("prefs 默认值与容错", () => {
     }));
     expect(p.mealMode).toBe("manual");
     expect(p.provider).toBe("zhipu");
-    expect(p.zhipuKey).toBe("");
+    expect(p.zhipuKeyCipher).toBe("");
     expect(p.qwenModel).toBe("qwen3-vl-plus");
     expect(p.geminiModel).toBe("gemini-2.5-flash");
     expect(p.zhipuModel).toBe("glm-4v-flash");
@@ -77,9 +77,9 @@ describe("prefs 默认值与容错", () => {
     }));
     expect(p.mealMode).toBe("photo");
     expect(p.provider).toBe("qwen");
-    expect(p.zhipuKey).toBe("zk");
-    expect(p.qwenKey).toBe("qk");
-    expect(p.geminiKey).toBe("gk");
+    expect(p.zhipuKeyCipher).toBe("zk");
+    expect(p.qwenKeyCipher).toBe("qk");
+    expect(p.geminiKeyCipher).toBe("gk");
     expect(p.qwenModel).toBe("qwen2.5-vl-72b-instruct");
   });
   it("自定义服务商合法保留，key/模型/地址独立存", () => {
@@ -88,10 +88,10 @@ describe("prefs 默认值与容错", () => {
       customBaseUrl: " https://api.example.com/v1 ",
     }));
     expect(p.provider).toBe("custom");
-    expect(p.customKey).toBe("ck");
+    expect(p.customKeyCipher).toBe("ck");
     expect(p.customModel).toBe("my-vl");
     expect(p.customBaseUrl).toBe("https://api.example.com/v1");
-    expect(providerKey(p)).toBe("ck");
+    expect(storedProviderKey(p)).toBe("ck");
     expect(providerModel(p)).toBe("my-vl");
   });
   it("自定义字段坏值回退为空，模型不回填假名", () => {
@@ -99,7 +99,7 @@ describe("prefs 默认值与容错", () => {
       provider: "custom", customKey: 42, customModel: null, customBaseUrl: ["x"],
     }));
     expect(p.provider).toBe("custom");
-    expect(p.customKey).toBe("");
+    expect(p.customKeyCipher).toBe("");
     expect(p.customModel).toBe("");
     expect(p.customBaseUrl).toBe("");
     expect(DEFAULT_PREFS.customModel).toBe("");
@@ -141,6 +141,15 @@ describe("prefs 读写", () => {
     expect(JSON.parse(map.get(PREFS_KEY)!).keepAwake).toBe(true);
     expect(loadPrefs().keepAwake).toBe(true);
   });
+  it("Key 落盘键名沿用旧版、值是密文形态，内部 Cipher 名不进存档", () => {
+    const map = stubStorage();
+    savePrefs({ ...DEFAULT_PREFS, zhipuKeyCipher: "keystore:v1:abc", coachQwenKeyCipher: "keystore:v1:def" });
+    const raw = JSON.parse(map.get(PREFS_KEY)!);
+    expect(raw.zhipuKey).toBe("keystore:v1:abc");
+    expect(raw.coachQwenKey).toBe("keystore:v1:def");
+    expect(raw.zhipuKeyCipher).toBeUndefined();
+    expect(loadPrefs().zhipuKeyCipher).toBe("keystore:v1:abc");
+  });
   it("没有 localStorage 时 load 给默认值、save 不抛错", () => {
     expect(loadPrefs()).toEqual(DEFAULT_PREFS);
     expect(() => savePrefs(DEFAULT_PREFS)).not.toThrow();
@@ -169,10 +178,10 @@ describe("体重单位换算", () => {
       provider: "zhipu", zhipuKey: "meal-key",
       coachProvider: "qwen", coachQwenKey: "coach-key", coachQwenModel: "qwen-max",
     }));
-    expect(providerKey(p)).toBe("meal-key");
-    expect(coachProviderKey(p)).toBe("coach-key");
+    expect(storedProviderKey(p)).toBe("meal-key");
+    expect(storedCoachProviderKey(p)).toBe("coach-key");
     expect(coachProviderModel(p)).toBe("qwen-max");
-    expect(p.coachZhipuKey).toBe("");
+    expect(p.coachZhipuKeyCipher).toBe("");
   });
   it("教练侧坏值回退：服务商智谱、模型默认、key 清空", () => {
     const p = parsePrefs(JSON.stringify({
@@ -180,7 +189,7 @@ describe("体重单位换算", () => {
       coachCustomModel: null, coachCustomBaseUrl: ["x"],
     }));
     expect(p.coachProvider).toBe("zhipu");
-    expect(p.coachZhipuKey).toBe("");
+    expect(p.coachZhipuKeyCipher).toBe("");
     expect(p.coachQwenModel).toBe("qwen3-vl-plus");
     expect(p.coachCustomModel).toBe("");
     expect(p.coachCustomBaseUrl).toBe("");

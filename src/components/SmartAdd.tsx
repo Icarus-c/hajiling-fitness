@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { parseSmartAdd, type SmartAdd } from "../core/p2";
 import { todayStr } from "../core/seed";
 import {
-  decideFinishExercise, parseVoiceCommand, voiceCommandLabel, type VoiceCommand,
+  decideFinishExercise, parseVoiceCommand, pickVoiceCandidate, voiceCommandLabel,
+  type VoiceCommand,
 } from "../core/voiceCommand";
 import { resolveRest } from "../core/rest";
-import { listenOnce, onVoiceState, speak, voiceStatus, type VoiceStatus } from "../native/voice";
+import { listenCandidates, onVoiceState, speak, stopListening, voiceStatus, type VoiceStatus } from "../native/voice";
 import { loadPrefs } from "../core/prefs";
 import { useApp, type AppContextValue } from "../store";
 
@@ -83,7 +84,9 @@ export function executeVoiceCommand(
           e.sets[i].weight = Math.max(0, Math.round((e.sets[i].weight + cmd.delta) * 100) / 100);
         }
       });
-      break;
+      return {
+        msg: `${voiceCommandLabel(cmd)}，现在 ${Math.max(0, Math.round((entry.sets[si].weight + cmd.delta) * 100) / 100)} 公斤`,
+      };
     }
     case "undo": {
       // 撤销当前动作最后一组已打卡；当前没有就往前找
@@ -237,6 +240,7 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
   );
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState<VoiceStatus | null>(null);
+  const [listenMode, setListenMode] = useState("");
   const statusSeqRef = useRef(0);
 
   // 状态行只作展示，识别是否放行由原生 listen() 实时查权限决定；
@@ -250,8 +254,13 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
 
   useEffect(() => {
     void refreshStatus();
-    const offVoiceState = onVoiceState((voiceState) => {
+    const offVoiceState = onVoiceState((voiceState, detail) => {
       if (voiceState.startsWith("permission")) void refreshStatus();
+      if (voiceState === "retryOnline") setListenMode("离线识别失败，已切系统在线识别");
+      else if (voiceState === "retryIntent") setListenMode("已切系统识别界面");
+      else if (voiceState === "listening" && detail?.mode) {
+        setListenMode(`识别中（${detail.mode}）`);
+      }
     });
     const onVisible = () => {
       if (document.visibilityState === "visible") void refreshStatus();
@@ -260,6 +269,7 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       statusSeqRef.current += 1;
+      void stopListening(); // 卸载停在途识别，防迟到结果
       offVoiceState();
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
@@ -285,10 +295,17 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
 
   const listen = async () => {
     setListening(true);
+    setListenMode("");
     try {
-      const heard = await listenOnce();
-      setText(heard);
-      handleText(heard, true);
+      const result = await listenCandidates("dictation");
+      setListenMode(`本次识别：${result.mode}${result.offline ? "（离线）" : ""}`);
+      const picked = pickVoiceCandidate(result.alternatives, parseSmartAdd);
+      if (picked.ambiguous) {
+        toast("听到了两种指令，没敢执行，再说一次");
+        return;
+      }
+      setText(picked.text);
+      handleText(picked.text, true);
     } catch (e) {
       toast(e instanceof Error ? e.message : "语音识别失败，先用文字版");
     } finally {
@@ -322,7 +339,7 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
           {listening ? "听着…" : "🎙 语音"}
         </button>
       </div>
-      <p className="muted small">{voiceStatusHint(status)}</p>
+      <p className="muted small">{voiceStatusHint(status)}{listenMode ? ` · ${listenMode}` : ""}</p>
       <div style={{ height: 8 }} />
       <button className="btn" onClick={() => handleText(text, false)}>解析</button>
       {parsed && (

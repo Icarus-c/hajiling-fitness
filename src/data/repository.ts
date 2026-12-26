@@ -14,7 +14,8 @@ import type { AppState } from "../core/types";
  */
 export interface StateRepository {
   load(): AppState;
-  save(state: AppState): void;
+  /** 返回是否真落盘；失败（存储满/隐私模式）调用方必须提示用户，不许静默。 */
+  save(state: AppState): boolean;
 }
 
 // 与原型相同的 key，原型数据可直接迁移过来。永不改名。
@@ -46,11 +47,12 @@ export class LocalStorageRepository implements StateRepository {
     }
   }
 
-  save(state: AppState): void {
+  save(state: AppState): boolean {
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
+      return true;
     } catch {
-      // 存储满/隐私模式等情况下静默失败，不挡训练；正式版 SQLite 后此问题消失。
+      return false;
     }
   }
 }
@@ -58,11 +60,14 @@ export class LocalStorageRepository implements StateRepository {
 export const repository: StateRepository = new LocalStorageRepository();
 
 /** 导入覆盖前把当前账本快照一份，导入后悔了能在设置里恢复。 */
-export function saveImportSnapshot(state: AppState): void {
+export function saveImportSnapshot(state: AppState): boolean {
   try {
     const snap: ImportSnapshot = { savedAt: Date.now(), state };
     localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
-  } catch { /* 快照存不下不挡导入本身 */ }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 读导入前快照；没有或已坏返回 null（坏快照不许恢复进账本）。 */
@@ -92,8 +97,7 @@ export function rawStoredState(): string | null {
 }
 
 /** 重置为空白账本并落盘（调用方负责二次确认）。 */
-export function resetStoredState(): AppState {
+export function resetStoredState(): { state: AppState; saved: boolean } {
   const blank = seedState();
-  repository.save(blank);
-  return blank;
+  return { state: blank, saved: repository.save(blank) };
 }

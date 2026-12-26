@@ -370,10 +370,23 @@ function cleanCoachMemory(v: unknown, i: number): CoachMemory {
   };
 }
 
-/** 校验并清洗一份完整备份。坏数据返回明确错误，绝不产出半成品。 */
-export function validateBackup(input: unknown): BackupValidation {
+/**
+ * 校验并清洗一份完整备份。坏数据返回明确错误，绝不产出半成品。
+ * requireComplete（用户导入完整备份时必开）：核心账本字段缺任一即拒绝，
+ * 防 {settings:{}} 这类残片被当完整备份导入、把现有账本清空。
+ * 内部清洗（openGym 局部数据/本地旧账本）不要求齐全，缺字段补默认。
+ */
+export function validateBackup(
+  input: unknown,
+  opts?: { requireComplete?: boolean },
+): BackupValidation {
   try {
     const o = obj(input, "备份");
+    if (opts?.requireComplete) {
+      for (const k of ["settings", "routines", "weighIns", "sessions", "food"]) {
+        if (!(k in o)) fail(k, "缺失，备份不完整（不是完整备份文件）");
+      }
+    }
     const state: AppState = {
       version: APP_VERSION,
       settings: cleanSettings(o.settings),

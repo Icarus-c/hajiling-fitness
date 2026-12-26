@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 13", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.8"', text)
+text = re.sub(r"versionCode \d+", "versionCode 14", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.5.9"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,10 +47,10 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 13, versionName 0.5.8, signing from env, R8 shrink")
+print("android config applied: versionCode 14, versionName 0.5.9, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
-# PluginMethod 注解方法，这里再显式保自家注入的三个类（岛/快捷方式插件
+# PluginMethod 注解方法，这里再显式保自家注入的类（岛/快捷方式/密钥插件
 # 靠反射按名调用、接收器靠 Manifest 字符串），双保险防 R8 full mode 误删改名。
 _PROGUARD = pathlib.Path("android/app/proguard-rules.pro")
 _KEEP_RULES = """
@@ -59,6 +59,7 @@ _KEEP_RULES = """
 -keep class com.hajiling.fitness.IslandPlugin { *; }
 -keep class com.hajiling.fitness.ShortcutPlugin { *; }
 -keep class com.hajiling.fitness.EarbudVoicePlugin { *; }
+-keep class com.hajiling.fitness.SecureSecretsPlugin { *; }
 -keep class com.hajiling.fitness.MediaButtonReceiver { *; }
 -keep class com.hajiling.fitness.EarbudMediaService { *; }
 -keep class com.hajiling.fitness.IslandActionReceiver { *; }
@@ -139,6 +140,9 @@ _SHORTCUT_JAVA = (_NATIVE / "ShortcutPlugin.java").read_text()
 (_java_dir / "ShortcutPlugin.java").write_text(_SHORTCUT_JAVA.strip() + "\n")
 _EARBUD_JAVA = (_NATIVE / "EarbudVoicePlugin.java").read_text()
 (_java_dir / "EarbudVoicePlugin.java").write_text(_EARBUD_JAVA.strip() + "\n")
+# AI Key 加密插件：Android Keystore AES-GCM，密钥不出 Keystore
+_SECRETS_JAVA = (_NATIVE / "SecureSecretsPlugin.java").read_text()
+(_java_dir / "SecureSecretsPlugin.java").write_text(_SECRETS_JAVA.strip() + "\n")
 for _extra in ("MediaButtonReceiver.java", "EarbudMediaService.java"):
     (_java_dir / _extra).write_text((_NATIVE / _extra).read_text().strip() + "\n")
 
@@ -264,9 +268,11 @@ if _main.exists():
     _atext = _atext.replace("        registerPlugin(IslandPlugin.class);\n", "")
     _atext = _atext.replace("        registerPlugin(ShortcutPlugin.class);\n", "")
     _atext = _atext.replace("        registerPlugin(EarbudVoicePlugin.class);\n", "")
+    _atext = _atext.replace("        registerPlugin(SecureSecretsPlugin.class);\n", "")
     _register = ("registerPlugin(IslandPlugin.class);\n"
                  "        registerPlugin(ShortcutPlugin.class);\n"
-                 "        registerPlugin(EarbudVoicePlugin.class);")
+                 "        registerPlugin(EarbudVoicePlugin.class);\n"
+                 "        registerPlugin(SecureSecretsPlugin.class);")
     if "super.onCreate" in _atext:
         _atext = re.sub(
             r"(super\.onCreate\([^)]*\);)",
@@ -285,7 +291,7 @@ if _main.exists():
             1,
         )
     _main.write_text(_atext)
-print("island plugin injected: IslandPlugin.java + IslandActionReceiver.java"
+print("native plugins injected: Island/Shortcut/EarbudVoice/SecureSecrets"
       " + POST_NOTIFICATIONS + registerPlugin")
 
 

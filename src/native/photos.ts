@@ -8,7 +8,7 @@
  */
 import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
-import { PHOTO_DIR, photoPath } from "../core/photos";
+import { PHOTO_DIR, photoPath, photoTrashPath } from "../core/photos";
 import { todayStr } from "../core/seed";
 import type { ProgressPhoto } from "../core/types";
 
@@ -81,3 +81,30 @@ export async function deleteProgressPhotoFile(path: string): Promise<void> {
 }
 
 export { PHOTO_DIR };
+
+/**
+ * 重置账本时把照片移进隔离区（不删）：快照里还有元数据，
+ * 恢复快照时 restoreProgressPhotoFile 移回原位，照片才恢复得了。
+ */
+export async function trashProgressPhotoFile(path: string): Promise<void> {
+  try {
+    await Filesystem.rename({
+      from: path, to: photoTrashPath(path),
+      directory: Directory.Data, toDirectory: Directory.Data,
+    });
+  } catch { /* 文件本就不在/移动失败：元数据照清，快照恢复时显示文件不在本机 */ }
+}
+
+/** 快照恢复时把隔离区照片移回原位；原位已有文件则不动。 */
+export async function restoreProgressPhotoFile(path: string): Promise<void> {
+  try {
+    await Filesystem.stat({ path, directory: Directory.Data });
+    return; // 原位还在，不用移
+  } catch { /* 原位缺失，继续从隔离区移回 */ }
+  try {
+    await Filesystem.rename({
+      from: photoTrashPath(path), to: path,
+      directory: Directory.Data, toDirectory: Directory.Data,
+    });
+  } catch { /* 隔离区也没有：保持缺失，界面已有「文件不在本机」提示 */ }
+}

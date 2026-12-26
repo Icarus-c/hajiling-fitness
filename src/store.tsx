@@ -49,8 +49,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // 写盘防抖 300ms：连续打卡/改数字只落一次盘；切后台/关键操作 flush，
   // 导入/恢复/重置同步写盘前 cancel，防待写旧状态覆盖新账本。
+  const toast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastMsg(null), 2600);
+  }, []);
+
+  // 保存失败必须出声：连续失败只提示一次，恢复成功后下次失败再提示
+  const saveFailedRef = useRef(false);
   const saverRef = useRef(createDebouncedSaver<AppState>(
-    (st) => repository.save(st), 300,
+    (st) => {
+      const ok = repository.save(st);
+      if (!ok && !saveFailedRef.current) {
+        toast("保存失败：设备存储可能已满，这次记录还没落盘，先导出备份");
+      }
+      saveFailedRef.current = !ok;
+    }, 300,
   ));
   useEffect(() => {
     const flush = () => saverRef.current.flush();
@@ -77,12 +91,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     stateRef.current = next;
     setState(next);
     saverRef.current.schedule(next);
-  }, []);
-
-  const toast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
   // ---- App 内导航栈：系统返回不再直接退桌面 ----

@@ -41,12 +41,24 @@ export interface VoiceStatus {
 
 export type EarbudKeyAction = "playPause";
 
+/** 识别窗口档位：confirm/command 短口令快结束，dictation 动作长句宽松。 */
+export type ListenProfile = "command" | "confirm" | "dictation";
+
+export interface ListenResult {
+  text: string;
+  /** 识别候选（3–5 个，含 text），界面按指令语法选 */
+  alternatives: string[];
+  offline: boolean;
+  /** 实际走的通道：端上离线 / 系统在线 / 系统识别界面 / 网页识别 */
+  mode: string;
+}
+
 interface EarbudVoicePlugin {
   getStatus(): Promise<VoiceStatus>;
   startSession(): Promise<{ sessionActive: boolean; audioFocusHeld: boolean }>;
   stopSession(): Promise<{ sessionActive: boolean }>;
   consumePendingKey(): Promise<{ action: string }>;
-  listen(): Promise<{ text: string; offline: boolean }>;
+  listen(options?: { profile?: ListenProfile }): Promise<ListenResult>;
   stopListening(): Promise<void>;
   speak(options: { text: string }): Promise<{ spoken: boolean; chinese: boolean }>;
   addListener(
@@ -55,7 +67,7 @@ interface EarbudVoicePlugin {
   ): Promise<{ remove: () => Promise<void> }>;
   addListener(
     event: "voiceState",
-    handler: (e: { state: string }) => void,
+    handler: (e: { state: string; mode?: string; offline?: boolean }) => void,
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -128,11 +140,13 @@ export function onEarbudKey(handler: (a: EarbudKeyAction) => void): () => void {
   };
 }
 
-export function onVoiceState(handler: (state: string) => void): () => void {
+export function onVoiceState(
+  handler: (state: string, detail?: { mode?: string; offline?: boolean }) => void,
+): () => void {
   if (!isNative()) return () => undefined;
   let removed = false;
   let handle: { remove: () => Promise<void> } | null = null;
-  void EarbudVoice.addListener("voiceState", (e) => handler(e.state))
+  void EarbudVoice.addListener("voiceState", (e) => handler(e.state, e))
     .then((h) => { handle = h; if (removed) void h.remove(); })
     .catch(() => { /* 旧包无插件 */ });
   return () => {
@@ -142,7 +156,8 @@ export function onVoiceState(handler: (state: string) => void): () => void {
 }
 
 interface RecognitionResultLike {
-  0: { transcript: string };
+  length: number;
+  [index: number]: { transcript: string };
 }
 interface RecognitionEventLike {
   results: { 0: RecognitionResultLike };
@@ -156,6 +171,7 @@ interface RecognitionLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort: () => void;
 }
 
 function recognitionCtor(): (new () => RecognitionLike) | null {
@@ -168,11 +184,32 @@ export function speechRecognitionSupported(): boolean {
   return recognitionCtor() !== null;
 }
 
-/** 听一句话，返回识别文本；原生优先，不支持/被拒/没听清抛错由界面提示。 */
-export async function listenOnce(): Promise<string> {
+let webRecognition: RecognitionLike | null = null;
+
+/** 主动停止在途识别（确认超时/点按钮/训练结束/卸载时调用，防迟到结果）。 */
+export async function stopListening(): Promise<void> {
+  if (webRecognition) {
+    try { webRecognition.abort(); } catch { /* 已结束 */ }
+    webRecognition = null;
+  }
+  if (!isNative()) return;
+  try { await EarbudVoice.stopListening(); } catch { /* 旧包无插件 */ }
+}
+
+/** 听一句话并返回全部候选；原生优先，失败抛错由界面提示。 */
+export async function listenCandidates(
+  profile: ListenProfile = "dictation",
+): Promise<ListenResult> {
   if (isNative()) {
-    const r = await EarbudVoice.listen();
-    return r.text;
+    const r = await EarbudVoice.listen({ profile });
+    const alternatives = (r.alternatives?.length ? r.alternatives : [r.text])
+      .map((x) => x.trim()).filter(Boolean);
+    return {
+      text: r.text,
+      alternatives: alternatives.length ? alternatives : [r.text],
+      offline: Boolean(r.offline),
+      mode: r.mode ?? (r.offline ? "端上离线" : "系统在线"),
+    };
   }
   const Ctor = recognitionCtor();
   if (!Ctor) {
@@ -182,26 +219,48 @@ export async function listenOnce(): Promise<string> {
   }
   return new Promise((resolve, reject) => {
     const rec = new Ctor();
+    webRecognition = rec;
     rec.lang = "zh-CN";
     rec.interimResults = false;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 5;
     let settled = false;
+    const done = () => { if (webRecognition === rec) webRecognition = null; };
     rec.onresult = (e) => {
       settled = true;
-      resolve(e.results[0][0].transcript);
+      done();
+      const alternatives: string[] = [];
+      for (let i = 0; i < e.results[0].length; i++) {
+        const t = e.results[0][i]?.transcript?.trim();
+        if (t) alternatives.push(t);
+      }
+      resolve({
+        text: alternatives[0] ?? "",
+        alternatives,
+        offline: false,
+        mode: "网页识别",
+      });
     };
     rec.onerror = (e) => {
       if (settled) return;
       settled = true;
+      done();
       reject(new Error(e.error === "not-allowed"
         ? "麦克风权限被拒，去系统设置允许后再试，或用文字版。"
-        : "没听清，再说一次或用文字版。"));
+        : e.error === "aborted"
+          ? "已取消语音输入。"
+          : "没听清，再说一次或用文字版。"));
     };
     rec.onend = () => {
+      done();
       if (!settled) { settled = true; reject(new Error("没听清，再说一次或用文字版。")); }
     };
-    try { rec.start(); } catch { reject(new Error("语音识别启动失败，先用文字版。")); }
+    try { rec.start(); } catch { done(); reject(new Error("语音识别启动失败，先用文字版。")); }
   });
+}
+
+/** 听一句话，返回识别文本（兼容旧调用）。 */
+export async function listenOnce(profile: ListenProfile = "dictation"): Promise<string> {
+  return (await listenCandidates(profile)).text;
 }
 
 export function speak(text: string): boolean {
@@ -211,7 +270,7 @@ export function speak(text: string): boolean {
   }
   if (!("speechSynthesis" in window)) return false;
   try {
-    window.speechSynthesis.cancel();
+    // 不 cancel：多条播报排队念完，不互相打断
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "zh-CN";
     u.rate = 1.05;

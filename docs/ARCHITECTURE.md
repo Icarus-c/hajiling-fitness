@@ -101,7 +101,12 @@ version.json     更新清单（version/versionCode/notes/apkUrl），随代码�
   换机导入后文件缺失显示占位；删照片同步删文件，重置账本清文件。
 - 偏好独立键 `hajiling-fitness-prefs`；主题 `hajiling-fitness-theme`；
   教练已读 `hajiling-fitness-coach-seen`。AI Key 只存 prefs、本机，
-  不进导出备份、不进仓库。
+  不进导出备份、不进仓库；Android 上 prefs 里是 `keystore:v1:` 前缀的
+  AES-256-GCM 密文（`SecureSecretsPlugin`，密钥在 Android Keystore
+  不可导出、AAD 绑用途+服务商），调用 AI 前才经 `native/secrets`
+  解密，设置页只显示尾号掩码、修改需重新填写整串；旧版明文启动时
+  自动迁移加密，迁移失败保留明文重试、新填加密失败不回退明文；
+  网页预览无 Keystore 降级明文并在设置页明示。
 - 导入统一入口 `store.importAnyText`：自家备份 / openGym / 简易计划格式
   三路自动识别。备份先经 `core/backup.validateBackup` 完整校验
   （缺字段补默认，food:null / sessions 缺 entries / active 半截等坏结构

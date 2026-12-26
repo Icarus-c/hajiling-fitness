@@ -13,6 +13,7 @@ import { FoodSheet, UpdateAvailable, WeightSheet } from "./components/sheets";
 import { shortcutRoute } from "./core/shortcut";
 import { consumeShortcutTarget, onShortcut } from "./native/shortcut";
 import { autoCheckForUpdate } from "./core/update";
+import { migratePlaintextAiKeys } from "./native/secrets";
 import { FoodPage } from "./pages/Food";
 import { HomePage } from "./pages/Home";
 import { MorePage } from "./pages/More";
@@ -45,10 +46,11 @@ const HistoryPage = lazy(() =>
 import { AppProvider, useApp, type Page } from "./store";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
-  consumePendingEarbudKey, listenOnce, onEarbudKey, onMediaKey, speak, startEarbudSession, stopEarbudSession,
+  consumePendingEarbudKey, listenCandidates, onEarbudKey, onMediaKey, onVoiceState,
+  speak, startEarbudSession, stopEarbudSession, stopListening,
 } from "./native/voice";
 import { parseSmartAdd, type SmartAdd } from "./core/p2";
-import { parseFinishConfirm, parseVoiceCommand, resolveFinishConfirm } from "./core/voiceCommand";
+import { parseFinishConfirm, parseVoiceCommand, pickVoiceCandidate, resolveFinishConfirm } from "./core/voiceCommand";
 import { executeVoiceCommand, finishExerciseNow, writeSmartAdd } from "./components/SmartAdd";
 
 const PAGE_TITLES: Partial<Record<Page, string>> = {
@@ -295,6 +297,13 @@ function EarbudHandler() {
   ref.current = app;
   const pendingRef = useRef<SmartAdd | null>(null);
   const listeningRef = useRef(false);
+  // 识别代次：超时/点按钮/训练结束/卸载都作废在途识别，迟到结果不执行
+  const listenGenRef = useRef(0);
+  const cancelListening = () => {
+    listenGenRef.current += 1;
+    listeningRef.current = false;
+    void stopListening();
+  };
   const activeStartedAt = app.state.active?.startedAt ?? null;
 
   // 训练开始/结束、设置开关变化、回前台时同步原生耳机会话。
@@ -303,6 +312,7 @@ function EarbudHandler() {
       if (activeStartedAt !== null && loadPrefs().earbudVoice) {
         void startEarbudSession();
       } else {
+        cancelListening();
         void stopEarbudSession();
       }
     };
@@ -321,6 +331,7 @@ function EarbudHandler() {
     return () => {
       window.removeEventListener("app-prefs-changed", syncSession);
       document.removeEventListener("visibilitychange", onVisible);
+      cancelListening();
       void stopEarbudSession();
     };
   }, [activeStartedAt]);
@@ -349,6 +360,15 @@ function EarbudHandler() {
   }, [activeStartedAt]);
 
   useEffect(() => {
+    // 离线→在线→系统界面回退明示，不静默切换
+    const offVoiceState = onVoiceState((state, detail) => {
+      if (!listeningRef.current) return;
+      if (state === "retryOnline") ref.current.toast("离线识别失败，切系统在线识别…");
+      else if (state === "retryIntent") ref.current.toast("切系统识别界面…");
+      else if (state === "listening" && detail?.mode) {
+        ref.current.toast(`听着…（${detail.mode}）说动作或指令`);
+      }
+    });
     const handleKey = () => {
       const cur = ref.current;
       if (!loadPrefs().earbudVoice || !cur.state.active) return;
@@ -358,9 +378,19 @@ function EarbudHandler() {
       }
       if (listeningRef.current) return;
       listeningRef.current = true;
+      const gen = ++listenGenRef.current;
+      const startedAt = cur.state.active.startedAt;
       cur.toast("听着…说动作或指令");
-      void listenOnce()
-        .then((heard) => {
+      void listenCandidates("dictation")
+        .then((result) => {
+          if (gen !== listenGenRef.current) return; // 已取消/超时，迟到结果丢弃
+          if (ref.current.state.active?.startedAt !== startedAt) return;
+          const picked = pickVoiceCandidate(result.alternatives, parseSmartAdd);
+          if (picked.ambiguous) {
+            ref.current.toast("听到了两种指令，没敢执行，再说一次");
+            return;
+          }
+          const heard = picked.text;
           const latest = ref.current;
           const cmd = parseVoiceCommand(heard);
           if (cmd) {
@@ -372,6 +402,7 @@ function EarbudHandler() {
               const pick = (mode: "all" | "skipOnly", defaulted = false) => {
                 if (settled) return;
                 settled = true;
+                cancelListening(); // 点按钮/超时都停原生识别，防迟到结果串轮
                 const cur = ref.current;
                 const msg = finishExerciseNow(cur, mode);
                 cur.closeSheet();
@@ -387,13 +418,24 @@ function EarbudHandler() {
               window.setTimeout(() => {
                 if (settled) return;
                 listeningRef.current = true;
+                const confirmGen = ++listenGenRef.current;
                 const timeout = new Promise<null>((r) =>
                   window.setTimeout(() => r(null), 8000));
-                void Promise.race([listenOnce().catch(() => null), timeout])
-                  .then((answer) => {
-                    const resolved = resolveFinishConfirm(
-                      answer ? parseFinishConfirm(answer) : null,
-                    );
+                void Promise.race([
+                  listenCandidates("confirm").catch(() => null), timeout,
+                ])
+                  .then((result) => {
+                    if (settled) return;
+                    if (result === null) {
+                      // 超时：主动停原生识别，不让录音继续/迟到结果执行
+                      cancelListening();
+                      pick("skipOnly", true);
+                      return;
+                    }
+                    if (confirmGen !== listenGenRef.current) return;
+                    const answer = result.alternatives
+                      .map((a) => parseFinishConfirm(a)).find(Boolean) ?? null;
+                    const resolved = resolveFinishConfirm(answer);
                     pick(resolved.action, resolved.defaulted);
                   })
                   .finally(() => { listeningRef.current = false; });
@@ -418,6 +460,7 @@ function EarbudHandler() {
           }
         })
         .catch((e: unknown) => {
+          if (gen !== listenGenRef.current) return;
           ref.current.toast(e instanceof Error ? e.message : "语音识别失败，先用文字版");
         })
         .finally(() => { listeningRef.current = false; });
@@ -429,8 +472,9 @@ function EarbudHandler() {
     window.addEventListener("earbud-pending-key", onPending);
     const offWeb = onMediaKey(handleKey);
     return () => {
-      offNative(); offWeb();
+      offNative(); offWeb(); offVoiceState();
       window.removeEventListener("earbud-pending-key", onPending);
+      cancelListening();
     };
   }, []);
   return null;
@@ -477,6 +521,10 @@ function Pages() {
 }
 
 export default function App() {
+  // 旧版明文 AI Key 启动即迁移为 Keystore 密文；失败保留明文下次重试，不打扰
+  useEffect(() => {
+    void migratePlaintextAiKeys().catch(() => undefined);
+  }, []);
   // 跨天后节日主题/简洁模式属性自动刷新（每分钟查一次日期变化）
   useEffect(() => {
     let day = new Date().getDate();
@@ -497,7 +545,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.8 · 数据只存在这台设备里
+          二十斤 v0.5.9 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

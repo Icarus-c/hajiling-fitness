@@ -6,7 +6,7 @@
  * 粗查有误报可能（动态拼接类名、类型导出等），报告标注「疑似」，人工确认后再删。
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -24,6 +24,8 @@ function walk(dir, exts) {
 }
 
 const srcFiles = walk(join(ROOT, "src"), [".ts", ".tsx"]);
+// Windows 路径分隔符是 \，统一成 / 再做 includes 比较，否则 core 检查静默跳过
+const norm = (p) => p.split(sep).join("/");
 const testFiles = walk(join(ROOT, "tests"), [".ts"]);
 const read = (p) => readFileSync(p, "utf8");
 const corpus = new Map([...srcFiles, ...testFiles].map((p) => [p, read(p)]));
@@ -53,7 +55,7 @@ const countWord = (word) =>
 
 // ---- 2. core 未用导出：导出名在全仓只出现一次（定义处） ----
 {
-  const coreFiles = srcFiles.filter((p) => p.includes("/core/"));
+  const coreFiles = srcFiles.filter((p) => norm(p).includes("/core/"));
   for (const p of coreFiles) {
     const text = read(p);
     const names = [
@@ -62,7 +64,7 @@ const countWord = (word) =>
     for (const n of names) {
       if (countWord(n) <= 1) {
         problems.push(
-          `core 疑似未用导出：${n}（${relative(ROOT, p)}，全仓仅定义处出现）`,
+          `core 疑似未用导出：${n}（${norm(relative(ROOT, p))}，全仓仅定义处出现）`,
         );
       }
     }

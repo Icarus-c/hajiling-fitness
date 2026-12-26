@@ -48,7 +48,10 @@ export class ErrorBoundary extends Component<Props, State> {
       const checked = raw ? validateBackup(JSON.parse(raw)) : null;
       if (checked?.ok) saveImportSnapshot(checked.state);
     } catch { /* 原文已可导出，留不了快照不挡重置 */ }
-    resetStoredState();
+    if (!resetStoredState().saved) {
+      window.alert("重置没存上：设备存储可能已满，先导出原始账本再清理空间。");
+      return;
+    }
     window.location.reload();
   };
 

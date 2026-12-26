@@ -1,8 +1,8 @@
 /**
  * 训练语音指令解析（纯函数）：耳机键唤起识别后，文本先过这里，
  * 指令类直接执行，动作类走 parseSmartAdd 待确认写入。
- * 支持：再来一组 / 加两点五公斤（减五公斤）/ 撤销 / 下一动作 /
- * 打卡（完成这组）/ 休息一下。解析不出返回 null，界面提示改说或文字版。
+ * 防误执行：否定/疑问句一律不执行；改记录类指令（打卡/撤销/调重/
+ * 加组/切动作/完成动作）只接受完整句式，不做包含式匹配。
  */
 
 export type VoiceCommand =
@@ -24,26 +24,44 @@ const CN_DIGITS: Record<string, number> = {
   六: 6, 七: 7, 八: 8, 九: 9,
 };
 
-/** 中文/阿拉伯数字转数值：「两点五」2.5、「十」10、「十二点五」12.5、「2.5」2.5。 */
+/** 中文整数（百/十/个位）：「一百二十」120、「一百零五」105、「十五」15。 */
+function parseCnInt(s: string): number | null {
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  let rest = s;
+  let total = 0;
+  if (rest.includes("百")) {
+    const [h, tail] = rest.split("百");
+    const hv = h === "" ? 1 : CN_DIGITS[h];
+    if (hv === undefined || (h.length > 1 && !/^\d+$/.test(h))) return null;
+    total += (h.length > 1 ? Number(h) : hv) * 100;
+    rest = tail ?? "";
+    if (rest.startsWith("零")) rest = rest.slice(1);
+    if (!rest) return total;
+  }
+  if (rest.includes("十")) {
+    const [tens, ones] = rest.split("十");
+    const tensVal = tens === "" ? 1 : CN_DIGITS[tens];
+    const onesVal = ones === "" || ones === undefined ? 0 : CN_DIGITS[ones];
+    if (tensVal === undefined || onesVal === undefined) return null;
+    return total + tensVal * 10 + onesVal;
+  }
+  if (rest.length === 1 && CN_DIGITS[rest] !== undefined) return total + CN_DIGITS[rest];
+  if (/^\d+$/.test(rest)) return total + Number(rest);
+  return null;
+}
+
+/**
+ * 中文/阿拉伯/混合数字转数值：「两点五」2.5、「十二点五」12.5、
+ * 「一百二十」120、「2点5」2.5、「二点5」2.5、「2.5」2.5。
+ */
 export function parseCnNumber(raw: string): number | null {
   const t = raw.trim();
   if (!t) return null;
   if (/^\d+(?:\.\d+)?$/.test(t)) return Number(t);
   const [intPart, fracPart] = t.split("点");
-  let intVal: number;
-  if (intPart === "" || intPart === undefined) {
-    intVal = 0;
-  } else if (intPart.includes("十")) {
-    const [tens, ones] = intPart.split("十");
-    const tensVal = tens === "" ? 1 : CN_DIGITS[tens];
-    const onesVal = ones === "" || ones === undefined ? 0 : CN_DIGITS[ones];
-    if (tensVal === undefined || onesVal === undefined) return null;
-    intVal = tensVal * 10 + onesVal;
-  } else if (intPart.length === 1 && CN_DIGITS[intPart] !== undefined) {
-    intVal = CN_DIGITS[intPart];
-  } else {
-    return null;
-  }
+  const intVal = intPart === "" || intPart === undefined ? 0 : parseCnInt(intPart);
+  if (intVal === null) return null;
   if (fracPart === undefined) return intVal;
   if (!fracPart || ![...fracPart].every((c) => CN_DIGITS[c] !== undefined || /\d/.test(c))) {
     return null;
@@ -54,21 +72,33 @@ export function parseCnNumber(raw: string): number | null {
   return Number(`${intVal}.${frac}`);
 }
 
-const DELTA_RE =
-  /(加|减|增加|减少|加重|减重)\s*([0-9]+(?:[.][0-9]+)?|[零一二两三四五六七八九十]+(?:点[零一二两三四五六七八九]+)?)\s*(?:公斤|千克|kg)?/i;
+const NUM = "([0-9]+(?:[.点][0-9]+)?|[零一二两三四五六七八九十百]+(?:点[零一二两三四五六七八九0-9]+)?)";
+
+/** 把句中「数字+单位」里的中文数字换成阿拉伯，供智能添加统一解析。 */
+export function normalizeCnNumbers(text: string): string {
+  const units = "(组|次|个|公斤|千克|kg|分钟|分|秒)";
+  return text
+    .replace(/([0-9]+|[零一二两三四五六七八九十])\s*乘\s*([0-9]+|[零一二两三四五六七八九十])/g, (m, a: string, b: string) => {
+      const va = parseCnNumber(a); const vb = parseCnNumber(b);
+      return va === null || vb === null ? m : `${va}×${vb} `;
+    })
+    .replace(new RegExp(`${NUM}\\s*${units}`, "gi"), (m, a: string, u: string) => {
+      const v = parseCnNumber(a);
+      return v === null ? m : `${v}${u}`;
+    });
+}
 
 /** 时长说法转秒：「两分钟」120、「九十秒」90、「一分半」90、「半分钟」30。 */
 export function parseDurationSec(text: string): number | null {
   const t = text.replace(/\s/g, "");
   if (/半分钟|半分/.test(t)) return 30;
-  const num = "([0-9]+(?:[.][0-9]+)?|[零一二两三四五六七八九十]+(?:点[零一二两三四五六七八九]+)?)";
-  const min = new RegExp(`${num}分(?:钟)?(?:半)?`).exec(t);
+  const min = new RegExp(`${NUM}分(?:钟)?(?:半)?`).exec(t);
   if (min) {
     const v = parseCnNumber(min[1]);
     if (v === null) return null;
     return Math.round(v * 60 + (/半/.test(min[0]) ? 30 : 0));
   }
-  const sec = new RegExp(`${num}秒`).exec(t);
+  const sec = new RegExp(`${NUM}秒`).exec(t);
   if (sec) {
     const v = parseCnNumber(sec[1]);
     return v === null ? null : Math.round(v);
@@ -78,18 +108,27 @@ export function parseDurationSec(text: string): number | null {
 
 const clampRest = (sec: number) => Math.min(600, Math.max(10, sec));
 
+/** 否定/疑问守卫：这类句子只表达态度或提问，绝不触发执行。 */
+export function isNegatedOrQuestion(text: string): boolean {
+  const t = text.trim().replace(/[，。！？,!?、\s]/g, "");
+  if (!t) return true;
+  if (/不要|别|不用|先不|不想|不能|不是|没有|还没|没做|不打卡|不加|不减|不撤销|不休息/.test(t)) return true;
+  if (/是不是|是否|要不要|能不能|可不可以|行不行|对不对|吗$|呢$/.test(t)) return true;
+  return false;
+}
+
 /** 「这个动作做完了」确认状态机（纯逻辑，界面负责 TTS 提问+自动聆听+按钮兜底）。 */
 export type FinishConfirmAnswer = "all" | "skipOnly";
 export type FinishDecision = "direct" | "confirm";
 export function decideFinishExercise(remainingSets: number): FinishDecision {
   return remainingSets > 1 ? "confirm" : "direct";
 }
-/** 确认回答解析；黑名单「好/嗯/完了」单独出现不收，听不清返回 null。 */
+/** 确认回答解析；黑名单「好/嗯/完了」单独出现不收，否定全部打卡按只切换。 */
 export function parseFinishConfirm(text: string): FinishConfirmAnswer | null {
-  const t = text.trim().replace(/[，。！？,!?、]/g, "");
+  const t = text.trim().replace(/[，。！？,!?、\s]/g, "");
   if (!t || t === "好" || t === "嗯" || t === "完了") return null;
+  if (/不要全部打卡|别全部打卡|不全部打卡|只切下一个|只切换|跳过|直接下一个|不打卡/.test(t)) return "skipOnly";
   if (/全部打卡|都做完了|全打卡|都打卡|全部完成|都完成了/.test(t)) return "all";
-  if (/只切下一个|只切换|跳过|直接下一个|不打卡/.test(t)) return "skipOnly";
   return null;
 }
 /** 确认结果：回答明确按回答；听不清/超时默认只切换（不误记多组）。 */
@@ -101,31 +140,27 @@ export function resolveFinishConfirm(
     : { action: "skipOnly", defaulted: true };
 }
 
+const DELTA_RE = new RegExp(
+  `^(?:请|帮我)?(加|减|增加|减少|加重|减重)${NUM}(?:公斤|千克|kg)?$`, "i");
+
 export function parseVoiceCommand(text: string): VoiceCommand | null {
-  const t = text.trim().replace(/[，。！？,!?、]/g, "");
-  if (!t) return null;
+  const raw = text.trim().replace(/[，。！？,!?、]/g, "");
+  const t = raw.replace(/\s/g, "").replace(/^(请|帮我|现在|我想)/, "").replace(/吧$/, "");
   if (!t || t === "好" || t === "嗯" || t === "完了") return null;
+  // 查询类只播报，疑问句式本身就是查询，放行
   if (/还剩几组|剩几组|还有几组/.test(t)) return { kind: "queryRemaining" };
   if (/休息还剩多久|休息多久|还剩多久|休息剩余/.test(t)) return { kind: "queryRest" };
   if (/下一个是什么|下一动作是什么|下一个动作是什么/.test(t)) return { kind: "queryNext" };
-  if (/这个动作做完了|这个动作好了|动作做完了|这个动作完成/.test(t)) {
+  // 其余一律先过否定/疑问守卫
+  if (isNegatedOrQuestion(raw)) return null;
+  // 改记录类：完整句式锚定匹配
+  if (/^(这个动作做完了|这个动作好了|动作做完了|这个动作完成|这个动作完成了)$/.test(t)) {
     return { kind: "finishExercise" };
   }
-  if (/做这一组|开始这一组|开始记录|开始做/.test(t)) return { kind: "startSet" };
-  if (/多歇|多休息|加.*秒|延长休息/.test(t)) {
-    const sec = parseDurationSec(t);
-    if (sec !== null && sec > 0) return { kind: "restPlus", seconds: clampRest(sec) };
-  }
-  if (/休息|歇/.test(t)) {
-    const sec = parseDurationSec(t);
-    return sec !== null && sec > 0
-      ? { kind: "rest", seconds: clampRest(sec) }
-      : { kind: "rest" };
-  }
-  if (/再来一组|加一组|多加一组|再加一组/.test(t)) return { kind: "addSet" };
-  if (/撤销|撤回|取消上一组|刚才打错了/.test(t)) return { kind: "undo" };
-  if (/下一动作|下一个动作|换下一个|下一个/.test(t)) return { kind: "next" };
-  if (/打卡|完成这组|这组完成|做完了这组|记录这组|这一组做完了|这组好了|记录本组/.test(t)) {
+  if (/^(再来一组|加一组|多加一组|再加一组)$/.test(t)) return { kind: "addSet" };
+  if (/^(撤销|撤回|撤销上一组|取消上一组|刚才打错了)$/.test(t)) return { kind: "undo" };
+  if (/^(下一动作|下一个动作|换下一个|下一个)$/.test(t)) return { kind: "next" };
+  if (/^(打卡|完成这组|这组完成|做完了这组|记录这组|这一组做完了|这组好了|记录本组|这组做完了)$/.test(t)) {
     return { kind: "check" };
   }
   const m = DELTA_RE.exec(t);
@@ -137,9 +172,44 @@ export function parseVoiceCommand(text: string): VoiceCommand | null {
     }
     return null;
   }
-  if (/加重/.test(t)) return { kind: "weightDelta", delta: 2.5 };
-  if (/减重|轻一点/.test(t)) return { kind: "weightDelta", delta: -2.5 };
+  if (/^(加重|重一点)$/.test(t)) return { kind: "weightDelta", delta: 2.5 };
+  if (/^(减重|轻一点)$/.test(t)) return { kind: "weightDelta", delta: -2.5 };
+  if (/^(做这一组|开始这一组|开始记录|开始做)$/.test(t)) return { kind: "startSet" };
+  if (/^(多歇|多休息|延长休息)/.test(t) || new RegExp(`^加${NUM}秒$`).test(t)) {
+    const sec = parseDurationSec(t);
+    if (sec !== null && sec > 0) return { kind: "restPlus", seconds: clampRest(sec) };
+    return null;
+  }
+  if (/^(休息|歇|开始休息)/.test(t)) {
+    const sec = parseDurationSec(t);
+    return sec !== null && sec > 0
+      ? { kind: "rest", seconds: clampRest(sec) }
+      : { kind: "rest" };
+  }
   return null;
+}
+
+/**
+ * 多候选按语法选：能解析成指令的优先，其次能解析成智能添加句的，
+ * 都不行取第一候选。两个候选解析成不同改记录指令时标 ambiguous，
+ * 界面要求重说，不猜。
+ */
+export function pickVoiceCandidate(
+  candidates: string[],
+  parseSmart?: (t: string) => unknown,
+): { text: string; ambiguous: boolean } {
+  const list = [...new Set(candidates.map((c) => c.trim()).filter(Boolean))];
+  if (!list.length) return { text: "", ambiguous: false };
+  const cmds = list.map((c) => parseVoiceCommand(c));
+  const kinds = new Set(cmds.filter(Boolean).map((c) => JSON.stringify(c)));
+  if (kinds.size > 1) return { text: list[0], ambiguous: true };
+  const cmdIdx = cmds.findIndex(Boolean);
+  if (cmdIdx >= 0) return { text: list[cmdIdx], ambiguous: false };
+  if (parseSmart) {
+    const smartIdx = list.findIndex((c) => parseSmart(c));
+    if (smartIdx >= 0) return { text: list[smartIdx], ambiguous: false };
+  }
+  return { text: list[0], ambiguous: false };
 }
 
 /** 指令执行后的播报/提示文案。 */

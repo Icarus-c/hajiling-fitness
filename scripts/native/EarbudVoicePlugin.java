@@ -89,6 +89,7 @@ public class EarbudVoicePlugin extends Plugin {
     private BroadcastReceiver scoReceiver;
     private Runnable scoTimeout;
     private int listenStage = 0; // 0 端上离线，1 系统在线，2 系统识别界面
+    private String listenProfile = "dictation"; // command/confirm 短口令，dictation 长句
     private AudioTrack silentTrack;
     private boolean fgsStarted = false;
     private long sessionStartedAt = 0;
@@ -103,7 +104,14 @@ public class EarbudVoicePlugin extends Plugin {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean ttsChinese = false;
-    private PluginCall speakCall;
+    private boolean ttsInitializing = false;
+    private int ttsUtteranceSeq = 0;
+    // TTS 初始化期间的播报排队，不再单槽覆盖（并发 speak 互相丢弃）
+    private static class PendingSpeak {
+        final PluginCall call; final String text;
+        PendingSpeak(PluginCall call, String text) { this.call = call; this.text = text; }
+    }
+    private final java.util.ArrayDeque<PendingSpeak> speakQueue = new java.util.ArrayDeque<>();
 
     // ---------- 状态 ----------
 
@@ -483,6 +491,9 @@ public class EarbudVoicePlugin extends Plugin {
                 return;
             }
             listenCall = call;
+            String profile = call.getString("profile", "dictation");
+            listenProfile = "command".equals(profile) || "confirm".equals(profile)
+                ? profile : "dictation";
             listenGeneration++;
             // 识别前实时查系统权限，不信 JS 状态行或旧缓存
             if (!hasMicPermission()) {
@@ -715,11 +726,34 @@ public class EarbudVoicePlugin extends Plugin {
         return listenStage == 0 ? "端上离线" : listenStage == 1 ? "系统在线" : "系统识别界面";
     }
 
-    /** 延长识别窗口：默认静音判定太短，动作句没说完就被截断。部分引擎会忽略，尽力而为。 */
+    /**
+     * 识别窗口按档位：短口令（确认回答/指令）静音判定短、快结束降延迟；
+     * 动作长句延长窗口防没说完被截断。部分引擎会忽略 extras，尽力而为。
+     */
     private void applySpeechWindowExtras(Intent intent) {
+        if ("command".equals(listenProfile) || "confirm".equals(listenProfile)) {
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L);
+            return;
+        }
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L);
+    }
+
+    /** 多候选结果打包：text 取首选，alternatives 全量回 JS 按语法选。 */
+    private JSObject listenResult(ArrayList<String> texts, boolean offline) {
+        JSObject result = new JSObject();
+        com.getcapacitor.JSArray alternatives = new com.getcapacitor.JSArray();
+        for (String t : texts) {
+            if (t != null && !t.trim().isEmpty()) alternatives.put(t.trim());
+        }
+        result.put("text", texts.get(0).trim());
+        result.put("alternatives", alternatives);
+        result.put("offline", offline);
+        result.put("mode", stageName());
+        return result;
     }
 
     private void runRecognizer() {
@@ -767,10 +801,7 @@ public class EarbudVoicePlugin extends Plugin {
                     call.reject("没听清，再说一次或用文字版。");
                     return;
                 }
-                JSObject result = new JSObject();
-                result.put("text", texts.get(0).trim());
-                result.put("offline", onDevice || preferOffline);
-                call.resolve(result);
+                call.resolve(listenResult(texts, onDevice || preferOffline));
             }
 
             @Override
@@ -835,7 +866,7 @@ public class EarbudVoicePlugin extends Plugin {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN");
         intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline);
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
         applySpeechWindowExtras(intent);
         try {
@@ -871,7 +902,7 @@ public class EarbudVoicePlugin extends Plugin {
             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN");
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
         applySpeechWindowExtras(intent);
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "说一句话，如：卧推三组五次八十公斤");
         try {
@@ -904,10 +935,7 @@ public class EarbudVoicePlugin extends Plugin {
             call.reject("没听清，再说一次或用文字版。");
             return;
         }
-        JSObject out = new JSObject();
-        out.put("text", texts.get(0).trim());
-        out.put("offline", false);
-        call.resolve(out);
+        call.resolve(listenResult(texts, false));
     }
 
     private String recognizerErrorMessage(int error) {
@@ -965,7 +993,12 @@ public class EarbudVoicePlugin extends Plugin {
 
     private void emitVoiceState(String state) {
         try {
-            notifyListeners("voiceState", new JSObject().put("state", state));
+            // 带上当前通道，界面明示离线/在线/系统界面回退状态，不静默切换
+            JSObject event = new JSObject();
+            event.put("state", state);
+            event.put("mode", stageName());
+            event.put("offline", listenStage == 0);
+            notifyListeners("voiceState", event);
         } catch (Exception ignored) { }
     }
 
@@ -983,12 +1016,17 @@ public class EarbudVoicePlugin extends Plugin {
                 doSpeak(call, text);
                 return;
             }
-            speakCall = call;
+            // 初始化未完成：排队等引擎就绪后依次播，不覆盖上一条
+            speakQueue.add(new PendingSpeak(call, text));
+            if (ttsInitializing) return;
+            ttsInitializing = true;
             tts = new TextToSpeech(getContext(), status -> {
+                ttsInitializing = false;
                 if (status != TextToSpeech.SUCCESS) {
-                    PluginCall pending = speakCall;
-                    speakCall = null;
-                    if (pending != null) pending.reject("语音播报引擎启动失败。");
+                    PendingSpeak pending;
+                    while ((pending = speakQueue.poll()) != null) {
+                        pending.call.reject("语音播报引擎启动失败。");
+                    }
                     return;
                 }
                 int lang = tts.setLanguage(Locale.CHINA);
@@ -999,9 +1037,10 @@ public class EarbudVoicePlugin extends Plugin {
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build());
-                PluginCall pending = speakCall;
-                speakCall = null;
-                if (pending != null) doSpeak(pending, text);
+                PendingSpeak pending;
+                while ((pending = speakQueue.poll()) != null) {
+                    doSpeak(pending.call, pending.text);
+                }
             });
         });
     }
@@ -1011,7 +1050,9 @@ public class EarbudVoicePlugin extends Plugin {
             call.reject("中文语音包缺失，去系统设置下载中文 TTS 语言包后再试。");
             return;
         }
-        int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ershijin-tts");
+        // QUEUE_ADD 排队播完，不 flush 打断上一条（休息预告/开始/切换连报）
+        int result = tts.speak(text, TextToSpeech.QUEUE_ADD, null,
+            "ershijin-tts-" + (++ttsUtteranceSeq));
         if (result == TextToSpeech.ERROR) {
             call.reject("语音播报失败。");
             return;
@@ -1027,6 +1068,7 @@ public class EarbudVoicePlugin extends Plugin {
         mainHandler.post(() -> {
             releaseSession();
             destroyRecognizer();
+            speakQueue.clear();
             if (tts != null) {
                 tts.stop();
                 tts.shutdown();

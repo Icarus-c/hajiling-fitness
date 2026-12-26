@@ -4,8 +4,9 @@ import { aiCoachPrompt, coachReport, reviewText } from "../core/coach";
 import { coachMemoryAdvice, deloadAdvice } from "../core/p2";
 import { effectiveProteinTarget } from "../core/logic";
 import { askAiCoach } from "../core/ai";
+import { resolveProviderAiKey } from "../native/secrets";
 import { useApp } from "../store";
-import { convertWeight, formatWeight, loadPrefs, coachProviderKey, coachProviderModel, unitLabel } from "../core/prefs";
+import { convertWeight, formatWeight, loadPrefs, storedCoachProviderKey, coachProviderModel, unitLabel } from "../core/prefs";
 
 /**
  * 教练页：离线规则教练（本地计算）+ 找哈基灵复盘（复制文本）。
@@ -21,7 +22,7 @@ export function CoachPage() {
   const [aiLoading, setAiLoading] = useState(false);
   const askAi = async () => {
     if (aiLoading) return;
-    if (!coachProviderKey(prefs)) { toast("先去设置 · AI 配置的教练块填 API Key"); return; }
+    if (!storedCoachProviderKey(prefs)) { toast("先去设置 · AI 配置的教练块填 API Key"); return; }
     if (prefs.coachProvider === "custom" && !prefs.coachCustomBaseUrl.trim()) {
       toast("先去设置 · AI 配置的教练块填接口地址"); return;
     }
@@ -30,8 +31,10 @@ export function CoachPage() {
     }
     setAiLoading(true);
     try {
+      // Key 在 prefs 里是密文，调用前才解密（旧明文会先自动迁移）
+      const key = await resolveProviderAiKey("coach");
       setAiText(await askAiCoach(
-        prefs.coachProvider, coachProviderKey(prefs), coachProviderModel(prefs),
+        prefs.coachProvider, key, coachProviderModel(prefs),
         aiCoachPrompt(state), prefs.coachCustomBaseUrl,
       ));
     } catch (e) {

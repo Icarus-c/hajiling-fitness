@@ -85,3 +85,60 @@ describe("语音指令扩展", () => {
     expect(resolveFinishConfirm(null)).toEqual({ action: "skipOnly", defaulted: true });
   });
 });
+
+import { isNegatedOrQuestion, normalizeCnNumbers, pickVoiceCandidate } from "../src/core/voiceCommand";
+import { parseSmartAdd } from "../src/core/p2";
+import { readFileSync } from "node:fs";
+
+describe("GPT 语音优化：防误执行", () => {
+  it("否定/疑问句不执行", () => {
+    for (const t of ["先不要打卡", "不要加两点五公斤", "是不是该撤销", "别撤销",
+      "不用休息", "要不要打卡", "可以打卡吗", "不要下一动作", "没做完这组"]) {
+      expect(parseVoiceCommand(t), t).toBeNull();
+    }
+    expect(isNegatedOrQuestion("不要打卡")).toBe(true);
+    expect(parseFinishConfirm("不要全部打卡")).toBe("skipOnly");
+  });
+  it("改记录类完整句式，包含式不触发", () => {
+    expect(parseVoiceCommand("我觉得可以打卡了")).toBeNull();
+    expect(parseVoiceCommand("刚才那组打卡了吗")).toBeNull();
+    expect(parseVoiceCommand("等下加五公斤")).toBeNull();
+    expect(parseVoiceCommand("请打卡")).toEqual({ kind: "check" });
+    expect(parseVoiceCommand("打卡吧")).toEqual({ kind: "check" });
+    expect(parseVoiceCommand("帮我撤销")).toEqual({ kind: "undo" });
+  });
+  it("中文数字统一：百位/混合/智能添加", () => {
+    expect(parseCnNumber("一百二十")).toBe(120);
+    expect(parseCnNumber("一百零五")).toBe(105);
+    expect(parseCnNumber("2点5")).toBe(2.5);
+    expect(parseVoiceCommand("加二点5公斤")).toEqual({ kind: "weightDelta", delta: 2.5 });
+    expect(normalizeCnNumbers("卧推三组五次八十公斤")).toBe("卧推3组5次80公斤");
+    expect(parseSmartAdd("卧推三组五次八十公斤"))
+      .toEqual({ name: "卧推", sets: 3, reps: 5, weight: 80 });
+    expect(parseSmartAdd("深蹲三乘五六十公斤"))
+      .toEqual({ name: "深蹲", sets: 3, reps: 5, weight: 60 });
+    expect(parseSmartAdd("不要卧推三组五次八十公斤")).toBeNull();
+  });
+  it("多候选按语法选，歧义不猜", () => {
+    expect(pickVoiceCandidate(["再来一祖", "再来一组"], parseSmartAdd))
+      .toEqual({ text: "再来一组", ambiguous: false });
+    expect(pickVoiceCandidate(["打卡", "撤销"], parseSmartAdd).ambiguous).toBe(true);
+    expect(pickVoiceCandidate(["卧推三组五次八十公斤"], parseSmartAdd).ambiguous).toBe(false);
+  });
+  it("原生多候选/短窗口/TTS队列/回退事件接线", () => {
+    const plugin = readFileSync(new URL("../scripts/native/EarbudVoicePlugin.java", import.meta.url), "utf8");
+    expect(plugin.match(/EXTRA_MAX_RESULTS, 5/g)).toHaveLength(2);
+    expect(plugin).toContain('"alternatives"');
+    expect(plugin).toContain("listenProfile");
+    expect(plugin).toContain("1200L");
+    expect(plugin).toContain("speakQueue");
+    expect(plugin).toContain("QUEUE_ADD");
+    expect(plugin).not.toContain("QUEUE_FLUSH");
+    expect(plugin).toContain('event.put("mode", stageName())');
+    const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+    expect(app).toContain("stopListening");
+    expect(app).toContain("cancelListening");
+    expect(app).toContain('listenCandidates("confirm")');
+    expect(app).not.toContain("listenOnce");
+  });
+});

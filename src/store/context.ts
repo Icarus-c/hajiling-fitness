@@ -59,7 +59,7 @@ export interface AppContextValue {
   /** 统一导入：备份 JSON / openGym / 简单计划格式，自动识别。成功返回 true。 */
   importAnyText: (text: string) => boolean;
   /** 采用计划（模板/导入）：替换 routines，训练记录保留。导入时先快照。 */
-  applyRoutines: (routines: Routine[], opts?: { snapshotBefore?: boolean }) => void;
+  applyRoutines: (routines: Routine[], opts?: { snapshotBefore?: boolean }) => boolean;
   /** 重置为空白账本（调用方二次确认）；导入前快照保留，可恢复。 */
   resetLedger: () => void;
   /** 导入前快照信息（无则 null），设置页显示恢复入口用。 */

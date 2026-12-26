@@ -69,11 +69,15 @@ export interface Prefs {
   coachMode: CoachMode;
   /** AI 服务商 */
   provider: AiProvider;
-  /** 各服务商 API Key，只存本机，绝不进导出备份/日志 */
-  zhipuKey: string;
-  qwenKey: string;
-  geminiKey: string;
-  customKey: string;
+  /**
+   * 各服务商 API Key 的本机存储值：Android 上是 Keystore AES-GCM 密文
+   * （keystore:v1: 前缀），网页预览降级明文；旧版明文待启动迁移。
+   * 绝不进导出备份/日志，调用 AI 前才经 native/secrets 解密。
+   */
+  zhipuKeyCipher: string;
+  qwenKeyCipher: string;
+  geminiKeyCipher: string;
+  customKeyCipher: string;
   /** 各服务商模型名（切换服务商各自保留，可改） */
   zhipuModel: string;
   qwenModel: string;
@@ -84,10 +88,10 @@ export interface Prefs {
   customBaseUrl: string;
   /** 教练侧 AI 配置（与拍照识别互相独立，字段同构） */
   coachProvider: AiProvider;
-  coachZhipuKey: string;
-  coachQwenKey: string;
-  coachGeminiKey: string;
-  coachCustomKey: string;
+  coachZhipuKeyCipher: string;
+  coachQwenKeyCipher: string;
+  coachGeminiKeyCipher: string;
+  coachCustomKeyCipher: string;
   coachZhipuModel: string;
   coachQwenModel: string;
   coachGeminiModel: string;
@@ -124,20 +128,20 @@ export const DEFAULT_PREFS: Prefs = {
   mealMode: "manual",
   coachMode: "offline",
   provider: "zhipu",
-  zhipuKey: "",
-  qwenKey: "",
-  geminiKey: "",
-  customKey: "",
+  zhipuKeyCipher: "",
+  qwenKeyCipher: "",
+  geminiKeyCipher: "",
+  customKeyCipher: "",
   zhipuModel: DEFAULT_MODELS.zhipu,
   qwenModel: DEFAULT_MODELS.qwen,
   geminiModel: DEFAULT_GEMINI_MODEL,
   customModel: "",
   customBaseUrl: "",
   coachProvider: "zhipu",
-  coachZhipuKey: "",
-  coachQwenKey: "",
-  coachGeminiKey: "",
-  coachCustomKey: "",
+  coachZhipuKeyCipher: "",
+  coachQwenKeyCipher: "",
+  coachGeminiKeyCipher: "",
+  coachCustomKeyCipher: "",
   coachZhipuModel: DEFAULT_MODELS.zhipu,
   coachQwenModel: DEFAULT_MODELS.qwen,
   coachGeminiModel: DEFAULT_GEMINI_MODEL,
@@ -156,6 +160,16 @@ function modelOr(v: unknown, fallback: string): string {
 
 function boolOr(v: unknown, fallback: boolean): boolean {
   return typeof v === "boolean" ? v : fallback;
+}
+
+/**
+ * AI Key 存储值读取：落盘键名沿用旧版 zhipuKey 等（不改数据键/字段名，
+ * 旧明文与新密文同字段共存靠前缀区分），内部字段改名 *KeyCipher 提醒
+ * 调用方这不是可直接用的明文。兼容误写内部名的存档，旧键名优先。
+ */
+function storedKeyOr(o: Record<string, unknown>, stored: string, internal: string): string {
+  const v = typeof o[stored] === "string" ? o[stored] : o[internal];
+  return typeof v === "string" ? v.trim() : "";
 }
 
 /** 把任意存下来的原始字符串解析成合法 Prefs（坏数据逐项回退）。 */
@@ -198,10 +212,10 @@ export function parsePrefs(raw: string | null): Prefs {
       o.provider === "qwen" || o.provider === "gemini" || o.provider === "custom"
         ? o.provider
         : "zhipu",
-    zhipuKey: typeof o.zhipuKey === "string" ? o.zhipuKey.trim() : "",
-    qwenKey: typeof o.qwenKey === "string" ? o.qwenKey.trim() : "",
-    geminiKey: typeof o.geminiKey === "string" ? o.geminiKey.trim() : "",
-    customKey: typeof o.customKey === "string" ? o.customKey.trim() : "",
+    zhipuKeyCipher: storedKeyOr(o, "zhipuKey", "zhipuKeyCipher"),
+    qwenKeyCipher: storedKeyOr(o, "qwenKey", "qwenKeyCipher"),
+    geminiKeyCipher: storedKeyOr(o, "geminiKey", "geminiKeyCipher"),
+    customKeyCipher: storedKeyOr(o, "customKey", "customKeyCipher"),
     zhipuModel: modelOr(o.zhipuModel, DEFAULT_MODELS.zhipu),
     qwenModel: modelOr(o.qwenModel, DEFAULT_MODELS.qwen),
     geminiModel: modelOr(o.geminiModel, DEFAULT_GEMINI_MODEL),
@@ -211,10 +225,10 @@ export function parsePrefs(raw: string | null): Prefs {
       o.coachProvider === "qwen" || o.coachProvider === "gemini" || o.coachProvider === "custom"
         ? o.coachProvider
         : "zhipu",
-    coachZhipuKey: typeof o.coachZhipuKey === "string" ? o.coachZhipuKey.trim() : "",
-    coachQwenKey: typeof o.coachQwenKey === "string" ? o.coachQwenKey.trim() : "",
-    coachGeminiKey: typeof o.coachGeminiKey === "string" ? o.coachGeminiKey.trim() : "",
-    coachCustomKey: typeof o.coachCustomKey === "string" ? o.coachCustomKey.trim() : "",
+    coachZhipuKeyCipher: storedKeyOr(o, "coachZhipuKey", "coachZhipuKeyCipher"),
+    coachQwenKeyCipher: storedKeyOr(o, "coachQwenKey", "coachQwenKeyCipher"),
+    coachGeminiKeyCipher: storedKeyOr(o, "coachGeminiKey", "coachGeminiKeyCipher"),
+    coachCustomKeyCipher: storedKeyOr(o, "coachCustomKey", "coachCustomKeyCipher"),
     coachZhipuModel: modelOr(o.coachZhipuModel, DEFAULT_MODELS.zhipu),
     coachQwenModel: modelOr(o.coachQwenModel, DEFAULT_MODELS.qwen),
     coachGeminiModel: modelOr(o.coachGeminiModel, DEFAULT_GEMINI_MODEL),
@@ -238,7 +252,24 @@ export function loadPrefs(): Prefs {
 
 export function savePrefs(prefs: Prefs): void {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    // 落盘键名保持旧版 zhipuKey 等，值在 Android 上已是密文；
+    // 内部 *KeyCipher 名不写进存档，避免新旧版本互相读不懂。
+    const {
+      zhipuKeyCipher, qwenKeyCipher, geminiKeyCipher, customKeyCipher,
+      coachZhipuKeyCipher, coachQwenKeyCipher, coachGeminiKeyCipher, coachCustomKeyCipher,
+      ...rest
+    } = prefs;
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      ...rest,
+      zhipuKey: zhipuKeyCipher,
+      qwenKey: qwenKeyCipher,
+      geminiKey: geminiKeyCipher,
+      customKey: customKeyCipher,
+      coachZhipuKey: coachZhipuKeyCipher,
+      coachQwenKey: coachQwenKeyCipher,
+      coachGeminiKey: coachGeminiKeyCipher,
+      coachCustomKey: coachCustomKeyCipher,
+    }));
   } catch {
     /* 存不下就静默，本次会话内仍由 React state 持有 */
   }
@@ -275,12 +306,12 @@ export function formatWeight(kg: number, unit: WeightUnit): string {
   return `${convertWeight(kg, unit)} ${unitLabel(unit)}`;
 }
 
-/** 拍照侧当前服务商的 Key / 模型名。 */
-export function providerKey(p: Prefs): string {
-  return p.provider === "zhipu" ? p.zhipuKey
-    : p.provider === "qwen" ? p.qwenKey
-    : p.provider === "gemini" ? p.geminiKey
-    : p.customKey;
+/** 拍照侧当前服务商的 Key 存储值（密文/旧明文，只判有无）/ 模型名。 */
+export function storedProviderKey(p: Prefs): string {
+  return p.provider === "zhipu" ? p.zhipuKeyCipher
+    : p.provider === "qwen" ? p.qwenKeyCipher
+    : p.provider === "gemini" ? p.geminiKeyCipher
+    : p.customKeyCipher;
 }
 export function providerModel(p: Prefs): string {
   return p.provider === "zhipu" ? p.zhipuModel
@@ -289,12 +320,12 @@ export function providerModel(p: Prefs): string {
     : p.customModel;
 }
 
-/** 教练侧当前服务商的 Key / 模型名（与拍照侧互相独立）。 */
-export function coachProviderKey(p: Prefs): string {
-  return p.coachProvider === "zhipu" ? p.coachZhipuKey
-    : p.coachProvider === "qwen" ? p.coachQwenKey
-    : p.coachProvider === "gemini" ? p.coachGeminiKey
-    : p.coachCustomKey;
+/** 教练侧当前服务商的 Key 存储值（密文/旧明文，只判有无）/ 模型名。 */
+export function storedCoachProviderKey(p: Prefs): string {
+  return p.coachProvider === "zhipu" ? p.coachZhipuKeyCipher
+    : p.coachProvider === "qwen" ? p.coachQwenKeyCipher
+    : p.coachProvider === "gemini" ? p.coachGeminiKeyCipher
+    : p.coachCustomKeyCipher;
 }
 export function coachProviderModel(p: Prefs): string {
   return p.coachProvider === "zhipu" ? p.coachZhipuModel

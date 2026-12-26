@@ -23,9 +23,10 @@ export function useLedger(deps: LedgerDeps) {
       });
     });
     closeSheet();
+    // update 已同步推进 stateRef，合计里已含这一餐，别再加一次
     const total = stateRef.current.food
       .filter((f) => f.date === todayStr())
-      .reduce((a, f) => a + f.protein, 0) + protein;
+      .reduce((a, f) => a + f.protein, 0);
     toast(`记上了，今日蛋白质 ${total}g`);
   }, [stateRef, update, closeSheet, toast]);
 
