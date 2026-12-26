@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { APP_VERSION } from "../core/seed";
 import {
   loadPrefs, updatePrefs, convertWeight, fromDisplayWeight, unitLabel,
@@ -6,8 +6,8 @@ import {
   type AiProvider, type Prefs,
 } from "../core/prefs";
 import {
-  loadThemeMode, resolveTheme, setThemeMode, systemPrefersDark,
-  type ResolvedTheme, type ThemeMode,
+  currentResolvedTheme, loadThemeMode, setThemeMode, subscribeTheme,
+  type ThemeMode,
 } from "../core/theme";
 import { UpdateSheet } from "../components/sheets";
 import { PlanImportBox } from "../components/planTools";
@@ -285,18 +285,17 @@ function Toggle({
 
 function ThemeRow() {
   const [mode, setMode] = useState<ThemeMode>(() => loadThemeMode());
-  const [resolved, setResolved] = useState<ResolvedTheme>(() =>
-    resolveTheme(loadThemeMode(), systemPrefersDark()),
-  );
+  // 与首页小窗共用同一广播：任何一处改主题，另一处立即同步
+  useEffect(() => subscribeTheme((_r, m) => setMode(m)), []);
 
   const choose = (m: ThemeMode) => {
     setMode(m);
-    setResolved(setThemeMode(m));
+    setThemeMode(m);
   };
   const activeIdx = mode === "system" ? 1 : 0;
   const chooseSeg = (id: "custom" | "system") => {
     // 切到自定义时保持当前明暗为显式选择；跟随系统则交给系统
-    choose(id === "system" ? "system" : resolved);
+    choose(id === "system" ? "system" : currentResolvedTheme());
   };
 
   return (

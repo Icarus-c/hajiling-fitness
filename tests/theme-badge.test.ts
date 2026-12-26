@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { dateStrOf, latestDataDate, shouldShowCoachBadge } from "../src/core/coachBadge";
 import { seedState } from "../src/core/seed";
-import { isThemeMode, resolveTheme } from "../src/core/theme";
+import {
+  currentResolvedTheme, isThemeMode, resolveTheme, setThemeMode, subscribeTheme,
+} from "../src/core/theme";
 import type { AppState } from "../src/core/types";
 
 function stateWith(dates: { session?: string; food?: string; weigh?: string }): AppState {
@@ -27,6 +30,46 @@ describe("主题模式解析", () => {
     expect(isThemeMode("dark")).toBe(true);
     expect(isThemeMode("blue")).toBe(false);
     expect(isThemeMode(null)).toBe(false);
+  });
+});
+
+describe("主题广播同步（小窗/设置页）", () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).localStorage;
+    delete (globalThis as Record<string, unknown>).window;
+    delete (globalThis as Record<string, unknown>).document;
+  });
+
+  it("设置页改浅色→跟随系统（系统深色）时订阅者立即收到 dark", () => {
+    const store = new Map<string, string>();
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+    };
+    (globalThis as Record<string, unknown>).window = {
+      matchMedia: () => ({ matches: true }),
+    };
+    (globalThis as Record<string, unknown>).document = {
+      documentElement: { dataset: {} as Record<string, string> },
+    };
+    const seen: string[] = [];
+    const off = subscribeTheme((r, m) => seen.push(`${m}:${r}`));
+    setThemeMode("light");
+    expect(currentResolvedTheme()).toBe("light");
+    setThemeMode("system");
+    expect(seen).toEqual(["light:light", "system:dark"]);
+    expect(currentResolvedTheme()).toBe("dark");
+    off();
+    setThemeMode("light");
+    expect(seen).toHaveLength(2);
+  });
+
+  it("首页小窗与设置页都订阅广播，不再各持滞后状态", () => {
+    const app = readFileSync("src/App.tsx", "utf8");
+    const settings = readFileSync("src/pages/Settings.tsx", "utf8");
+    expect(app).toContain("subscribeTheme((r) => setResolved(r))");
+    expect(app).toContain('currentResolvedTheme() === "dark"');
+    expect(settings).toContain("subscribeTheme((_r, m) => setMode(m))");
   });
 });
 

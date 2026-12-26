@@ -41,9 +41,35 @@ export function resolveTheme(mode: ThemeMode, prefersDark: boolean): ResolvedThe
   return mode;
 }
 
+type ThemeListener = (resolved: ResolvedTheme, mode: ThemeMode) => void;
+const listeners = new Set<ThemeListener>();
+
+/**
+ * 订阅主题变化（设置页切换、首页小窗切换、system 时系统明暗变化都会广播）。
+ * 小窗/设置页的本地 state 必须靠这个与全局同步，否则图标状态会滞后一拍。
+ * 返回取消订阅函数。
+ */
+export function subscribeTheme(listener: ThemeListener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** 当前实际生效的明暗（以 html[data-theme] 为准，没应用过则按存值解析）。 */
+export function currentResolvedTheme(): ResolvedTheme {
+  const applied =
+    typeof document !== "undefined"
+      ? document.documentElement.dataset.theme
+      : undefined;
+  if (applied === "light" || applied === "dark") return applied;
+  return resolveTheme(loadThemeMode(), systemPrefersDark());
+}
+
 export function applyTheme(mode: ThemeMode): ResolvedTheme {
   const resolved = resolveTheme(mode, systemPrefersDark());
-  document.documentElement.dataset.theme = resolved;
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.theme = resolved;
+  }
+  for (const listener of listeners) listener(resolved, mode);
   return resolved;
 }
 

@@ -10,7 +10,7 @@ import { loadPrefs } from "../core/prefs";
 import { useApp, type AppContextValue } from "../store";
 
 /**
- * 智能添加（附录手账工具入口；训练中耳机语音在 App 层弹确认）：
+ * 智能添加（快捷记录与附录手账工具入口；训练中耳机语音在 App 层弹确认）：
  * 一句话解析「卧推 3×5 @80」待确认写入；语音指令
  * （再来一组/加两点五公斤/撤销/下一动作/打卡）直接执行并播报。
  * 识别原生优先（离线），失败明确提示并保留文字版。
@@ -227,7 +227,7 @@ export function voiceStatusHint(s: VoiceStatus | null): string {
   return parts.join(" · ");
 }
 
-export function SmartAddCard() {
+export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
   const app = useApp();
   const { state, toast } = app;
   const [text, setText] = useState("");
@@ -309,7 +309,7 @@ export function SmartAddCard() {
   };
 
   return (
-    <div className="card">
+    <div className={inSheet ? undefined : "card"}>
       <h3 className="serif">🎙 智能添加</h3>
       <p className="muted">
         一句话填卡片，如「卧推 3×5 @80」；训练中也可说「再来一组」「加两点五公斤」

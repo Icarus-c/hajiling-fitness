@@ -174,7 +174,7 @@ export const HOME_TOUR_STEPS: TourStep[] = [
   { selector: '[data-tour="weight"]', title: "体重", text: "点开看趋势" },
   { selector: '[data-tour="protein"]', title: "蛋白质", text: "今天吃够没，点开看明细" },
   { selector: '[data-tour="coach"]', title: "教练", text: "点这里看教练建议" },
-  { selector: '[data-tour="plus"]', title: "快捷记录", text: "快捷记录：体重、一餐、导入都在这" },
+  { selector: '[data-tour="plus"]', title: "快捷记录", text: "快捷记录：记体重、记一餐、开始训练、语音智能添加都在这" },
 ];
 
 /** 设置·关于「新手引导」重看：派发此事件，HomeTour 监听后打开。 */

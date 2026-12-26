@@ -3,7 +3,7 @@ import { loadCoachSeen, shouldShowCoachBadge } from "./core/coachBadge";
 import { loadPrefs } from "./core/prefs";
 import { applyAppearance } from "./core/appearance";
 import { FESTIVAL_THEME_EMOJI, festivalThemeOf } from "./core/festival";
-import { loadThemeMode, resolveTheme, setThemeMode, systemPrefersDark } from "./core/theme";
+import { currentResolvedTheme, setThemeMode, subscribeTheme } from "./core/theme";
 import { dailyQuote } from "./core/seed";
 import { LOGO_URL } from "./core/logo";
 import { GlassTabBar } from "./components/GlassTabBar";
@@ -18,7 +18,7 @@ import { HomePage } from "./pages/Home";
 import { MorePage } from "./pages/More";
 import { PlanPage } from "./pages/Plan";
 import { TrainPage } from "./pages/Train";
-// 非首屏页懒加载：底栏五页（首页/计划/训练/饮食/附录）随主包，
+// 非首屏页懒加载：底栏四页与附录（计划页右上角进）随主包，
 // 附录子页/教练/设置/向导点开才加载对应 chunk（本地资产，无网络依赖）。
 const CoachPage = lazy(() =>
   import("./pages/Coach").then((m) => ({ default: m.CoachPage })));
@@ -84,11 +84,11 @@ function Splash() {
 
 function Masthead() {
   const { page, go, goBack, state } = useApp();
-  const [resolved, setResolved] = useState(() =>
-    resolveTheme(loadThemeMode(), systemPrefersDark()),
-  );
+  const [resolved, setResolved] = useState(currentResolvedTheme);
+  // 设置页改主题 / system 时系统明暗变化都要同步小窗图标，否则要点两次才对齐
+  useEffect(() => subscribeTheme((r) => setResolved(r)), []);
   const toggleTheme = () => {
-    const next = resolved === "dark" ? "light" : "dark";
+    const next = currentResolvedTheme() === "dark" ? "light" : "dark";
     setResolved(setThemeMode(next));
   };
 
@@ -163,10 +163,21 @@ function Masthead() {
           <span className="mono">VOL. 01</span>
         </div>
         <div className="titlerow">
-          {(page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools" || page === "history") && (
+          {(page === "more" || page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools" || page === "history") && (
             <button className="backbtn" onClick={goBack} aria-label="返回">←</button>
           )}
           <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
+          {page === "plan" && (
+            <button
+              className="chip"
+              style={{ marginLeft: "auto" }}
+              onClick={() => go("more")}
+              aria-label="附录 · 更多"
+            >
+              <span style={{ color: "var(--red)" }} className="mono">§ </span>
+              附录 · 更多
+            </button>
+          )}
         </div>
       </div>
     </header>
@@ -486,7 +497,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.5.7 · 数据只存在这台设备里
+          二十斤 v0.5.8 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

@@ -150,6 +150,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const target = action === "page"
         ? navStackRef.current[navStackRef.current.length - 1]
         : ((pageRef.current === "tutorial" || pageRef.current === "history") ? "settings"
+          : pageRef.current === "more" ? "plan"
           : ["muscle", "library", "superset", "stats", "photos", "tools"]
             .includes(pageRef.current) ? "more" : "home") as Page;
       if (action === "page") navStackRef.current = navStackRef.current.slice(0, -1);

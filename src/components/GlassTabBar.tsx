@@ -116,7 +116,7 @@ export function GlassTabBar() {
 
   const sheetOpen = sheet !== null;
   const plusOpen = sheetOpen;
-  const plusHighlight = page === "more" || page === "coach";
+  const plusHighlight = page === "coach";
 
   return (
     <nav

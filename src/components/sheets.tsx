@@ -7,30 +7,10 @@ import {
   providerKey, providerModel,
 } from "../core/prefs";
 import { fileToCompressedBase64, recognizeMealPhoto } from "../core/ai";
+import { SmartAddCard } from "./SmartAdd";
 import {
   checkForUpdate, type UpdateCheckResult, type VersionInfo,
 } from "../core/update";
-
-export function TrendSVG() {
-  const { state } = useApp();
-  const w = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
-  if (w.length < 2) return <p className="muted">再记一次体重，这里会出现趋势线。</p>;
-  const vals = w.map((x) => x.weight);
-  const min = Math.min(...vals) - 1;
-  const max = Math.max(...vals, state.settings.targetWeight || 0) + 0.5;
-  const pts = w
-    .map((x, i) => `${(i / (w.length - 1)) * 300 + 10},${78 - ((x.weight - min) / (max - min)) * 66}`)
-    .join(" ");
-  const ty = 78 - ((state.settings.targetWeight - min) / (max - min)) * 66;
-  return (
-    <svg className="trend" viewBox="0 0 320 90">
-      {state.settings.targetWeight > 0 && (
-        <line x1="10" x2="310" y1={ty} y2={ty} stroke="#b23a2e" strokeDasharray="5 5" />
-      )}
-      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="3" />
-    </svg>
-  );
-}
 
 export function FoodSheet() {
   const { addFood, toast } = useApp();
@@ -151,26 +131,6 @@ export function WeightSheet() {
   );
 }
 
-export function TrendSheet() {
-  const { state, latestWeight, openSheet } = useApp();
-  return (
-    <>
-      <div className="sheethead"><span className="kicker mono">体重趋势 · WEIGHT</span></div>
-      <div className="sheettitle serif">趋势与设置<span className="period">。</span></div>
-      <TrendSVG />
-      <ul className="ledger">
-        <li><span>当前体重</span><span className="dots" /><span className="val">{latestWeight > 0 ? formatWeight(latestWeight, loadPrefs().unit) : "未记"}</span></li>
-        <li><span>目标体重</span><span className="dots" /><span className="val">{state.settings.targetWeight > 0 ? formatWeight(state.settings.targetWeight, loadPrefs().unit) : "未设"}</span></li>
-        <li><span>身高</span><span className="dots" /><span className="val">{state.settings.heightCm > 0 ? `${state.settings.heightCm} cm` : "未填"}</span></li>
-        <li><span>蛋白质目标</span><span className="dots" /><span className="val">{effectiveProteinTarget(state) > 0 ? `${effectiveProteinTarget(state)} g/天` : "记体重后自动算"}</span></li>
-        <li><span>组间休息</span><span className="dots" /><span className="val">{state.settings.restSec} 秒</span></li>
-      </ul>
-      <div style={{ height: 12 }} />
-      <button className="btn" onClick={() => openSheet(<WeightSheet />)}>记一次体重</button>
-    </>
-  );
-}
-
 export function PlateSheet({ target: initialTarget }: { target: number }) {
   const { closeSheet } = useApp();
   const [target, setTarget] = useState(String(initialTarget));
@@ -257,13 +217,12 @@ export function UpdateSheet() {
   );
 }
 
-/** 加号快捷记录层（紧凑一屏，与空间一致）。 */
+/** 加号快捷记录层：只留高频四项（体重/一餐/训练/语音智能添加）。
+ * 导入数据在设置 · 数据，杠铃片在附录工具，附录入口在计划页右上角。 */
 export function QuickLogSheet() {
   const {
-    state, latestWeight, proteinToday, openSheet, closeSheet, go,
-    startWorkout, importOpenGym,
+    state, latestWeight, proteinToday, openSheet, closeSheet, go, startWorkout,
   } = useApp();
-  const fileRef = useRef<HTMLInputElement>(null);
   const now = new Date();
   const dow = ((now.getDay() + 6) % 7) + 1;
   const sorted = state.routines.slice().sort((a, b) => a.weekday - b.weekday);
@@ -290,35 +249,12 @@ export function QuickLogSheet() {
           <div className="t serif">开始训练</div>
           <div className="s">{next ? `${when} · ${next.name}` : "先去选一套计划"}</div>
         </button>
-        <button className="tile" onClick={() => fileRef.current?.click()}>
-          <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 17v-6M9.5 13.5L12 11l2.5 2.5" /></svg>
-          <div className="t serif">导入我的数据</div>
-          <div className="s">备份 / openGym / 计划 JSON</div>
+        <button className="tile" onClick={() => openSheet(<SmartAddCard inSheet />)}>
+          <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>
+          <div className="t serif">语音智能添加</div>
+          <div className="s">说一句话记动作，如「卧推三组五次八十公斤」</div>
         </button>
       </div>
-      <button className="dashitem" onClick={() => openSheet(<TrendSheet />)}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6" /></svg>
-        <span>体重趋势与设置</span><span className="arrow">›</span>
-      </button>
-      <button className="dashitem" onClick={() => openSheet(<PlateSheet target={60} />)}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.6" /></svg>
-        <span>杠铃片计算</span><span className="arrow">›</span>
-      </button>
-      <button className="dashitem" onClick={() => { closeSheet(); go("more"); }}>
-        <span style={{ color: "var(--red)" }} className="mono">§</span>
-        <span>附录 · 更多</span><span className="arrow">›</span>
-      </button>
-      <input
-        type="file"
-        ref={fileRef}
-        accept=".json,application/json"
-        style={{ display: "none" }}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) importOpenGym(f);
-          e.target.value = "";
-        }}
-      />
     </>
   );
 }
