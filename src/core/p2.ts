@@ -173,6 +173,11 @@ export function parseSmartAdd(text: string): SmartAdd | null {
   const sr = /(\d+)\s*(?:组\s*)?[×xX*]\s*(\d+)\s*(?:次|个)?/.exec(t)
     || /(\d+)\s*组[^0-9]{0,6}(\d+)\s*(?:次|个)/.exec(t);
   if (sr) { sets = Number(sr[1]); reps = Number(sr[2]); }
+  // 自然说法单组：「卧推六十公斤八个」「卧推八个六十公斤」默认 1 组
+  if (!sr && !/刚才|上一组|上组/.test(t)) {
+    const single = /(\d+)\s*(?:次|个)/.exec(t);
+    if (single) { sets = 1; reps = Number(single[1]); }
+  }
   const w = /@\s*(\d+(?:\.\d+)?)/.exec(t)
     || /(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/i.exec(t)
     || /重量\s*(\d+(?:\.\d+)?)/.exec(t);
@@ -183,6 +188,8 @@ export function parseSmartAdd(text: string): SmartAdd | null {
     .replace(/@\s*\d+(?:\.\d+)?/g, " ")
     .replace(/\d+(?:\.\d+)?\s*(?:kg|公斤|千克)/gi, " ")
     .replace(/重量\s*\d+(?:\.\d+)?/g, " ")
+    .replace(/\d+\s*(?:次|个)/g, " ")
+    .replace(/做完了|做了|完成/g, " ")
     .replace(/\s+/g, " ").trim();
   if (!name || sets < 1 || sets > 20 || reps < 1 || reps > 200 || weight < 0 || weight > 999) {
     return null;

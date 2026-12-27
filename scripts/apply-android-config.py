@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 16", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.7.0"', text)
+text = re.sub(r"versionCode \d+", "versionCode 17", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.7.1"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +47,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 16, versionName 0.7.0, signing from env, R8 shrink")
+print("android config applied: versionCode 17, versionName 0.7.1, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的类（岛/快捷方式/密钥插件
@@ -60,6 +60,7 @@ _KEEP_RULES = """
 -keep class com.hajiling.fitness.ShortcutPlugin { *; }
 -keep class com.hajiling.fitness.EarbudVoicePlugin { *; }
 -keep class com.hajiling.fitness.SecureSecretsPlugin { *; }
+-keep class com.hajiling.fitness.ExternalLinkPlugin { *; }
 -keep class com.hajiling.fitness.MediaButtonReceiver { *; }
 -keep class com.hajiling.fitness.EarbudMediaService { *; }
 -keep class com.hajiling.fitness.IslandActionReceiver { *; }
@@ -143,6 +144,9 @@ _EARBUD_JAVA = (_NATIVE / "EarbudVoicePlugin.java").read_text()
 # AI Key 加密插件：Android Keystore AES-GCM，密钥不出 Keystore
 _SECRETS_JAVA = (_NATIVE / "SecureSecretsPlugin.java").read_text()
 (_java_dir / "SecureSecretsPlugin.java").write_text(_SECRETS_JAVA.strip() + "\n")
+# 外部 App 直达插件：B站 scheme 跳转，未装回退网页
+_EXTERNAL_JAVA = (_NATIVE / "ExternalLinkPlugin.java").read_text()
+(_java_dir / "ExternalLinkPlugin.java").write_text(_EXTERNAL_JAVA.strip() + "\n")
 for _extra in ("MediaButtonReceiver.java", "EarbudMediaService.java"):
     (_java_dir / _extra).write_text((_NATIVE / _extra).read_text().strip() + "\n")
 
@@ -178,6 +182,10 @@ if "android.speech.RecognitionService" not in _mtext:
         "    </queries>\n    "
     )
     _mtext = _mtext.replace("<application", _queries + "<application", 1)
+if "tv.danmaku.bili" not in _mtext:
+    _bq = ("<queries>\n        <package android:name=\"tv.danmaku.bili\" />\n"
+           "    </queries>\n    ")
+    _mtext = _mtext.replace("<application", _bq + "<application", 1)
 if "android.speech.action.RECOGNIZE_SPEECH" not in _mtext:
     _rq = ("<queries>\n        <intent>\n"
            '            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />\n'
@@ -276,10 +284,12 @@ if _main.exists():
     _atext = _atext.replace("        registerPlugin(ShortcutPlugin.class);\n", "")
     _atext = _atext.replace("        registerPlugin(EarbudVoicePlugin.class);\n", "")
     _atext = _atext.replace("        registerPlugin(SecureSecretsPlugin.class);\n", "")
+    _atext = _atext.replace("        registerPlugin(ExternalLinkPlugin.class);\n", "")
     _register = ("registerPlugin(IslandPlugin.class);\n"
                  "        registerPlugin(ShortcutPlugin.class);\n"
                  "        registerPlugin(EarbudVoicePlugin.class);\n"
-                 "        registerPlugin(SecureSecretsPlugin.class);")
+                 "        registerPlugin(SecureSecretsPlugin.class);\n"
+                 "        registerPlugin(ExternalLinkPlugin.class);")
     if "super.onCreate" in _atext:
         _atext = re.sub(
             r"(super\.onCreate\([^)]*\);)",

@@ -8,7 +8,8 @@ import {
   type MeasurementKey,
 } from "../core/p2";
 import { todayStr } from "../core/seed";
-import { drawShare, SHARE_H, SHARE_W, type ShareKind } from "../core/shareImage";
+import { ensureArtFont } from "../core/artFont";
+import { drawShare, loadShareBg, SHARE_H, SHARE_W, type ShareKind } from "../core/shareImage";
 import type { CoachOutcome, ExerciseDef } from "../core/types";
 import { sharePng, speak } from "../native/voice";
 import { SmartAddCard } from "../components/SmartAdd";
@@ -372,19 +373,21 @@ function ShareCard() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [kind, setKind] = useState<ShareKind>("daily");
   const [ready, setReady] = useState(false);
-  const draw = (k: ShareKind = kind) => {
+  const draw = async (k: ShareKind = kind) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    await ensureArtFont();
+    const bg = k === "daily" ? await loadShareBg() : null;
     canvas.width = SHARE_W; canvas.height = SHARE_H;
-    drawShare(ctx, k, state);
+    drawShare(ctx, k, state, new Date(), bg);
     setReady(true);
   };
-  const pick = (k: ShareKind) => { setKind(k); setReady(false); draw(k); };
+  const pick = (k: ShareKind) => { setKind(k); setReady(false); void draw(k); };
   const share = async () => {
     const canvas = canvasRef.current;
-    if (!canvas || !ready) { draw(); toast("图生成好了，再点一次分享"); return; }
+    if (!canvas || !ready) { void draw(); toast("图生成好了，再点一次分享"); return; }
     canvas.toBlob(async (blob) => {
       if (!blob) { toast("生成图片失败"); return; }
       try {
@@ -401,7 +404,7 @@ function ShareCard() {
   return (
     <div className="card">
       <h3 className="serif">分享图</h3>
-      <p className="muted">四款定版样式，本机生成真实数据。先生成预览，再分享/保存。</p>
+      <p className="muted">四款定版样式，每日底图十六张 zine 随机，本机生成真实数据。先生成预览，再分享/保存。</p>
       <div className="chiprow">
         {tabs.map(([k, label]) => (
           <button key={k} className={`chip${kind === k ? " on" : ""}`} onClick={() => pick(k)}>{label}</button>
@@ -409,7 +412,7 @@ function ShareCard() {
       </div>
       <canvas ref={canvasRef} className="sharecanvas" width={SHARE_W} height={SHARE_H} />
       <div className="toolrow" style={{ marginTop: 10 }}>
-        <button className="btn ghost" onClick={() => draw()}>生成预览</button>
+        <button className="btn ghost" onClick={() => void draw()}>生成预览</button>
         <button className="btn redbtn" onClick={() => void share()}>分享 / 保存 PNG</button>
       </div>
     </div>

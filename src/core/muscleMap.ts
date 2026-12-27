@@ -116,6 +116,17 @@ export function muscleMapHighlight(counts: MuscleCounts): Record<string, number>
   return highlight;
 }
 
+/**
+ * 单肌群高亮（动作库详情小图）：主肌群全部区域满档朱砂，
+ * 其余走底色；other 无区域返回空。同一份 highlight 给正/背两图，
+ * 库按各视图实际存在的区域过滤。
+ */
+export function muscleMapHighlightSingle(muscle: MuscleId): Record<string, number> {
+  const highlight: Record<string, number> = {};
+  for (const region of MUSCLE_MAP_REGIONS[muscle]) highlight[region] = 1;
+  return highlight;
+}
+
 export interface MuscleMapPalette {
   /** 未练肌群的底色 */
   base: string;

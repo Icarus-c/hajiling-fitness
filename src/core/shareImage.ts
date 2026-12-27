@@ -1,3 +1,4 @@
+import { ART_FONT_FAMILY } from "./artFont";
 import { workingSets } from "./logic";
 import { milestones, weeklySummary } from "./p2";
 import type { AppState, Session } from "./types";
@@ -5,12 +6,13 @@ import type { AppState, Session } from "./types";
 /**
  * 分享图四款（拍板定版）：每日 02 大字海报 / 周总结 05 网点拼贴 /
  * 月历 06 日历格 / 成就 08 印章集。数据层纯函数可测，绘制层 canvas 1080×1350。
- * 每日大字用艺术体：楷体/行楷字体栈 + 加粗描边 + 微倾斜（无打包字体时的系统方案）。
+ * 每日大字用内嵌马善政书法体子集（artFont.ts，绘制前 ensureArtFont 加载），
+ * 加载失败回退楷体/行楷系统栈。
  */
 
 export const SHARE_W = 1080;
 export const SHARE_H = 1350;
-export const ART_FONT = `"STXingkai","华文行楷","KaiTi","楷体","STKaiti","Noto Serif SC","Songti SC",serif`;
+export const ART_FONT = `"${ART_FONT_FAMILY}","STXingkai","华文行楷","KaiTi","楷体","STKaiti","Noto Serif SC","Songti SC",serif`;
 export const SERIF_FONT = `"Noto Serif SC","Songti SC","SimSun",serif`;
 export const SANS_FONT = `"PingFang SC","Microsoft YaHei",sans-serif`;
 
@@ -142,17 +144,13 @@ function paper(ctx: Ctx) {
   ctx.fillRect(0, 0, SHARE_W, SHARE_H);
 }
 
-/** 艺术体大字：楷体栈 + 描边加粗 + 微倾斜，模拟书法海报字。 */
+/** 书法体大字：马善政毛笔字本身厚重，不描边不假粗，微倾斜排版。 */
 function artText(ctx: Ctx, text: string, x: number, y: number, size: number, color: string) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.transform(1, 0, -0.06, 1.08, 0, 0);
-  ctx.font = `900 ${size}px ${ART_FONT}`;
+  ctx.transform(1, 0, -0.02, 1.04, 0, 0);
+  ctx.font = `400 ${size}px ${ART_FONT}`;
   ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = size / 28;
-  ctx.lineJoin = "round";
-  ctx.strokeText(text, 0, 0);
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }
@@ -164,8 +162,33 @@ function footer(ctx: Ctx, text: string) {
   ctx.fillText(text, 90, SHARE_H - 90);
 }
 
-export function drawDailyShare(ctx: Ctx, d: DailyShare) {
+export const SHARE_BG_COUNT = 16;
+export function pickShareBgIndex(rand = Math.random): number {
+  return Math.min(SHARE_BG_COUNT, Math.floor(rand() * SHARE_BG_COUNT) + 1);
+}
+/** 随机加载一张 zine 底图，失败返回 null 回退纯纸面。 */
+export function loadShareBg(index = pickShareBgIndex()): Promise<HTMLImageElement | null> {
+  if (typeof Image === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = `share-bg-${index}.jpg`;
+  });
+}
+
+export function drawDailyShare(ctx: Ctx, d: DailyShare, bg?: HTMLImageElement | null) {
   paper(ctx);
+  if (bg) {
+    ctx.drawImage(bg, 0, 0, SHARE_W, SHARE_H);
+    // 下半数据区垫半透纸色，保证叠字可读又不盖插画
+    const g = ctx.createLinearGradient(0, 620, 0, SHARE_H);
+    g.addColorStop(0, "rgba(242,236,221,0)");
+    g.addColorStop(0.35, "rgba(242,236,221,.82)");
+    g.addColorStop(1, "rgba(242,236,221,.96)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 620, SHARE_W, SHARE_H - 620);
+  }
   ctx.fillStyle = RED;
   ctx.fillRect(0, 0, SHARE_W, 26);
   ctx.textAlign = "left";
@@ -239,7 +262,7 @@ export function drawWeeklyShare(ctx: Ctx, d: WeeklyShare) {
   ctx.fillStyle = RED;
   ctx.fillRect(-62, -62, 124, 124);
   ctx.fillStyle = CARD;
-  ctx.font = `900 76px ${ART_FONT}`;
+  ctx.font = `400 76px ${ART_FONT}`;
   ctx.textAlign = "center";
   ctx.fillText("周", 0, 28);
   ctx.restore();
@@ -257,7 +280,7 @@ export function drawMonthlyShare(ctx: Ctx, d: MonthlyShare) {
   ctx.fillStyle = RED;
   ctx.fillRect(-52, -52, 104, 104);
   ctx.fillStyle = CARD;
-  ctx.font = `900 64px ${ART_FONT}`;
+  ctx.font = `400 64px ${ART_FONT}`;
   ctx.textAlign = "center";
   ctx.fillText("练", 0, 24);
   ctx.restore();
@@ -314,7 +337,7 @@ export function drawAchievementShare(ctx: Ctx, d: AchievementShare) {
     ctx.roundRect(-cell / 2, -cell / 2, cell, cell, 12);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = s.unlocked ? CARD : MUTED;
-    ctx.font = `900 ${s.label.length > 2 ? 62 : 84}px ${ART_FONT}`;
+    ctx.font = `400 ${s.label.length > 2 ? 62 : 84}px ${ART_FONT}`;
     ctx.textAlign = "center";
     ctx.fillText(s.label, 0, s.label.length > 2 ? 22 : 30);
     ctx.restore();
@@ -324,8 +347,8 @@ export function drawAchievementShare(ctx: Ctx, d: AchievementShare) {
 
 export type ShareKind = "daily" | "weekly" | "monthly" | "achievement";
 
-export function drawShare(ctx: Ctx, kind: ShareKind, state: AppState, now = new Date()) {
-  if (kind === "daily") drawDailyShare(ctx, dailyShareData(state));
+export function drawShare(ctx: Ctx, kind: ShareKind, state: AppState, now = new Date(), bg?: HTMLImageElement | null) {
+  if (kind === "daily") drawDailyShare(ctx, dailyShareData(state), bg);
   else if (kind === "weekly") drawWeeklyShare(ctx, weeklyShareData(state, now));
   else if (kind === "monthly") drawMonthlyShare(ctx, monthlyShareData(state, now));
   else drawAchievementShare(ctx, achievementShareData(state, now));

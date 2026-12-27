@@ -4,7 +4,7 @@ import { CREDIT, back, front, paint } from "muscle-map";
 import { MUSCLES, emptyCounts } from "../src/core/muscle";
 import {
   MUSCLE_MAP_PALETTES, MUSCLE_MAP_REGIONS,
-  muscleIdOfRegion, muscleMapHighlight,
+  muscleIdOfRegion, muscleMapHighlight, muscleMapHighlightSingle,
 } from "../src/core/muscleMap";
 
 const frontIds = new Set(front.regions.map((r) => r.id));
@@ -170,5 +170,29 @@ describe("muscle-map 依赖与致谢", () => {
     );
     expect(settings).toContain(CREDIT);
     expect(settings).toContain('label="致谢"');
+  });
+});
+
+describe("动作库详情小图单肌群高亮", () => {
+  it("主肌群全部区域满档、其他肌群不写、other 为空", () => {
+    const highlight = muscleMapHighlightSingle("forearms");
+    expect(Object.keys(highlight).sort())
+      .toEqual([...MUSCLE_MAP_REGIONS.forearms].sort());
+    expect(Object.values(highlight).every((v) => v === 1)).toBe(true);
+    expect(muscleMapHighlightSingle("other")).toEqual({});
+    // 前臂正/背都有区域，两面都能亮
+    expect(MUSCLE_MAP_REGIONS.forearms.some((r) => frontIds.has(r))).toBe(true);
+    expect(MUSCLE_MAP_REGIONS.forearms.some((r) => backIds.has(r))).toBe(true);
+  });
+
+  it("Library 详情用 muscle-map 正/背底图，旧积木小人已删", () => {
+    const library = readFileSync(
+      new URL("../src/pages/Library.tsx", import.meta.url), "utf8",
+    );
+    expect(library).toContain('from "muscle-map/react"');
+    expect(library).toContain("muscleMapHighlightSingle");
+    expect(library).toContain("side === \"front\" ? front : back");
+    expect(library).not.toContain("libmuscle-on");
+    expect(library).not.toContain('viewBox="0 0 120 220"');
   });
 });

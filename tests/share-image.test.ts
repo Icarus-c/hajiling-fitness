@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { ART_FONT_CHARS, ART_FONT_FAMILY, ensureArtFont } from "../src/core/artFont";
 import {
-  achievementShareData, dailyShareData, monthlyShareData, weeklyShareData, ART_FONT,
+  achievementShareData, dailyShareData, monthlyShareData, weeklyShareData, ART_FONT, pickShareBgIndex, SHARE_BG_COUNT, loadShareBg,
 } from "../src/core/shareImage";
 import { seedState } from "../src/core/seed";
 import type { Session } from "../src/core/types";
@@ -60,7 +61,22 @@ describe("分享图四款数据", () => {
     expect(d.unlockedCount).toBe(1);
   });
 
-  it("每日大字艺术体字体栈含楷体/行楷", () => {
+  it("每日大字为内嵌马善政书法体，楷体仅作回退", () => {
+    expect(ART_FONT.startsWith(`"${ART_FONT_FAMILY}"`)).toBe(true);
     expect(ART_FONT).toMatch(/KaiTi|楷体|Xingkai|行楷/);
+    for (const ch of "练完还没第周成就印章开十场三十五百连二万") {
+      expect(ART_FONT_CHARS).toContain(ch);
+    }
+  });
+
+  it("每日底图十六张随机，索引 1-16", async () => {
+    expect(SHARE_BG_COUNT).toBe(16);
+    expect(pickShareBgIndex(() => 0)).toBe(1);
+    expect(pickShareBgIndex(() => 0.99)).toBe(16);
+    await expect(loadShareBg(1)).resolves.toBeNull();
+  });
+
+  it("无 document 环境 ensureArtFont 安全回退", async () => {
+    await expect(ensureArtFont()).resolves.toBe(false);
   });
 });

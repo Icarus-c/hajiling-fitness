@@ -142,3 +142,47 @@ describe("GPT 语音优化：防误执行", () => {
     expect(app).not.toContain("listenOnce");
   });
 });
+
+describe("语音自然说法扩展", () => {
+  it("同上/照旧/再来", () => {
+    expect(parseVoiceCommand("同上")).toEqual({ kind: "repeatLast" });
+    expect(parseVoiceCommand("照旧")).toEqual({ kind: "repeatLast" });
+    expect(parseVoiceCommand("和上组一样")).toEqual({ kind: "repeatLast" });
+    expect(parseVoiceCommand("再来")).toEqual({ kind: "addSet" });
+    expect(parseVoiceCommand("不要同上")).toBeNull();
+  });
+  it("刚才那组改七个/改重量", () => {
+    expect(parseVoiceCommand("刚才那组改七个")).toEqual({ kind: "correctReps", reps: 7 });
+    expect(parseVoiceCommand("上一组是八个")).toEqual({ kind: "correctReps", reps: 8 });
+    expect(parseVoiceCommand("改成十次")).toEqual({ kind: "correctReps", reps: 10 });
+    expect(parseVoiceCommand("刚才那组改六十公斤")).toEqual({ kind: "correctWeight", weight: 60 });
+    expect(parseVoiceCommand("刚才那组改了吗")).toBeNull();
+  });
+  it("上次查询", () => {
+    expect(parseVoiceCommand("上次卧推多少")).toEqual({ kind: "queryLast", name: "卧推" });
+    expect(parseVoiceCommand("卧推上次多重")).toEqual({ kind: "queryLast", name: "卧推" });
+    expect(parseVoiceCommand("上次多少")).toEqual({ kind: "queryLast" });
+  });
+  it("器械被占/太重太轻/休息暂停跳过", () => {
+    expect(parseVoiceCommand("器械被占")).toEqual({ kind: "occupied" });
+    expect(parseVoiceCommand("有人在用")).toEqual({ kind: "occupied" });
+    expect(parseVoiceCommand("太重了")).toEqual({ kind: "adjustByInc", sign: -1 });
+    expect(parseVoiceCommand("太轻了")).toEqual({ kind: "adjustByInc", sign: 1 });
+    expect(parseVoiceCommand("暂停休息")).toEqual({ kind: "restPause" });
+    expect(parseVoiceCommand("跳过休息")).toEqual({ kind: "restSkip" });
+    expect(parseVoiceCommand("这组搞定")).toEqual({ kind: "check" });
+  });
+  it("自然单组智能添加", () => {
+    expect(parseSmartAdd("卧推六十公斤八个"))
+      .toEqual({ name: "卧推", sets: 1, reps: 8, weight: 60 });
+    expect(parseSmartAdd("卧推八个六十公斤"))
+      .toEqual({ name: "卧推", sets: 1, reps: 8, weight: 60 });
+    expect(parseSmartAdd("刚才那组改七个")).toBeNull();
+  });
+  it("执行层接线", () => {
+    const smart = readFileSync(new URL("../src/components/SmartAdd.tsx", import.meta.url), "utf8");
+    for (const k of ["repeatLast", "correctReps", "queryLast", "occupied", "adjustByInc"]) {
+      expect(smart).toContain(`case "${k}"`);
+    }
+  });
+});

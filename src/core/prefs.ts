@@ -26,7 +26,7 @@ export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 export type AiProvider = "zhipu" | "qwen" | "gemini" | "custom";
 
 export const DEFAULT_MODELS: Record<AiProvider, string> = {
-  zhipu: "glm-4v-flash",
+  zhipu: "glm-4.6v-flash",
   qwen: "qwen3-vl-plus",
   gemini: DEFAULT_GEMINI_MODEL,
   custom: "",
@@ -61,6 +61,8 @@ export interface Prefs {
   restSpeech: boolean;
   /** 耳机语音：训练中双击耳机（播放/暂停键）触发语音识别（默认开） */
   earbudVoice: boolean;
+  /** 语音 AI 兜底：本地没听懂时用已配 AI 解析，确认后执行（默认开） */
+  voiceAiFallback: boolean;
   /** 体重显示单位（数据仍按 kg 存） */
   unit: WeightUnit;
   /** 记一餐方式 */
@@ -124,6 +126,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoRest: true,
   restSpeech: true,
   earbudVoice: true,
+  voiceAiFallback: true,
   unit: "kg",
   mealMode: "manual",
   coachMode: "offline",
@@ -156,6 +159,12 @@ export const DEFAULT_PREFS: Prefs = {
 
 function modelOr(v: unknown, fallback: string): string {
   return typeof v === "string" && v.trim() ? v.trim() : fallback;
+}
+
+/** 智谱旧默认 glm-4v-flash 自动升级到新默认；用户自填的其他模型名原样保留。 */
+function zhipuModelOr(v: unknown): string {
+  const model = modelOr(v, DEFAULT_MODELS.zhipu);
+  return model === "glm-4v-flash" ? DEFAULT_MODELS.zhipu : model;
 }
 
 function boolOr(v: unknown, fallback: boolean): boolean {
@@ -205,6 +214,7 @@ export function parsePrefs(raw: string | null): Prefs {
     earbudVoice: typeof o.earbudVoice === "boolean"
       ? o.earbudVoice
       : boolOr(o.earbudTakeover, true) && boolOr(o.voiceEnabled, true),
+    voiceAiFallback: boolOr(o.voiceAiFallback, DEFAULT_PREFS.voiceAiFallback),
     unit: o.unit === "jin" ? "jin" : "kg",
     mealMode: o.mealMode === "photo" ? "photo" : "manual",
     coachMode: o.coachMode === "ai" ? "ai" : "offline",
@@ -216,7 +226,7 @@ export function parsePrefs(raw: string | null): Prefs {
     qwenKeyCipher: storedKeyOr(o, "qwenKey", "qwenKeyCipher"),
     geminiKeyCipher: storedKeyOr(o, "geminiKey", "geminiKeyCipher"),
     customKeyCipher: storedKeyOr(o, "customKey", "customKeyCipher"),
-    zhipuModel: modelOr(o.zhipuModel, DEFAULT_MODELS.zhipu),
+    zhipuModel: zhipuModelOr(o.zhipuModel),
     qwenModel: modelOr(o.qwenModel, DEFAULT_MODELS.qwen),
     geminiModel: modelOr(o.geminiModel, DEFAULT_GEMINI_MODEL),
     customModel: typeof o.customModel === "string" ? o.customModel.trim() : "",
@@ -229,7 +239,7 @@ export function parsePrefs(raw: string | null): Prefs {
     coachQwenKeyCipher: storedKeyOr(o, "coachQwenKey", "coachQwenKeyCipher"),
     coachGeminiKeyCipher: storedKeyOr(o, "coachGeminiKey", "coachGeminiKeyCipher"),
     coachCustomKeyCipher: storedKeyOr(o, "coachCustomKey", "coachCustomKeyCipher"),
-    coachZhipuModel: modelOr(o.coachZhipuModel, DEFAULT_MODELS.zhipu),
+    coachZhipuModel: zhipuModelOr(o.coachZhipuModel),
     coachQwenModel: modelOr(o.coachQwenModel, DEFAULT_MODELS.qwen),
     coachGeminiModel: modelOr(o.coachGeminiModel, DEFAULT_GEMINI_MODEL),
     coachCustomModel: typeof o.coachCustomModel === "string" ? o.coachCustomModel.trim() : "",

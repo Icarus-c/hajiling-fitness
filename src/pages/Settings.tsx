@@ -227,7 +227,7 @@ function ProviderConfig({
 
   return (
     <>
-      <StackRow label="服务商" sub="智谱 GLM-4V-Flash 免费，国内直连">
+      <StackRow label="服务商" sub="智谱 GLM-4.6V-Flash 免费，国内直连">
         <div className="glassseg setseg four" role="tablist" aria-label="AI 服务商">
           <span
             className="glassseg-lens"
@@ -637,6 +637,13 @@ export function SettingsPage() {
             onChange={(v) => patch({ earbudVoice: v })}
           />
         </Row>
+        <Row label="语音 AI 兜底" sub="本地没听懂时用已配 AI（餐食/教练任一）解析这句话，确认后才执行">
+          <Toggle
+            label="语音 AI 兜底"
+            on={prefs.voiceAiFallback}
+            onChange={(v) => patch({ voiceAiFallback: v })}
+          />
+        </Row>
         <Row label="简洁播报" sub="休息剩10秒预告下一组、结束报开始、切换报动作名；播报时音乐暂停、播完恢复">
           <Toggle
             label="简洁播报"
@@ -853,6 +860,10 @@ export function SettingsPage() {
           onClick={() => openSheet(<UpdateSheet />)} />
         <Row label="致谢"
           sub="Muscle map: Humanome (humanome.co), from Z-Anatomy and BodyParts3D, CC BY-SA 4.0">
+          <span />
+        </Row>
+        <Row label="分享图字体"
+          sub="马善政体 Ma Shan Zheng © 2018 The Ma Shan Zheng Project Authors, SIL OFL 1.1">
           <span />
         </Row>
       </Section>

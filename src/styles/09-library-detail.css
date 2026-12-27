@@ -3,20 +3,16 @@
    颜色一律走现有 token，朱砂 --red 唯一强调，无绿色，深浅色自动跟随。 */
 
 /* 详情头图：左肌群小图、右小人演示 */
-.libdetail-hero{display:grid;grid-template-columns:minmax(138px,44%) 1fr;gap:10px;
+.libdetail-hero{display:grid;grid-template-columns:minmax(168px,52%) 1fr;gap:10px;
   align-items:stretch;margin:2px 0 10px}
 .libdetail-hero .libfig{margin:0;display:flex;flex-direction:column;justify-content:center}
 .libmuscle{border:1.5px dotted var(--line);border-radius:3px;background:var(--tile);
   padding:8px 8px 4px;text-align:center}
 .libmuscle-figs{display:flex;justify-content:center;gap:6px}
-.libmuscle-fig{margin:0;flex:1;max-width:86px}
+.libmuscle-fig{margin:0;flex:1;min-width:0}
 .libmuscle-fig svg{width:100%;height:auto;display:block}
 .libmuscle-cap{font-size:11.5px;color:var(--muted);letter-spacing:.14em;margin:3px 0 5px}
 .libmuscle-name{color:var(--red);letter-spacing:.06em}
-.libmuscle-on{fill:var(--red)}
-.libmuscle-off{fill:var(--dim-bg);opacity:.55}
-.libmuscle-base{fill:var(--dim-bg);opacity:.45}
-.libmuscle-line{fill:none;stroke:var(--card);stroke-width:1.4;opacity:.7}
 
 /* 组次/起始重/器械/难度账目条 */
 .libmeta{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
@@ -76,6 +72,6 @@ html[data-simple="1"] .libtips li::before{transform:none}
   background:rgb(var(--rgb-red) / .04)}
 
 @media (max-width:380px){
-  .libdetail-hero{grid-template-columns:minmax(122px,42%) 1fr}
+  .libdetail-hero{grid-template-columns:minmax(150px,50%) 1fr}
   .libmeta{grid-template-columns:repeat(2,1fr)}
 }

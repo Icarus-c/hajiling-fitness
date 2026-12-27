@@ -26,7 +26,7 @@
   --rgb-red-dark:140 30 5; --rgb-muted:125 111 92;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0}
+html,body{margin:0;padding:0;touch-action:pan-y}
 
 .serif{font-family:"Noto Serif SC","Songti SC","SimSun",serif}
 

@@ -67,7 +67,16 @@ describe("prefs 默认值与容错", () => {
     expect(p.zhipuKeyCipher).toBe("");
     expect(p.qwenModel).toBe("qwen3-vl-plus");
     expect(p.geminiModel).toBe("gemini-2.5-flash");
-    expect(p.zhipuModel).toBe("glm-4v-flash");
+    expect(p.zhipuModel).toBe("glm-4.6v-flash");
+  });
+  it("智谱旧默认模型自动升级，自填模型保留", () => {
+    const p = parsePrefs(JSON.stringify({
+      zhipuModel: "glm-4v-flash", coachZhipuModel: "glm-4v-flash",
+    }));
+    expect(p.zhipuModel).toBe("glm-4.6v-flash");
+    expect(p.coachZhipuModel).toBe("glm-4.6v-flash");
+    const custom = parsePrefs(JSON.stringify({ zhipuModel: "glm-4v-plus" }));
+    expect(custom.zhipuModel).toBe("glm-4v-plus");
   });
   it("AI 配置合法值保留，各服务商 key 独立", () => {
     const p = parsePrefs(JSON.stringify({

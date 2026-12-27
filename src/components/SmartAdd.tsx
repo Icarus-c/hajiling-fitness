@@ -8,6 +8,10 @@ import {
 import { resolveRest } from "../core/rest";
 import { listenCandidates, onVoiceState, speak, stopListening, voiceStatus, type VoiceStatus } from "../native/voice";
 import { loadPrefs } from "../core/prefs";
+import {
+  shouldUseVoiceAiFallback, voiceAiResultLabel, type VoiceAiResult,
+} from "../core/voiceAi";
+import { parseUnknownVoiceWithAi } from "./voiceAiFallback";
 import { useApp, type AppContextValue } from "../store";
 
 /**
@@ -142,6 +146,81 @@ export function executeVoiceCommand(
       if (app.timer) app.restPlusBy(cmd.seconds);
       else app.startRest(cmd.seconds);
       return { msg: `多歇${cmd.seconds}秒` };
+    case "repeatLast": {
+      // 上一组已打卡正式组（优先当前动作，再往前找）
+      let prev: { weight: number; reps: number } | null = null;
+      for (let ei = trainIndex; ei >= 0 && !prev; ei--) {
+        const sets = active.entries[ei].sets;
+        for (let si = sets.length - 1; si >= 0; si--) {
+          if (sets[si].done && !sets[si].warmup) { prev = sets[si]; break; }
+        }
+      }
+      if (!prev) return { msg: "还没有上一组可同上，先打卡一组" };
+      const si = entry.sets.findIndex((x) => !x.warmup && !x.done);
+      if (si < 0) return { msg: "这个动作组都打完了，说再来一组先加组" };
+      const { weight, reps } = prev;
+      updateState((draft) => {
+        const s = draft.active?.entries[trainIndex]?.sets[si];
+        if (s) { s.weight = weight; s.reps = reps; }
+      });
+      toggleSet(trainIndex, si);
+      return { msg: `同上，${weight}公斤${reps}次，已打卡` };
+    }
+    case "correctReps":
+    case "correctWeight": {
+      for (let ei = trainIndex; ei >= 0; ei--) {
+        const sets = active.entries[ei].sets;
+        for (let si = sets.length - 1; si >= 0; si--) {
+          if (sets[si].done && !sets[si].warmup) {
+            const name = active.entries[ei].name;
+            updateState((draft) => {
+              const s = draft.active?.entries[ei]?.sets[si];
+              if (!s) return;
+              if (cmd.kind === "correctReps") s.reps = cmd.reps;
+              else s.weight = cmd.weight;
+            });
+            return {
+              msg: cmd.kind === "correctReps"
+                ? `${name}上一组改成${cmd.reps}次`
+                : `${name}上一组改成${cmd.weight}公斤`,
+            };
+          }
+        }
+      }
+      return { msg: "还没有打卡的组可改" };
+    }
+    case "queryLast": {
+      const want = cmd.name ?? entry.name;
+      const sessions = [...state.sessions].sort((a, b) => b.date.localeCompare(a.date));
+      for (const s of sessions) {
+        const e = s.entries.find((x) =>
+          x.name === want || x.name.includes(want) || want.includes(x.name));
+        const formal = e?.sets.filter((x) => !x.warmup && x.done) ?? [];
+        if (!e || !formal.length) continue;
+        const best = formal.reduce((a, x) => (x.weight > a.weight ? x : a), formal[0]);
+        return {
+          msg: `上次${e.name}是${s.date}，${formal.length}组，最重${best.weight}公斤${best.reps}次`,
+        };
+      }
+      return { msg: `没找到${want}的历史记录` };
+    }
+    case "occupied": {
+      const name = entry.name;
+      advanceAfterFly(true);
+      return { msg: `${name}器械被占，挪到最后，先做下一个` };
+    }
+    case "adjustByInc": {
+      const delta = cmd.sign * (entry.inc > 0 ? entry.inc : 2.5);
+      return executeVoiceCommand(app, { kind: "weightDelta", delta });
+    }
+    case "restPause":
+      if (!app.timer) return { msg: "现在没在休息" };
+      app.timerPauseToggle();
+      return { msg: app.timer.paused ? "休息继续" : "休息暂停" };
+    case "restSkip":
+      if (!app.timer) return { msg: currentSetInfo(app) };
+      app.timerSkip();
+      return { msg: `跳过休息，${currentSetInfo(app)}` };
     case "queryRemaining": {
       const cur = remainingFormal(entry);
       const all = active.entries.reduce((a, e) => a + remainingFormal(e), 0);
@@ -242,6 +321,9 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
     state.active ? "active" : "session",
   );
   const [listening, setListening] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiPending, setAiPending] = useState<{ heard: string; result: VoiceAiResult } | null>(null);
+  const [aiFinish, setAiFinish] = useState<number | null>(null);
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [listenMode, setListenMode] = useState("");
   const statusSeqRef = useRef(0);
@@ -279,7 +361,9 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
     };
   }, [refreshStatus]);
 
-  const handleText = (t: string, fromVoice: boolean) => {
+  const handleText = async (t: string, fromVoice: boolean) => {
+    setAiPending(null);
+    setAiFinish(null);
     const cmd = parseVoiceCommand(t);
     if (cmd && state.active) {
       const res = executeVoiceCommand(app, cmd);
@@ -293,7 +377,54 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
     }
     const p = parseSmartAdd(t);
     setParsed(p);
-    if (!p) toast("没解析出来，试试「卧推 3×5 @80」或说「再来一组」");
+    if (p) return;
+    // 本地没听懂：语音句送已配 AI 解析，确认后才执行
+    if (fromVoice && loadPrefs().voiceAiFallback && shouldUseVoiceAiFallback(t)) {
+      setAiBusy(true);
+      toast(`本地没听懂，问 AI 解析「${t}」…`);
+      try {
+        const result = await parseUnknownVoiceWithAi(t, {
+          currentExercise: state.active?.entries[app.trainIndex]?.name,
+          exercises: state.active?.entries.map((e) => e.name),
+        });
+        if (!result) {
+          toast(`AI 也没解析出来「${t}」，换个说法或说「再来一组」`);
+          return;
+        }
+        if (result.type === "smartAdd") {
+          setParsed(result.smart);
+          toast("AI 解析好了，确认后写入");
+        } else {
+          setAiPending({ heard: t, result });
+        }
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "AI 解析失败，换个说法");
+      } finally {
+        setAiBusy(false);
+      }
+      return;
+    }
+    toast("没解析出来，试试「卧推 3×5 @80」或说「再来一组」");
+  };
+
+  const confirmAi = () => {
+    if (!aiPending || aiPending.result.type !== "command") return;
+    const cmd = aiPending.result.cmd;
+    setAiPending(null);
+    if (!state.active) {
+      toast("没有进行中的训练，先开练再用语音指令");
+      return;
+    }
+    const res = executeVoiceCommand(app, cmd);
+    if (res?.confirmRemaining) {
+      setAiFinish(res.confirmRemaining);
+      toast(res.msg);
+      if (loadPrefs().restSpeech) speak(res.msg);
+    } else if (res) {
+      toast(res.msg);
+      if (loadPrefs().restSpeech) speak(res.msg);
+      setText("");
+    }
   };
 
   const listen = async () => {
@@ -308,7 +439,7 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
         return;
       }
       setText(picked.text);
-      handleText(picked.text, true);
+      await handleText(picked.text, true);
     } catch (e) {
       toast(e instanceof Error ? e.message : "语音识别失败，先用文字版");
     } finally {
@@ -332,8 +463,9 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
     <div className={inSheet ? undefined : "card"}>
       <h3 className="serif">🎙 智能添加</h3>
       <p className="muted">
-        一句话填卡片，如「卧推 3×5 @80」；训练中也可说「再来一组」「加两点五公斤」
-        「撤销」「下一动作」。动作类先确认再写入。
+        一句话填卡片，如「卧推 3×5 @80」或「卧推六十公斤八个」；训练中也可自然说
+        「同上」「刚才那组改七个」「上次卧推多少」「器械被占」「太重了」。
+        动作类先确认再写入。
       </p>
       <div className="toolrow">
         <input value={text} onChange={(e) => setText(e.target.value)}
@@ -344,7 +476,26 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
       </div>
       <p className="muted small">{voiceStatusHint(status)}{listenMode ? ` · ${listenMode}` : ""}</p>
       <div style={{ height: 8 }} />
-      <button className="btn" onClick={() => handleText(text, false)}>解析</button>
+      <button className="btn" onClick={() => void handleText(text, false)} disabled={aiBusy}>{aiBusy ? "AI 解析中…" : "解析"}</button>
+      {aiPending && (
+        <div className="toolconfirm">
+          <span className="muted">你说：「{aiPending.heard}」AI 这么理解，确认才执行</span>
+          <b className="serif">{voiceAiResultLabel(aiPending.result)}</b>
+          <button className="btn redbtn" onClick={confirmAi}>确认执行</button>
+          <button className="btn ghost" onClick={() => setAiPending(null)}>不是这个，取消</button>
+        </div>
+      )}
+      {aiFinish !== null && (
+        <div className="toolconfirm">
+          <b className="serif">还剩 {aiFinish} 组</b>
+          <button className="btn redbtn" onClick={() => {
+            setAiFinish(null); toast(finishExerciseNow(app, "all")); setText("");
+          }}>剩余组全部打卡</button>
+          <button className="btn ghost" onClick={() => {
+            setAiFinish(null); toast(finishExerciseNow(app, "skipOnly")); setText("");
+          }}>只切下一个</button>
+        </div>
+      )}
       {parsed && (
         <div className="toolconfirm">
           <b className="serif">{parsed.name}</b>

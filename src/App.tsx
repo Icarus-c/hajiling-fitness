@@ -52,6 +52,9 @@ import {
 import { parseSmartAdd, type SmartAdd } from "./core/p2";
 import { parseFinishConfirm, parseVoiceCommand, pickVoiceCandidate, resolveFinishConfirm } from "./core/voiceCommand";
 import { executeVoiceCommand, finishExerciseNow, writeSmartAdd } from "./components/SmartAdd";
+import { shouldUseVoiceAiFallback, voiceAiResultLabel, type VoiceAiResult } from "./core/voiceAi";
+import { parseUnknownVoiceWithAi } from "./components/voiceAiFallback";
+import type { VoiceCommand } from "./core/voiceCommand";
 
 const PAGE_TITLES: Partial<Record<Page, string>> = {
   plan: "训练计划",
@@ -257,6 +260,10 @@ function ShortcutHandler() {
  */
 function VoiceConfirmSheet({ parsed, onDone }: { parsed: SmartAdd; onDone: () => void }) {
   const app = useApp();
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  // 点背景/✕关掉也要清 pending，否则耳机键一直被挡
+  useEffect(() => () => onDoneRef.current(), []);
   return (
     <div>
       <h3 className="serif">语音识别到</h3>
@@ -270,6 +277,30 @@ function VoiceConfirmSheet({ parsed, onDone }: { parsed: SmartAdd; onDone: () =>
           app.closeSheet();
         }}>确认写入当前训练</button>
         <button className="btn ghost" onClick={() => { onDone(); app.closeSheet(); }}>取消</button>
+      </div>
+    </div>
+  );
+}
+
+/** AI 兜底解析结果确认：AI 理解成什么先给用户看，点了确认才执行。 */
+function AiVoiceConfirmSheet({ heard, result, onConfirm, onCancel, onUnmount }: {
+  heard: string;
+  result: VoiceAiResult;
+  onConfirm: () => void;
+  onCancel: () => void;
+  onUnmount: () => void;
+}) {
+  const onUnmountRef = useRef(onUnmount);
+  onUnmountRef.current = onUnmount;
+  useEffect(() => () => onUnmountRef.current(), []);
+  return (
+    <div>
+      <h3 className="serif">AI 这么理解</h3>
+      <p className="muted">你说：「{heard}」本地没听懂，AI 解析如下，确认才执行。</p>
+      <div className="toolconfirm">
+        <b className="serif">{voiceAiResultLabel(result)}</b>
+        <button className="btn redbtn" onClick={onConfirm}>确认执行</button>
+        <button className="btn ghost" onClick={onCancel}>不是这个，取消</button>
       </div>
     </div>
   );
@@ -296,6 +327,7 @@ function EarbudHandler() {
   const ref = useRef(app);
   ref.current = app;
   const pendingRef = useRef<SmartAdd | null>(null);
+  const aiPendingRef = useRef(false);
   const listeningRef = useRef(false);
   // 识别代次：超时/点按钮/训练结束/卸载都作废在途识别，迟到结果不执行
   const listenGenRef = useRef(0);
@@ -369,10 +401,61 @@ function EarbudHandler() {
         ref.current.toast(`听着…（${detail.mode}）说动作或指令`);
       }
     });
+    // 执行指令（含完成动作剩多组的语音确认）；本地解析与 AI 兜底确认后共用
+    const runCommand = (cmd: VoiceCommand) => {
+      const latest = ref.current;
+      const res = executeVoiceCommand(latest, cmd);
+      if (res?.confirmRemaining) {
+        let settled = false;
+        const pick = (mode: "all" | "skipOnly", defaulted = false) => {
+          if (settled) return;
+          settled = true;
+          cancelListening();
+          const cur = ref.current;
+          const msg = finishExerciseNow(cur, mode);
+          cur.closeSheet();
+          cur.toast(msg);
+          if (loadPrefs().restSpeech) {
+            speak(defaulted ? `没听清，只切下一个。${msg}` : msg);
+          }
+        };
+        latest.openSheet(
+          <FinishConfirmSheet remaining={res.confirmRemaining} onPick={pick} />,
+        );
+        if (loadPrefs().restSpeech) speak(res.msg);
+        window.setTimeout(() => {
+          if (settled) return;
+          listeningRef.current = true;
+          const confirmGen = ++listenGenRef.current;
+          const timeout = new Promise<null>((r) =>
+            window.setTimeout(() => r(null), 8000));
+          void Promise.race([
+            listenCandidates("confirm").catch(() => null), timeout,
+          ])
+            .then((result) => {
+              if (settled) return;
+              if (result === null) {
+                cancelListening();
+                pick("skipOnly", true);
+                return;
+              }
+              if (confirmGen !== listenGenRef.current) return;
+              const answer = result.alternatives
+                .map((a) => parseFinishConfirm(a)).find(Boolean) ?? null;
+              const resolved = resolveFinishConfirm(answer);
+              pick(resolved.action, resolved.defaulted);
+            })
+            .finally(() => { listeningRef.current = false; });
+        }, loadPrefs().restSpeech ? 2600 : 300);
+      } else if (res) {
+        latest.toast(res.msg);
+        if (loadPrefs().restSpeech) speak(res.msg);
+      }
+    };
     const handleKey = () => {
       const cur = ref.current;
       if (!loadPrefs().earbudVoice || !cur.state.active) return;
-      if (pendingRef.current) {
+      if (pendingRef.current || aiPendingRef.current) {
         cur.toast("识别结果在屏幕上点确认");
         return;
       }
@@ -382,7 +465,7 @@ function EarbudHandler() {
       const startedAt = cur.state.active.startedAt;
       cur.toast("听着…说动作或指令");
       void listenCandidates("dictation")
-        .then((result) => {
+        .then(async (result) => {
           if (gen !== listenGenRef.current) return; // 已取消/超时，迟到结果丢弃
           if (ref.current.state.active?.startedAt !== startedAt) return;
           const picked = pickVoiceCandidate(result.alternatives, parseSmartAdd);
@@ -394,56 +477,7 @@ function EarbudHandler() {
           const latest = ref.current;
           const cmd = parseVoiceCommand(heard);
           if (cmd) {
-            const res = executeVoiceCommand(latest, cmd);
-            if (res?.confirmRemaining) {
-              // 剩多组：TTS 提问后自动聆听，屏幕按钮兜底；
-              // 听不清/超时默认只切换，不误记多组。
-              let settled = false;
-              const pick = (mode: "all" | "skipOnly", defaulted = false) => {
-                if (settled) return;
-                settled = true;
-                cancelListening(); // 点按钮/超时都停原生识别，防迟到结果串轮
-                const cur = ref.current;
-                const msg = finishExerciseNow(cur, mode);
-                cur.closeSheet();
-                cur.toast(msg);
-                if (loadPrefs().restSpeech) {
-                  speak(defaulted ? `没听清，只切下一个。${msg}` : msg);
-                }
-              };
-              latest.openSheet(
-                <FinishConfirmSheet remaining={res.confirmRemaining} onPick={pick} />,
-              );
-              if (loadPrefs().restSpeech) speak(res.msg);
-              window.setTimeout(() => {
-                if (settled) return;
-                listeningRef.current = true;
-                const confirmGen = ++listenGenRef.current;
-                const timeout = new Promise<null>((r) =>
-                  window.setTimeout(() => r(null), 8000));
-                void Promise.race([
-                  listenCandidates("confirm").catch(() => null), timeout,
-                ])
-                  .then((result) => {
-                    if (settled) return;
-                    if (result === null) {
-                      // 超时：主动停原生识别，不让录音继续/迟到结果执行
-                      cancelListening();
-                      pick("skipOnly", true);
-                      return;
-                    }
-                    if (confirmGen !== listenGenRef.current) return;
-                    const answer = result.alternatives
-                      .map((a) => parseFinishConfirm(a)).find(Boolean) ?? null;
-                    const resolved = resolveFinishConfirm(answer);
-                    pick(resolved.action, resolved.defaulted);
-                  })
-                  .finally(() => { listeningRef.current = false; });
-              }, loadPrefs().restSpeech ? 2600 : 300);
-            } else if (res) {
-              latest.toast(res.msg);
-              if (loadPrefs().restSpeech) speak(res.msg);
-            }
+            runCommand(cmd);
             return;
           }
           const parsed = parseSmartAdd(heard);
@@ -454,6 +488,50 @@ function EarbudHandler() {
             );
             if (loadPrefs().restSpeech) {
               speak(`识别到${parsed.name}${parsed.sets}组${parsed.reps}次${parsed.weight}公斤，请在屏幕上确认`);
+            }
+          } else if (loadPrefs().voiceAiFallback && shouldUseVoiceAiFallback(heard)) {
+            // 本地没听懂：送已配 AI 解析成现有指令，确认后才执行
+            latest.toast(`本地没听懂，问 AI 解析「${heard}」…`);
+            try {
+              const active = ref.current.state.active;
+              const aiResult = await parseUnknownVoiceWithAi(heard, {
+                currentExercise: active?.entries[ref.current.trainIndex]?.name,
+                exercises: active?.entries.map((e) => e.name),
+              });
+              if (gen !== listenGenRef.current) return;
+              if (ref.current.state.active?.startedAt !== startedAt) return;
+              if (!aiResult) {
+                ref.current.toast(`AI 也没解析出来「${heard}」，换个说法或说「再来一组」`);
+                if (loadPrefs().restSpeech) speak("没听懂，换个说法");
+                return;
+              }
+              aiPendingRef.current = true;
+              const done = () => { aiPendingRef.current = false; };
+              ref.current.openSheet(
+                <AiVoiceConfirmSheet
+                  heard={heard}
+                  result={aiResult}
+                  onCancel={() => { done(); ref.current.closeSheet(); }}
+                  onUnmount={done}
+                  onConfirm={() => {
+                    done();
+                    ref.current.closeSheet();
+                    if (aiResult.type === "smartAdd") {
+                      if (writeSmartAdd(ref.current, aiResult.smart, "active")) {
+                        ref.current.toast(`「${aiResult.smart.name}」已写入`);
+                      }
+                    } else {
+                      runCommand(aiResult.cmd);
+                    }
+                  }}
+                />,
+              );
+              if (loadPrefs().restSpeech) {
+                speak(`AI 理解为${voiceAiResultLabel(aiResult)}，请在屏幕上确认`);
+              }
+            } catch (e) {
+              if (gen !== listenGenRef.current) return;
+              ref.current.toast(e instanceof Error ? e.message : "AI 解析失败，换个说法");
             }
           } else {
             latest.toast(`没听懂「${heard}」，试试「卧推三组五次八十公斤」或「再来一组」`);
@@ -545,7 +623,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.7.0 · 数据只存在这台设备里
+          二十斤 v0.7.1 · 数据只存在这台设备里
           <br />
           本地优先，Supabase 同步开练前一周接入
         </footer>

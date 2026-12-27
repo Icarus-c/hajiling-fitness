@@ -17,7 +17,21 @@ export type VoiceCommand =
   | { kind: "restPlus"; seconds: number }
   | { kind: "queryRemaining" }
   | { kind: "queryRest" }
-  | { kind: "queryNext" };
+  | { kind: "queryNext" }
+  /** 同上/照旧：复制上一组重量次数打卡当前组 */
+  | { kind: "repeatLast" }
+  /** 刚才那组改七个：修正最近一组已打卡次数 */
+  | { kind: "correctReps"; reps: number }
+  /** 刚才那组改六十公斤：修正最近一组已打卡重量 */
+  | { kind: "correctWeight"; weight: number }
+  /** 上次卧推多少：查历史（name 缺省=当前动作） */
+  | { kind: "queryLast"; name?: string }
+  /** 器械被占：当前动作挪到最后 */
+  | { kind: "occupied" }
+  /** 太重了/太轻了：按动作步进 inc 调后续组 */
+  | { kind: "adjustByInc"; sign: 1 | -1 }
+  | { kind: "restPause" }
+  | { kind: "restSkip" };
 
 const CN_DIGITS: Record<string, number> = {
   零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5,
@@ -151,16 +165,63 @@ export function parseVoiceCommand(text: string): VoiceCommand | null {
   if (/还剩几组|剩几组|还有几组/.test(t)) return { kind: "queryRemaining" };
   if (/休息还剩多久|休息多久|还剩多久|休息剩余/.test(t)) return { kind: "queryRest" };
   if (/下一个是什么|下一动作是什么|下一个动作是什么/.test(t)) return { kind: "queryNext" };
+  // 上次查询：只播报，疑问句式放行（「上次卧推多少」「卧推上次多重」「上次多少」）
+  const lastA = /^上次(.+?)(?:多少|多重|几公斤|做了多少|练了多少)?$/.exec(t);
+  const lastB = /^(.+?)上次(?:多少|多重|几公斤|做了多少)?$/.exec(t);
+  if (/^上次/.test(t) || /上次(多少|多重)/.test(t)) {
+    const name = (lastA?.[1] ?? lastB?.[1] ?? "")
+      .replace(/^(练的|做的)/, "").replace(/(多少|多重)$/, "");
+    if (name && name.length <= 12 && !/^(多少|多重)$/.test(name)) {
+      return { kind: "queryLast", name };
+    }
+    return { kind: "queryLast" };
+  }
   // 其余一律先过否定/疑问守卫
   if (isNegatedOrQuestion(raw)) return null;
+  // 自然说法：同上/照旧/再来一样的
+  if (/^(同上|照旧|一样|一样的|和上组一样|跟上一组一样|同上再来一组|再来一样的|照着上组来)$/.test(t)) {
+    return { kind: "repeatLast" };
+  }
+  // 修正上一组：刚才那组改七个 / 上一组是七个 / 改成八次 / 刚才那组改六十公斤
+  const corrReps = new RegExp(
+    `^(?:刚才那组|上一组|上组|刚才|那组)?(?:改成?|应该是?|其实是?|是)${NUM}(?:个|次)$`).exec(t);
+  if (corrReps && /刚才|上一组|上组|那组|改/.test(t)) {
+    const reps = parseCnNumber(corrReps[1]);
+    if (reps !== null && Number.isInteger(reps) && reps >= 1 && reps <= 200) {
+      return { kind: "correctReps", reps };
+    }
+    return null;
+  }
+  const corrWeight = new RegExp(
+    `^(?:刚才那组|上一组|上组|刚才|那组)(?:改成?|应该是?|其实是?|是)${NUM}(?:公斤|千克|kg)$`, "i").exec(t);
+  if (corrWeight) {
+    const weight = parseCnNumber(corrWeight[1]);
+    if (weight !== null && weight >= 0 && weight <= 999) {
+      return { kind: "correctWeight", weight };
+    }
+    return null;
+  }
+  if (/^(器械被占|器械有人|有人在用|这个器械有人|被占了|器械占了|跳过这个动作|先跳过这个)$/.test(t)) {
+    return { kind: "occupied" };
+  }
+  if (/^(太重了|有点重|太沉了|举不动|推不动|拉不动|蹲不动)$/.test(t)) {
+    return { kind: "adjustByInc", sign: -1 };
+  }
+  if (/^(太轻了|有点轻|太轻松了|没感觉|轻了)$/.test(t)) {
+    return { kind: "adjustByInc", sign: 1 };
+  }
+  if (/^(暂停休息|休息暂停|先暂停)$/.test(t)) return { kind: "restPause" };
+  if (/^(跳过休息|不歇了|直接下一组|继续下一组)$/.test(t)) {
+    return { kind: "restSkip" };
+  }
   // 改记录类：完整句式锚定匹配
   if (/^(这个动作做完了|这个动作好了|动作做完了|这个动作完成|这个动作完成了)$/.test(t)) {
     return { kind: "finishExercise" };
   }
-  if (/^(再来一组|加一组|多加一组|再加一组)$/.test(t)) return { kind: "addSet" };
+  if (/^(再来一组|加一组|多加一组|再加一组|再来|再来一个)$/.test(t)) return { kind: "addSet" };
   if (/^(撤销|撤回|撤销上一组|取消上一组|刚才打错了)$/.test(t)) return { kind: "undo" };
   if (/^(下一动作|下一个动作|换下一个|下一个)$/.test(t)) return { kind: "next" };
-  if (/^(打卡|完成这组|这组完成|做完了这组|记录这组|这一组做完了|这组好了|记录本组|这组做完了)$/.test(t)) {
+  if (/^(打卡|完成这组|这组完成|做完了这组|记录这组|这一组做完了|这组好了|记录本组|这组做完了|这组搞定|搞定这组)$/.test(t)) {
     return { kind: "check" };
   }
   const m = DELTA_RE.exec(t);
@@ -230,5 +291,13 @@ export function voiceCommandLabel(cmd: VoiceCommand): string {
     case "queryRemaining": return "查询剩余组数";
     case "queryRest": return "查询休息时间";
     case "queryNext": return "查询下一动作";
+    case "repeatLast": return "同上，已打卡";
+    case "correctReps": return `上一组改成${cmd.reps}次`;
+    case "correctWeight": return `上一组改成${cmd.weight}公斤`;
+    case "queryLast": return "查询上次记录";
+    case "occupied": return "器械被占，挪到最后";
+    case "adjustByInc": return cmd.sign < 0 ? "太重了，已减重" : "太轻了，已加重";
+    case "restPause": return "休息暂停/继续";
+    case "restSkip": return "跳过休息";
   }
 }

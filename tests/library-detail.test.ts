@@ -250,7 +250,7 @@ describe("09-library-detail.css", () => {
   it("详情页包含肌群小图/小人动画/B站链接/个人历史入口", () => {
     expect(library).toContain("MuscleMap");
     expect(library).toContain("ExerciseFigure");
-    expect(library).toContain("bilibiliSearchUrl");
+    expect(library).toContain("openBilibiliSearch");
     expect(library).toContain("exerciseHistorySummary");
     expect(library).toContain("state.sessions");
     expect(library).toContain("equipmentSetupTips");

@@ -2,6 +2,23 @@
    基础行样式在 08-appendix.css（.sslist/.ssrow/.sslink），这里只加增量。
    注意：本文件需在 styles.css 里加一行 @import 才生效（攒批时统一加）。 */
 
+/* ---- 动作行：两行横排（名+肌群 / 徽章+组次），小屏不挤竖排 ---- */
+.ssrow{align-items:center;gap:6px;padding:8px 0}
+.ssrow .no{flex:none}
+.ssmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.sstitle{display:flex;align-items:center;gap:7px;min-width:0}
+.ssname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ssmeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.ssrow .sstag{flex:none;white-space:nowrap;padding:1px 8px;font-size:11px;
+  line-height:1.5}
+.ssrow .val{font-size:13px;color:var(--muted)}
+@media (max-width:380px){
+  .ssrow{font-size:14px;gap:5px}
+  .ssd-movebtn{width:26px;height:26px}
+  .ssd-suggestrow{flex-wrap:wrap}
+  .ssd-tplrow{flex-wrap:wrap}
+}
+
 /* ---- 拖拽行 ---- */
 .ssd-drag{border-radius:3px;transition:opacity .15s,box-shadow .15s}
 .ssd-drag[draggable="true"]{cursor:grab}

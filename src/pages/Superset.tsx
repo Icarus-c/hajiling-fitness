@@ -192,13 +192,20 @@ export function SupersetPage() {
                     >
                       <span className="ssd-handle" aria-hidden="true">⠿</span>
                       <span className="no">{i + 1}</span>
-                      <span className="ssname">{e.name}</span>
-                      <span className="ssd-muscle">
-                        {MUSCLE_SHORT[exerciseMuscle(e)]}
+                      <span className="ssmain">
+                        <span className="sstitle">
+                          <span className="ssname">{e.name}</span>
+                          <span className="ssd-muscle">
+                            {MUSCLE_SHORT[exerciseMuscle(e)]}
+                          </span>
+                        </span>
+                        <span className="ssmeta">
+                          {label && <span className="tag sstag">{label}</span>}
+                          <span className="val">
+                            {e.sets} 组 × {e.repsMin}–{e.repsMax} 次
+                          </span>
+                        </span>
                       </span>
-                      {label && <span className="tag">{label}</span>}
-                      <span className="dots" />
-                      <span className="val">{e.sets} 组 × {e.repsMin}–{e.repsMax} 次</span>
                       <span className="ssd-moves">
                         <button
                           type="button"

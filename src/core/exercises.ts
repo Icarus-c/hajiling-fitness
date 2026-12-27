@@ -250,9 +250,14 @@ export const EXERCISE_CATALOG: CatalogExercise[] = ROWS.map(
   }),
 );
 
-/** B站教学视频搜索链接（详情页「看教学视频」按钮）。 */
+/** B站教学视频搜索链接（详情页「看教学视频」按钮，网页回退用）。 */
 export function bilibiliSearchUrl(name: string): string {
   return `https://search.bilibili.com/all?keyword=${encodeURIComponent(`${name} 教学`)}`;
+}
+
+/** B站 App 直达搜索 scheme（未装 App 时由原生层回退网页）。 */
+export function bilibiliAppUrl(name: string): string {
+  return `bilibili://search?keyword=${encodeURIComponent(`${name} 教学`)}`;
 }
 
 export function catalogByName(name: string): CatalogExercise | null {

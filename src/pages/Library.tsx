@@ -1,12 +1,19 @@
-import { useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { front, back } from "muscle-map";
+import { MuscleMap as MuscleMapView } from "muscle-map/react";
 import {
-  bilibiliSearchUrl, catalogByName, catalogToExerciseDef,
+  catalogByName, catalogToExerciseDef,
   equipmentSetupTips, exerciseHistorySummary, filterCatalog,
   LEVEL_ORDER, PATTERN_LABELS, relatedExercises, type CatalogExercise,
 } from "../core/exercises";
+import { openBilibiliSearch } from "../native/external";
 import { ExerciseFigure } from "../components/ExerciseFigure";
 import { MUSCLES, MUSCLE_BY_ID, type MuscleId } from "../core/muscle";
 import { WEEK } from "../core/seed";
+import {
+  MUSCLE_MAP_PALETTES, muscleMapHighlightSingle,
+} from "../core/muscleMap";
+import { currentResolvedTheme, subscribeTheme } from "../core/theme";
 import type { Session } from "../core/types";
 import { useApp } from "../store";
 import { useBackHandler } from "../components/useBackHandler";
@@ -56,57 +63,44 @@ function AddToPlanSheet({ exercise }: { exercise: CatalogExercise }) {
 }
 
 /**
- * 肌群小图：自绘正/背人体几何区块（与肌肉量页同语言），
- * 当前动作主肌群朱砂高亮、其余淡墨。左右成对区块镜像绘制。
+ * 肌群小图：与肌肉量页同一套 muscle-map 正/背底图，
+ * 当前动作主肌群满档朱砂高亮、其余底色（core/muscleMap.ts 映射表）。
+ * 纯展示不可点：渲染后摘掉库给区域加的按钮语义。
  */
-function MuscleMap({ muscle }: { muscle: MuscleId }) {
-  const cls = (id: MuscleId) => (id === muscle ? "libmuscle-on" : "libmuscle-off");
-  const pair = (node: React.ReactNode, key: string) => (
-    <g key={key}>
-      {node}
-      <g transform="translate(120,0) scale(-1,1)">{node}</g>
-    </g>
-  );
+function MuscleMiniMap({ muscle }: { muscle: MuscleId }) {
+  const [theme, setTheme] = useState(currentResolvedTheme);
+  useEffect(() => subscribeTheme((r) => setTheme(r)), []);
+  const palette = MUSCLE_MAP_PALETTES[theme];
+  const highlight = useMemo(() => muscleMapHighlightSingle(muscle), [muscle]);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    wrapRef.current?.querySelectorAll<SVGPathElement>("[data-muscle]").forEach((path) => {
+      path.removeAttribute("data-muscle");
+      path.removeAttribute("role");
+      path.removeAttribute("tabindex");
+      path.removeAttribute("aria-label");
+      path.style.pointerEvents = "none";
+      path.style.cursor = "default";
+    });
+  });
   const figure = (side: "front" | "back") => (
     <figure className="libmuscle-fig">
-      <svg viewBox="0 0 120 220" role="img"
-        aria-label={`${side === "front" ? "正面" : "背面"}人体图，高亮${MUSCLE_BY_ID[muscle].name}`}>
-        <circle cx="60" cy="16" r="11" className="libmuscle-base" />
-        <rect x="55" y="25" width="10" height="9" rx="3" className="libmuscle-base" />
-        <path d="M42 35 Q60 29 78 35 L76 95 Q60 103 44 95 Z" className="libmuscle-base" />
-        {side === "front" ? (
-          <>
-            {pair(<ellipse cx="29" cy="43" rx="6" ry="9" className={cls("sideDelt")} />, "sd")}
-            {pair(<ellipse cx="40" cy="44" rx="9" ry="8" className={cls("frontDelt")} />, "fd")}
-            {pair(<path d="M59 39 L45 41 Q41 54 48 60 L59 59 Z" className={cls("chest")} />, "ch")}
-            {pair(<rect x="26" y="55" width="11" height="26" rx="5.5" transform="rotate(6 31 68)" className={cls("biceps")} />, "bi")}
-            {pair(<rect x="23" y="83" width="10" height="26" rx="5" transform="rotate(4 28 96)" className={cls("forearms")} />, "fa")}
-            <rect x="50" y="62" width="20" height="33" rx="5" className={cls("abs")} />
-            <path d="M60 64 V93 M51 73 H69 M51 83 H69" className="libmuscle-line" />
-            {pair(<path d="M46 99 L58 99 L57 146 Q51 150 46 144 Z" className={cls("quads")} />, "qu")}
-            {pair(<path d="M47 152 L56 152 L55 192 Q51 196 47 190 Z" className={cls("calves")} />, "ca")}
-            {pair(<ellipse cx="51" cy="204" rx="6" ry="4" className="libmuscle-base" />, "ft")}
-          </>
-        ) : (
-          <>
-            {pair(<ellipse cx="29" cy="43" rx="6" ry="9" className={cls("sideDelt")} />, "sd")}
-            {pair(<ellipse cx="40" cy="44" rx="9" ry="8" className={cls("rearDelt")} />, "rd")}
-            <path d="M60 33 L46 39 L52 57 L60 51 L68 57 L74 39 Z" className={cls("traps")} />
-            {pair(<path d="M45 51 Q42 77 52 91 L59 87 L59 55 Z" className={cls("back")} />, "bk")}
-            {pair(<rect x="26" y="55" width="11" height="26" rx="5.5" transform="rotate(6 31 68)" className={cls("triceps")} />, "tr")}
-            {pair(<rect x="23" y="83" width="10" height="26" rx="5" transform="rotate(4 28 96)" className={cls("forearms")} />, "fa")}
-            {pair(<ellipse cx="52" cy="101" rx="9" ry="10" className={cls("glutes")} />, "gl")}
-            {pair(<path d="M46 113 L58 113 L57 146 Q51 150 46 144 Z" className={cls("hamstrings")} />, "ha")}
-            {pair(<path d="M47 152 L56 152 L55 192 Q51 196 47 190 Z" className={cls("calves")} />, "ca")}
-            {pair(<ellipse cx="51" cy="204" rx="6" ry="4" className="libmuscle-base" />, "ft")}
-          </>
-        )}
-      </svg>
+      <MuscleMapView
+        map={side === "front" ? front : back}
+        highlight={highlight}
+        colors={palette.colors}
+        base={palette.base}
+        body={palette.body}
+        line={palette.line}
+        lineWidth={3}
+        className="musclebody"
+        label={`${side === "front" ? "正面" : "背面"}人体图，高亮${MUSCLE_BY_ID[muscle].name}`}
+      />
       <figcaption className="libmuscle-cap">{side === "front" ? "正面" : "背面"}</figcaption>
     </figure>
   );
   return (
-    <div className="libmuscle">
+    <div className="libmuscle" ref={wrapRef}>
       <div className="libmuscle-figs">
         {figure("front")}
         {figure("back")}
@@ -257,7 +251,7 @@ function ExerciseDetail({ exercise: e, sessions, onJump, onAdd }: {
   return (
     <div className="libdetail">
       <div className="libdetail-hero">
-        <MuscleMap muscle={e.muscle} />
+        <MuscleMiniMap muscle={e.muscle} />
         <div className="libfig">
           <ExerciseFigure pattern={e.pattern} label={e.name} />
           <p className="libfigcap">动作演示 · {PATTERN_LABELS[e.pattern]}</p>
@@ -306,9 +300,7 @@ function ExerciseDetail({ exercise: e, sessions, onJump, onAdd }: {
       <div className="libbtns">
         <button
           className="btn ghost"
-          onClick={() => window.open(
-            bilibiliSearchUrl(e.name), "_blank", "noopener,noreferrer",
-          )}
+          onClick={() => void openBilibiliSearch(e.name)}
         >
           B站看教学视频 ↗
         </button>
