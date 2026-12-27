@@ -1,0 +1,81 @@
+/* 09-library-detail.css：动作库详情详细版：肌群小图/组次账目/器械调法/
+   替代进阶退阶/个人历史迷你曲线。由 styles.css 按序 @import（排在 08 之后），
+   颜色一律走现有 token，朱砂 --red 唯一强调，无绿色，深浅色自动跟随。 */
+
+/* 详情头图：左肌群小图、右小人演示 */
+.libdetail-hero{display:grid;grid-template-columns:minmax(138px,44%) 1fr;gap:10px;
+  align-items:stretch;margin:2px 0 10px}
+.libdetail-hero .libfig{margin:0;display:flex;flex-direction:column;justify-content:center}
+.libmuscle{border:1.5px dotted var(--line);border-radius:3px;background:var(--tile);
+  padding:8px 8px 4px;text-align:center}
+.libmuscle-figs{display:flex;justify-content:center;gap:6px}
+.libmuscle-fig{margin:0;flex:1;max-width:86px}
+.libmuscle-fig svg{width:100%;height:auto;display:block}
+.libmuscle-cap{font-size:11.5px;color:var(--muted);letter-spacing:.14em;margin:3px 0 5px}
+.libmuscle-name{color:var(--red);letter-spacing:.06em}
+.libmuscle-on{fill:var(--red)}
+.libmuscle-off{fill:var(--dim-bg);opacity:.55}
+.libmuscle-base{fill:var(--dim-bg);opacity:.45}
+.libmuscle-line{fill:none;stroke:var(--card);stroke-width:1.4;opacity:.7}
+
+/* 组次/起始重/器械/难度账目条 */
+.libmeta{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+  border-top:1px dotted var(--line);border-bottom:1px dotted var(--line);
+  padding:9px 0;margin-bottom:4px}
+.libmeta-item{display:flex;flex-direction:column;gap:2px;min-width:0}
+.libmeta-lab{font-size:11px;color:var(--muted);letter-spacing:.18em}
+.libmeta-val{font-size:13.5px;font-weight:800;color:var(--ink);line-height:1.35}
+
+/* 小节：印章字 + 宋体标题 */
+.libsec{padding:8px 0 2px;border-bottom:1px dotted var(--line)}
+.libsec:last-of-type{border-bottom:none}
+.libsec-head{display:flex;align-items:center;gap:8px;margin:8px 0 4px;
+  font-size:16px;color:var(--ink)}
+.libsec-seal{flex:none;width:24px;height:24px;display:grid;place-items:center;
+  border-radius:3px;background:var(--red);color:var(--cream);
+  font-size:13px;font-weight:800;transform:rotate(-3deg)}
+html[data-simple="1"] .libsec-seal{transform:none}
+.libsec p{margin:4px 0 8px}
+
+/* 器械设置调法清单：朱砂小方块作项目符号 */
+.libtips{list-style:none;margin:4px 0 10px;padding:0}
+.libtips li{position:relative;padding:5px 0 5px 18px;font-size:14px;
+  line-height:1.6;color:var(--ink);border-bottom:1px dotted var(--line)}
+.libtips li:last-child{border-bottom:none}
+.libtips li::before{content:"";position:absolute;left:2px;top:13px;
+  width:7px;height:7px;background:var(--red);transform:rotate(-3deg)}
+html[data-simple="1"] .libtips li::before{transform:none}
+
+/* 替代 / 进阶 / 退阶 */
+.librel{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.librel-row{display:flex;align-items:flex-start;gap:10px}
+.librel-label{flex:none;width:38px;padding-top:7px;font-size:13px;
+  font-weight:900;color:var(--red);letter-spacing:.12em}
+.librel-chips{margin-top:0;flex:1;min-width:0}
+.librel-level{margin-left:5px;font-size:11px;color:var(--muted)}
+.librel-empty{flex:1;padding-top:7px;font-size:13px;color:var(--muted);line-height:1.55}
+
+/* 个人历史：四格账目 + 迷你曲线 */
+.libhist{margin:6px 0 10px}
+.libhist-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.libhist-stat{display:flex;flex-direction:column;gap:1px;padding:9px 11px;
+  border:1.5px dotted var(--line);border-radius:3px;background:var(--tile)}
+.libhist-lab{font-size:11px;color:var(--muted);letter-spacing:.18em}
+.libhist-num{font-size:21px;font-weight:900;color:var(--ink);line-height:1.25}
+.libhist-sub{font-size:12px;color:var(--muted);line-height:1.5;word-break:break-all}
+.libhist-note{font-size:13px;color:var(--muted);margin:8px 0 0}
+.libcurve{width:100%;height:auto;display:block;margin-top:8px;
+  border:1.5px dotted var(--line);border-radius:3px;background:var(--tile)}
+.libcurve-axis{stroke:var(--line);stroke-width:1.2}
+.libcurve-line{fill:none;stroke:var(--red);stroke-width:2.4;
+  stroke-linejoin:round;stroke-linecap:round}
+.libcurve-dot{fill:var(--card);stroke:var(--red);stroke-width:2}
+.libcurve-lab{font-size:10.5px;fill:var(--muted);font-weight:700}
+.libempty{border:1.5px dashed var(--line);border-radius:3px;padding:12px;
+  text-align:center;color:var(--muted);font-size:13.5px;line-height:1.65;
+  background:rgb(var(--rgb-red) / .04)}
+
+@media (max-width:380px){
+  .libdetail-hero{grid-template-columns:minmax(122px,42%) 1fr}
+  .libmeta{grid-template-columns:repeat(2,1fr)}
+}

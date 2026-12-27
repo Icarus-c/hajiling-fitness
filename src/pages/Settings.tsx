@@ -637,7 +637,7 @@ export function SettingsPage() {
             onChange={(v) => patch({ earbudVoice: v })}
           />
         </Row>
-        <Row label="简洁播报" sub="休息剩10秒预告下一组、结束报开始、切换报动作名；音乐只压低不暂停">
+        <Row label="简洁播报" sub="休息剩10秒预告下一组、结束报开始、切换报动作名；播报时音乐暂停、播完恢复">
           <Toggle
             label="简洁播报"
             on={prefs.restSpeech}
@@ -851,6 +851,10 @@ export function SettingsPage() {
           onClick={() => go("tutorial")} />
         <LinkRow label="检查更新" sub="每天自动检查一次，也可手动查"
           onClick={() => openSheet(<UpdateSheet />)} />
+        <Row label="致谢"
+          sub="Muscle map: Humanome (humanome.co), from Z-Anatomy and BodyParts3D, CC BY-SA 4.0">
+          <span />
+        </Row>
       </Section>
 
       <Section no="六" name="AI 配置" seal="智">

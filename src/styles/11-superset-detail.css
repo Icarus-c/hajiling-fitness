@@ -1,0 +1,52 @@
+/* 超级组编排详细版：拖拽排序 / 拮抗推荐 / 编排模板。
+   基础行样式在 08-appendix.css（.sslist/.ssrow/.sslink），这里只加增量。
+   注意：本文件需在 styles.css 里加一行 @import 才生效（攒批时统一加）。 */
+
+/* ---- 拖拽行 ---- */
+.ssd-drag{border-radius:3px;transition:opacity .15s,box-shadow .15s}
+.ssd-drag[draggable="true"]{cursor:grab}
+.ssd-dragging{opacity:.45}
+.ssd-drop{box-shadow:inset 0 3px 0 var(--red)}
+.ssd-handle{flex:none;color:var(--muted);font-size:13px;letter-spacing:1px;
+  cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;
+  padding:2px 1px}
+.ssd-handle:active{cursor:grabbing;color:var(--red)}
+.ssd-muscle{flex:none;font-size:11px;font-weight:700;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:1px 7px;
+  white-space:nowrap}
+.ssd-moves{flex:none;display:flex;gap:4px}
+.ssd-movebtn{appearance:none;font:inherit;font-size:13px;font-weight:900;
+  line-height:1;cursor:pointer;width:30px;height:30px;border-radius:3px;
+  border:1.5px solid var(--line);background:var(--field);color:var(--ink);
+  display:flex;align-items:center;justify-content:center;padding:0}
+.ssd-movebtn:active:not(:disabled){transform:translateY(1px);
+  border-color:var(--red);color:var(--red)}
+.ssd-movebtn:disabled{opacity:.32;cursor:default}
+
+/* ---- 拮抗配对推荐 ---- */
+.ssd-suggest{margin-top:12px;border-top:1.5px dashed var(--line);padding-top:10px}
+.ssd-suggest h4{margin:0 0 4px;font-size:14px}
+.ssd-suggestrow{display:flex;align-items:center;gap:8px;padding:6px 0;
+  font-size:14px}
+.ssd-suggestrow .ssd-pair{font-weight:800;min-width:0}
+.ssd-reason{flex:none;font-size:11.5px;font-weight:900;color:var(--red);
+  border:1.5px solid var(--red);border-radius:999px;padding:1px 8px;
+  background:rgb(var(--rgb-red) / .07);white-space:nowrap}
+.ssd-bindbtn{appearance:none;font:inherit;font-size:12.5px;font-weight:800;
+  cursor:pointer;flex:none;margin-left:auto;border-radius:999px;
+  border:1.5px solid var(--red);background:var(--red);color:var(--cream);
+  padding:5px 14px}
+.ssd-bindbtn:active{transform:translateY(1px)}
+
+/* ---- 编排模板 ---- */
+.ssd-tplrow{display:flex;align-items:center;gap:8px;padding:8px 0;
+  border-bottom:1px dotted var(--line);font-size:14px}
+.ssd-tplrow:last-child{border-bottom:none}
+.ssd-tplmeta{color:var(--muted);font-size:12px;white-space:nowrap}
+.ssd-tplactions{flex:none;margin-left:auto;display:flex;gap:6px;align-items:center}
+.ssd-select{width:auto;padding:7px 8px;font-size:13px;font-weight:700}
+.ssd-tplform{display:flex;gap:8px;align-items:center;margin-top:10px}
+.ssd-tplform input{flex:1;min-width:0}
+.ssd-empty{color:var(--muted);font-size:13.5px;margin:6px 0 0}
+.ssd-cardfoot{margin-top:12px;border-top:1.5px dashed var(--line);
+  padding-top:10px;display:flex;justify-content:flex-end}

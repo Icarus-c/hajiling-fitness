@@ -42,13 +42,15 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
   it("静音真实播放 + STATE_PLAYING 周期刷新 + 每次启动重激活", () => {
     expect(plugin).toContain("startSilentPlayback");
     expect(plugin).toContain("STATE_PLAYING");
-    expect(plugin).toContain("postDelayed(this, 4000)");
+    expect(plugin).toContain("postDelayed(this, 1500)");
     expect(plugin).toContain("mediaSession.setActive(true)");
   });
 
-  it("常驻 MAY_DUCK 占路由；识别/播报独占焦点暂停音乐、结束恢复", () => {
-    expect(plugin).toContain("AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK");
-    expect(plugin).toContain("requestFocus()");
+  it("常驻不占焦点防音乐压低不恢复；识别/播报独占、结束 abandon 恢复", () => {
+    // 真机：常驻 MAY_DUCK 整场持有，音乐压低后不恢复
+    expect(plugin).not.toContain("AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK");
+    expect(plugin).not.toContain("requestFocus(");
+    expect(plugin).toContain("reclaimAfterVoiceFocus");
     expect(plugin).toContain("AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE");
     expect(plugin).toContain("acquireVoiceFocus()");
     expect(plugin).toContain("releaseVoiceFocus()");
@@ -105,7 +107,7 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(plugin).toContain("ACTION_SCO_AUDIO_STATE_UPDATED");
     expect(plugin).toContain("startBluetoothSco");
     expect(plugin).toContain("releaseFocusForListen");
-    expect(plugin).toContain("abandonAudioFocusRequest(focusRequest)");
+    expect(plugin).toContain("abandonAudioFocusRequest(voiceFocusRequest)");
     expect(plugin).toContain("restoreAudioAfterListen");
     expect(apply).toContain("MODIFY_AUDIO_SETTINGS");
   });
@@ -127,9 +129,9 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(plugin).toContain('getMethod("getClientUid")');
     expect(plugin).toContain("mediaCount > ownMediaTracks");
     expect(plugin).toContain('reclaimRouting("musicActive")');
-    expect(plugin).toContain('reclaimRouting("focusLoss")');
-    expect(plugin).toContain("AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK");
-    expect(plugin).toContain("requestFocus(true)");
+    expect(plugin).toContain('reclaimRouting("voiceFocusReleased")');
+    // 抢回不先停用会话，停用窗口双击会被音乐截走（概率失败）
+    expect(plugin).not.toContain("mediaSession.setActive(false);\n            publishPlaybackState()");
     expect(plugin).toContain("setVolume(0.01f)");
     expect(plugin).not.toContain("setVolume(0f)");
     expect(service).toContain("Notification.CATEGORY_TRANSPORT");

@@ -209,14 +209,6 @@ export function e1rmTrend(sessions: Session[], name: string): E1rmPoint[] {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** 核心动作（深蹲/卧推/硬拉类）优先的 e1RM 曲线候选。 */
-export function coreExerciseNames(sessions: Session[]): string[] {
-  const names = [...new Set(sessions.flatMap((s) => s.entries.map((e) => e.name)))];
-  const rank = (n: string) => (/深蹲/.test(n) ? 0 : /卧推/.test(n) ? 1 : /硬拉/.test(n) ? 2 : 3);
-  return names.filter((n) => e1rmTrend(sessions, n).length > 0)
-    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-}
-
 export interface Milestone {
   id: string;
   label: string;

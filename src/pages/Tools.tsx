@@ -4,10 +4,11 @@ import { EXERCISE_CATALOG } from "../core/exercises";
 import { MUSCLES } from "../core/muscle";
 import {
   coachMemoryAdvice, customToExerciseDef, deloadAdvice, MEASUREMENT_LABELS,
-  measurementTrend, milestones, moveExercise, weeklySummary,
+  measurementTrend, milestones, moveExercise,
   type MeasurementKey,
 } from "../core/p2";
 import { todayStr } from "../core/seed";
+import { drawShare, SHARE_H, SHARE_W, type ShareKind } from "../core/shareImage";
 import type { CoachOutcome, ExerciseDef } from "../core/types";
 import { sharePng, speak } from "../native/voice";
 import { SmartAddCard } from "../components/SmartAdd";
@@ -369,65 +370,46 @@ function HistoryCard() {
 function ShareCard() {
   const { state, toast } = useApp();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [kind, setKind] = useState<ShareKind>("daily");
   const [ready, setReady] = useState(false);
-  const summary = useMemo(() => weeklySummary(state), [state]);
-  const draw = () => {
+  const draw = (k: ShareKind = kind) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const W = 750, H = 1000;
-    canvas.width = W; canvas.height = H;
-    ctx.fillStyle = "#f2ecdd"; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = "#29241d"; ctx.lineWidth = 4; ctx.strokeRect(28, 28, W - 56, H - 56);
-    ctx.fillStyle = "#d9481f"; ctx.fillRect(52, 52, 92, 92);
-    ctx.fillStyle = "#faf5e9"; ctx.font = "900 52px serif"; ctx.textAlign = "center";
-    ctx.fillText("斤", 98, 118);
-    ctx.fillStyle = "#29241d"; ctx.textAlign = "left";
-    ctx.font = "900 64px serif"; ctx.fillText("二十斤", 168, 112);
-    ctx.font = "28px sans-serif"; ctx.fillStyle = "#6b6257";
-    ctx.fillText(`本周手账 · ${summary.start} ~ ${summary.end}`, 56, 196);
-    ctx.strokeStyle = "#29241d"; ctx.beginPath(); ctx.moveTo(56, 224); ctx.lineTo(W - 56, 224); ctx.stroke();
-    const rows: [string, string][] = [
-      ["训练", `${summary.sessions} 场 · ${summary.sets} 组`],
-      ["总容量", `${summary.volume.toLocaleString()} kg`],
-      ["蛋白质日均", summary.proteinAvg ? `${summary.proteinAvg} g` : "未记录"],
-      ["体重变化", summary.weightChange === null ? "记录太少"
-        : `${summary.weightChange >= 0 ? "+" : ""}${summary.weightChange} kg`],
-      ["主练动作", summary.topExercise ?? "—"],
-    ];
-    rows.forEach(([k, v], i) => {
-      const y = 310 + i * 112;
-      ctx.fillStyle = "#6b6257"; ctx.font = "28px sans-serif"; ctx.fillText(k, 56, y);
-      ctx.fillStyle = "#29241d"; ctx.font = "900 46px serif"; ctx.fillText(v, 56, y + 52);
-      ctx.strokeStyle = "#c9bda3"; ctx.setLineDash([4, 6]);
-      ctx.beginPath(); ctx.moveTo(56, y + 76); ctx.lineTo(W - 56, y + 76); ctx.stroke();
-      ctx.setLineDash([]);
-    });
-    ctx.fillStyle = "#d9481f"; ctx.font = "900 34px serif";
-    ctx.fillText("别和别人比，和上周的自己比。", 56, H - 72);
+    canvas.width = SHARE_W; canvas.height = SHARE_H;
+    drawShare(ctx, k, state);
     setReady(true);
   };
+  const pick = (k: ShareKind) => { setKind(k); setReady(false); draw(k); };
   const share = async () => {
     const canvas = canvasRef.current;
     if (!canvas || !ready) { draw(); toast("图生成好了，再点一次分享"); return; }
     canvas.toBlob(async (blob) => {
       if (!blob) { toast("生成图片失败"); return; }
       try {
-        const how = await sharePng(blob, `ershijin-week-${summary.start}.png`);
+        const how = await sharePng(blob, `ershijin-${kind}-${todayStr()}.png`);
         toast(how === "shared" ? "已打开系统分享" : "图片已下载保存");
       } catch {
         toast("分享取消或失败，可长按预览图保存");
       }
     }, "image/png");
   };
+  const tabs: [ShareKind, string][] = [
+    ["daily", "每日打卡"], ["weekly", "周总结"], ["monthly", "月历"], ["achievement", "成就印章"],
+  ];
   return (
     <div className="card">
-      <h3 className="serif">本周手账分享图</h3>
-      <p className="muted">zine 纸质风 PNG，本机生成。先生成预览，再分享/保存。</p>
-      <canvas ref={canvasRef} className="sharecanvas" width={750} height={1000} />
+      <h3 className="serif">分享图</h3>
+      <p className="muted">四款定版样式，本机生成真实数据。先生成预览，再分享/保存。</p>
+      <div className="chiprow">
+        {tabs.map(([k, label]) => (
+          <button key={k} className={`chip${kind === k ? " on" : ""}`} onClick={() => pick(k)}>{label}</button>
+        ))}
+      </div>
+      <canvas ref={canvasRef} className="sharecanvas" width={SHARE_W} height={SHARE_H} />
       <div className="toolrow" style={{ marginTop: 10 }}>
-        <button className="btn ghost" onClick={draw}>生成预览</button>
+        <button className="btn ghost" onClick={() => draw()}>生成预览</button>
         <button className="btn redbtn" onClick={() => void share()}>分享 / 保存 PNG</button>
       </div>
     </div>

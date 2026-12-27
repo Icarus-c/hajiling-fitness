@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 15", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.6.0"', text)
+text = re.sub(r"versionCode \d+", "versionCode 16", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.7.0"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +47,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 15, versionName 0.6.0, signing from env, R8 shrink")
+print("android config applied: versionCode 16, versionName 0.7.0, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的类（岛/快捷方式/密钥插件

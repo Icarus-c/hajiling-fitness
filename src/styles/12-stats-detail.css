@@ -1,0 +1,80 @@
+/* 12-stats-detail.css：数据分析补全（模块④）。
+   时间范围切换 / 容量移动平均与环比 / 连续周与本周进度 /
+   肌群占比条 / 星期分布 / PR 筛选排序与新 PR 标记 / e1RM 全动作选择。
+   由 styles.css 在 08-appendix.css 之后 @import（级联靠顺序，勿提前）。
+   朱砂 --red 唯一强调色阶，无绿色；涨跌靠朱砂/灰墨区分。 */
+
+/* 时间范围切换（4/12/26 周） */
+.statrange{display:flex;align-items:center;gap:8px;margin:0 0 14px}
+.statrange-lab{font-size:13px;font-weight:800;color:var(--muted);margin-right:2px}
+.statrange button{appearance:none;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;
+  border:1.5px solid var(--line);background:var(--field);color:var(--muted);
+  border-radius:999px;padding:6px 14px;transition:transform .12s}
+.statrange button:active{transform:translateY(1px)}
+.statrange button.on{border-color:var(--red);background:var(--red);color:var(--cream);
+  box-shadow:2px 2px 0 rgb(var(--rgb-ink) / .25)}
+
+/* 容量图：4 周移动平均线（墨线虚线，区别于朱砂柱） */
+.statmaline{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-dasharray:6 4;
+  stroke-linejoin:round;stroke-linecap:round;opacity:.75}
+
+/* 容量小结：本周 / 环比 / 4 周均 */
+.volsummary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;
+  font-size:13.5px;color:var(--muted);margin:2px 0 8px}
+.volsummary b{color:var(--ink);font-size:15px}
+.deltachip{font-size:12.5px;font-weight:800;border-radius:999px;padding:2px 10px;
+  border:1.5px solid var(--line);color:var(--muted);background:var(--field)}
+.deltachip.up{border-color:var(--red);color:var(--red);
+  background:rgb(var(--rgb-red) / .07)}
+.deltachip.down{color:var(--ink)}
+.deltachip.flat{color:var(--muted)}
+
+/* 连续周 + 本周进度（总账卡底部） */
+.streakrow{display:flex;align-items:center;gap:14px;margin-top:14px;
+  padding-top:12px;border-top:1.5px dotted var(--line)}
+.streaknum{text-align:center;flex:none;min-width:56px}
+.streaknum b{display:block;font-size:30px;font-weight:900;line-height:1;color:var(--red)}
+.streaknum span{font-size:12px;color:var(--muted);font-weight:700}
+.streakmain{flex:1;min-width:0}
+.streaklab{display:flex;justify-content:space-between;gap:10px;
+  font-size:13.5px;font-weight:700;margin-bottom:6px}
+.streaklab .muted{font-weight:400;white-space:nowrap}
+.streakbar{height:10px;border:1px solid var(--line);border-radius:999px;
+  background:var(--field);overflow:hidden}
+.streakbar i{display:block;height:100%;background:var(--red);border-radius:999px;
+  transition:width .6s cubic-bezier(.22,1,.36,1)}
+
+/* 肌群占比 / 星期分布共用条行 */
+.sharelist{list-style:none;margin:10px 0;padding:0}
+.sharerow{display:grid;grid-template-columns:86px 1fr auto;align-items:center;
+  gap:10px;padding:5px 0;font-size:13.5px}
+.sharename{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sharebar{height:12px;border:1px solid var(--line);border-radius:3px;
+  background:var(--field);overflow:hidden}
+.sharebar i{display:block;height:100%;border-radius:2px;
+  transition:width .6s cubic-bezier(.22,1,.36,1)}
+.shareval{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.shareval small{color:var(--muted);font-weight:400}
+
+/* 星期分布（频率卡下半） */
+.weekdaydist{margin-top:14px;padding-top:12px;border-top:1.5px dotted var(--line)}
+.weekdaytitle{margin:0 0 4px;font-size:15px}
+.wdrow.today .sharename{color:var(--red)}
+.wdrow.today .sharebar{border-color:var(--red)}
+
+/* e1RM 全部动作下拉 */
+.statselect{margin-top:10px;font-size:13px;font-weight:700;color:var(--muted)}
+.statselect select{margin-top:5px;font-weight:700}
+
+/* PR 榜：排序行 + 近 30 天新 PR 标记 */
+.prsort{margin-top:8px}
+.prnew{flex:none;font-size:11.5px;font-weight:900;color:var(--red);
+  border:1.5px solid var(--red);border-radius:999px;padding:1px 8px;
+  background:rgb(var(--rgb-red) / .07);transform:rotate(-2deg)}
+
+html[data-simple="1"] .streakbar i,
+html[data-simple="1"] .sharebar i,
+html[data-simple="1"] .statrange button{transition:none}
+@media (prefers-reduced-motion:reduce){
+  .streakbar i,.sharebar i,.statrange button{transition:none}
+}

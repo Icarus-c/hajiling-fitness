@@ -1,0 +1,92 @@
+/* 10-muscle-detail.css：肌肉图详细版（muscle-map 正/背底图可点、详情、
+   周对比、弱项）。底图颜色由 core/muscleMap.ts 的明暗两套朱砂配色
+   以 hex 传入组件（SVG 属性不吃 var()），本文件负责底图交互态与
+   详情/对比/弱项三卡的排版。由 styles.css 按序 @import。 */
+
+/* ===== 肌群图（muscle-map 区域） ===== */
+.mdmapwrap path{transition:fill .25s ease,filter .15s ease}
+.mdmapwrap path[data-muscle]:hover{filter:brightness(1.08)}
+.mdmapwrap path[data-muscle]:focus{outline:none}
+.mdmapwrap path[data-muscle]:focus-visible{filter:brightness(1.12) drop-shadow(0 0 7px rgb(var(--rgb-red) / .65))}
+html[data-theme="dark"] .mdmapwrap path[data-muscle]:hover{filter:brightness(1.18)}
+.mdhint{text-align:center;margin:6px 0 0}
+
+/* ===== 肌群详情卡 ===== */
+.mdetail .mddetailhead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.mdetail .mddetailhead h3{margin:0}
+.mdstatus{flex:none;font-size:12px;font-weight:700;color:var(--red);
+  border:1px solid var(--red);border-radius:999px;padding:2px 9px;
+  background:rgb(var(--rgb-red) / .06)}
+.mdstats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mdstat{border:1px solid var(--line);border-radius:3px;background:var(--field);
+  padding:9px 11px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.mdstat span{font-size:12px;color:var(--muted)}
+.mdstat b{font-size:16px;color:var(--ink);white-space:nowrap}
+.mdcontribtitle{margin:14px 0 6px;font-size:14px}
+.mdcontribtitle .muted{font-weight:400;font-size:12px;margin-left:4px}
+.mdcontrib{list-style:none;margin:0;padding:0}
+.mdcontribrow{display:flex;align-items:center;gap:10px;padding:7px 0;
+  border-bottom:1px dotted var(--line)}
+.mdcontribrow:last-child{border-bottom:none}
+.mdcontribname{flex:none;width:118px;font-size:14px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.mdcontribbar{position:relative;flex:1;height:10px;border-radius:999px;
+  background:var(--dim-bg);overflow:hidden}
+.mdcontribbar i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;
+  background:var(--red);transition:width .5s cubic-bezier(.22,1,.36,1)}
+.mdcontribsets{flex:none;width:52px;text-align:right;font-size:13px;color:var(--muted)}
+
+/* ===== 每肌群列表（整行可点） ===== */
+.mdrowbtn{display:flex;align-items:center;gap:12px;flex:1;min-width:0;
+  background:none;border:none;font:inherit;color:var(--ink);cursor:pointer;
+  padding:2px 4px;margin:-2px -4px;border-radius:3px;text-align:left}
+.mdrowbtn:hover{background:rgb(var(--rgb-red) / .05)}
+.mdrowbtn.mdselected{background:rgb(var(--rgb-red) / .09);
+  box-shadow:inset 2px 0 0 var(--red)}
+.mdgap{flex:none;font-size:12px;font-weight:700;color:var(--red);
+  border:1px solid rgb(var(--rgb-red) / .55);border-radius:999px;padding:1px 7px}
+.mdgap.mdgapok{color:var(--muted);border-color:var(--line)}
+
+/* ===== 本周 vs 上周对比 ===== */
+.mdcomphead,.mdcomprow{display:grid;align-items:center;gap:8px;
+  grid-template-columns:82px 34px 1fr 34px 40px}
+.mdcomphead{font-size:12px;color:var(--muted);padding:2px 4px 6px;
+  border-bottom:1px solid var(--line)}
+.mdcomphead span:nth-child(2),.mdcomphead span:nth-child(4),
+.mdcomphead span:nth-child(5){text-align:right}
+.mdcompare{list-style:none;margin:0;padding:0}
+.mdcomprow{width:100%;background:none;border:none;border-bottom:1px dotted var(--line);
+  font:inherit;color:var(--ink);cursor:pointer;padding:8px 4px;text-align:left}
+.mdcomprow:hover{background:rgb(var(--rgb-red) / .05)}
+.mdcomprow.mdselected{background:rgb(var(--rgb-red) / .09);
+  box-shadow:inset 2px 0 0 var(--red)}
+.mdcompname{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdcompnum{text-align:right;font-size:13px;color:var(--muted)}
+.mdcompbar{position:relative;height:10px;border-radius:999px;background:var(--dim-bg)}
+.mdcompbar::before{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;
+  width:1.5px;margin-left:-.75px;background:var(--muted);opacity:.75}
+.mdcompfill{position:absolute;top:0;bottom:0;border-radius:999px;
+  transition:left .5s cubic-bezier(.22,1,.36,1),width .5s cubic-bezier(.22,1,.36,1)}
+.mdcompfill.mdpos{background:var(--red)}
+.mdcompfill.mdneg{background:color-mix(in srgb,var(--ink) 42%,var(--dim-bg))}
+.mdcompdelta{text-align:right;font-size:13px;font-weight:700;color:var(--muted)}
+.mdcompdelta.mdpos{color:var(--red)}
+.mdcompdelta.mdneg{color:var(--dim-ink)}
+
+/* ===== 弱项提示 ===== */
+.mdweak{list-style:none;margin:0;padding:0}
+.mdweakrow{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;width:100%;
+  background:none;border:none;border-bottom:1px dotted var(--line);
+  font:inherit;color:var(--ink);cursor:pointer;padding:9px 4px;text-align:left}
+.mdweakrow:hover{background:rgb(var(--rgb-red) / .05)}
+.mdweakrow.mdselected{background:rgb(var(--rgb-red) / .09);
+  box-shadow:inset 2px 0 0 var(--red)}
+.mdweakname{flex:none;width:82px;font-size:14px;font-weight:700}
+.mdweakgap{flex:none;font-size:13px;color:var(--red);font-weight:700}
+.mdweaksug{flex:1;min-width:140px;font-size:13px;color:var(--muted)}
+.mdweakok{font-size:14px;color:var(--ink);border:1px dashed rgb(var(--rgb-red) / .5);
+  background:rgb(var(--rgb-red) / .06);border-radius:3px;padding:10px 12px;margin:8px 0 0}
+
+@media (prefers-reduced-motion:reduce){
+  .mdmapwrap path,.mdcontribbar i,.mdcompfill{transition:none}
+}

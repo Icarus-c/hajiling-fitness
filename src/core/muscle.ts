@@ -141,3 +141,177 @@ export function muscleRows(counts: MuscleCounts): MuscleRow[] {
     ratio: def.target ? Math.min(1, counts[def.id] / def.target[0]) : 0,
   }));
 }
+
+/* ===== 详细版：色阶 / 详情 / 贡献排行 / 周对比 / 弱项（纯函数） ===== */
+
+/**
+ * 朱砂色阶 0–4：按组数占目标下限的比例分档，边界分明好辨认。
+ * 0=未练，1=<40%，2=40–69%，3=70–99%，4=已达下限。
+ * 无目标（其他）：有组数记 2 档，无组数 0 档。
+ */
+export function heatLevel(count: number, target: [number, number] | null): number {
+  if (count <= 0) return 0;
+  if (!target) return 2;
+  const r = count / target[0];
+  if (r >= 1) return 4;
+  if (r >= 0.7) return 3;
+  if (r >= 0.4) return 2;
+  return 1;
+}
+
+export type MuscleStatus = "below" | "in" | "above" | "none";
+
+export interface MuscleDetail {
+  def: MuscleDef;
+  /** 当前口径组数（已完成本周/上周或计划，调用方决定） */
+  count: number;
+  /** 本周已完成组数 */
+  thisWeek: number;
+  /** 上周已完成组数 */
+  lastWeek: number;
+  /** 本周已完成 − 上周已完成 */
+  delta: number;
+  /** 离目标下限还差几组（已达下限或无目标为 0） */
+  gap: number;
+  status: MuscleStatus;
+}
+
+export function muscleDetail(
+  id: MuscleId,
+  count: number,
+  thisWeek: number,
+  lastWeek: number,
+): MuscleDetail {
+  const def = MUSCLE_BY_ID[id];
+  const status: MuscleStatus = !def.target
+    ? "none"
+    : count < def.target[0]
+      ? "below"
+      : count > def.target[1]
+        ? "above"
+        : "in";
+  return {
+    def,
+    count,
+    thisWeek,
+    lastWeek,
+    delta: thisWeek - lastWeek,
+    gap: def.target ? Math.max(0, def.target[0] - count) : 0,
+    status,
+  };
+}
+
+export interface ExerciseContribution {
+  name: string;
+  sets: number;
+}
+
+function rankContributions(map: Map<string, number>): ExerciseContribution[] {
+  return [...map.entries()]
+    .filter(([, sets]) => sets > 0)
+    .map(([name, sets]) => ({ name, sets }))
+    .sort((a, b) => b.sets - a.sets || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** 某肌群在某周已完成组数的动作贡献排行（同名动作跨训练日合并，只数 done 非热身组）。 */
+export function doneContributions(
+  sessions: Session[],
+  range: { start: string; end: string },
+  id: MuscleId,
+): ExerciseContribution[] {
+  const map = new Map<string, number>();
+  for (const s of sessions) {
+    if (s.date < range.start || s.date > range.end) continue;
+    for (const e of s.entries) {
+      if (muscleOfExercise(e.name) !== id) continue;
+      const done = e.sets.filter((x) => x.done && !x.warmup).length;
+      if (done > 0) map.set(e.name, (map.get(e.name) ?? 0) + done);
+    }
+  }
+  return rankContributions(map);
+}
+
+/** 某肌群在计划（全部训练日）中的动作贡献排行（同名动作跨训练日合并）。 */
+export function plannedContributions(routines: Routine[], id: MuscleId): ExerciseContribution[] {
+  const map = new Map<string, number>();
+  for (const r of routines) {
+    for (const e of r.exercises) {
+      if (muscleOfExercise(e.name) !== id) continue;
+      const sets = Math.max(0, e.sets || 0);
+      if (sets > 0) map.set(e.name, (map.get(e.name) ?? 0) + sets);
+    }
+  }
+  return rankContributions(map);
+}
+
+export interface MuscleComparison {
+  def: MuscleDef;
+  thisWeek: number;
+  lastWeek: number;
+  /** 本周 − 上周 */
+  delta: number;
+}
+
+/**
+ * 本周 vs 上周每肌群差值：涨得最多的排前面，差值相同按 MUSCLES 顺序。
+ * 「其他」仅在任一周有组数时出现。
+ */
+export function weekComparison(thisWeek: MuscleCounts, lastWeek: MuscleCounts): MuscleComparison[] {
+  return MUSCLES
+    .filter((m) => m.id !== "other" || thisWeek.other > 0 || lastWeek.other > 0)
+    .map((def, i) => ({
+      def,
+      thisWeek: thisWeek[def.id],
+      lastWeek: lastWeek[def.id],
+      delta: thisWeek[def.id] - lastWeek[def.id],
+      i,
+    }))
+    .sort((a, b) => b.delta - a.delta || a.i - b.i)
+    .map(({ i: _i, ...row }) => row);
+}
+
+/** 弱项补量方向：给动作类型，不开具体处方（组数/重量仍按计划走）。 */
+const SUGGESTIONS: Record<MuscleId, string> = {
+  chest: "加卧推、上斜推胸这类推的动作",
+  back: "加划船、高位下拉这类拉的动作",
+  quads: "加深蹲、腿举或腿屈伸",
+  hamstrings: "加罗马尼亚硬拉或腿弯举",
+  glutes: "加臀推、髋外展这类臀部动作",
+  frontDelt: "加推举、前平举",
+  sideDelt: "加哑铃侧平举",
+  rearDelt: "加面拉、反向飞鸟",
+  biceps: "加哑铃/杠铃弯举",
+  triceps: "加绳索下压、臂屈伸",
+  calves: "加站姿/坐姿提踵",
+  abs: "加卷腹、悬垂举腿",
+  traps: "加耸肩",
+  forearms: "加腕弯举、农夫行走",
+  other: "",
+};
+
+export interface WeakMuscle {
+  def: MuscleDef;
+  count: number;
+  /** 离目标下限还差几组 */
+  gap: number;
+  suggestion: string;
+}
+
+/**
+ * 低于目标下限的肌群，按缺口从大到小排；缺口相同先排完成比例低的，
+ * 再按 MUSCLES 顺序。无目标的「其他」不算弱项。
+ */
+export function weakMuscles(counts: MuscleCounts): WeakMuscle[] {
+  return MUSCLES
+    .filter((m) => m.target && counts[m.id] < m.target[0])
+    .map((def, i) => ({
+      def,
+      count: counts[def.id],
+      gap: (def.target as [number, number])[0] - counts[def.id],
+      suggestion: SUGGESTIONS[def.id],
+      ratio: counts[def.id] / (def.target as [number, number])[0],
+      i,
+    }))
+    .sort((a, b) => b.gap - a.gap || a.ratio - b.ratio || a.i - b.i)
+    .map(({ ratio: _ratio, i: _i, ...row }) => row);
+}

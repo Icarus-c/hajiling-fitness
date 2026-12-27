@@ -61,8 +61,10 @@ import java.util.Locale;
  * ⑤检测到其他 App 音乐播放或音频焦点被抢时，周期重激活会话抢回
  * 媒体键（不恢复 MediaStyle 锁屏大卡）。
  * 只接播放/暂停/耳机钩键 -> earbudKey(playPause)，JS 侧只用它
- * 触发语音识别；其他媒体键不接管。音频焦点只请求 MAY_DUCK
- * 占住媒体键路由，不暂停音乐。
+ * 触发语音识别；其他媒体键不接管。训练常驻不持有音频焦点
+ * （常驻 MAY_DUCK 会让音乐整场压低且不恢复，真机已验证）；
+ * 路由靠会话/微音量播放/周期抢回，识别与播报才短时独占焦点
+ * 暂停音乐，结束立即 abandon，音乐自动恢复原音量。
  *
  * 语音识别：SpeechRecognizer，优先端上离线（API 31+ 且设备支持），
  * 否则系统识别服务 + PREFER_OFFLINE，离线失败再回退在线重试一次。
@@ -80,8 +82,6 @@ public class EarbudVoicePlugin extends Plugin {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private MediaSession mediaSession;
     private AudioManager audioManager;
-    private AudioFocusRequest focusRequest;
-    private boolean focusHeld = false;
     private SpeechRecognizer recognizer;
     private PluginCall listenCall;
     private boolean listenRetriedPermission = false;
@@ -104,11 +104,12 @@ public class EarbudVoicePlugin extends Plugin {
     private int lastFocusChange = 0;
     private int reclaimCount = 0;
     private long lastReclaimAt = 0;
-    private final Runnable reclaimAfterFocusLoss = () -> {
+    // 独占焦点释放后延迟轻抢回：音乐恢复播放的瞬间容易把媒体键
+    // 路由一并带走，300ms 后重发状态把本会话顶回栈顶（不占焦点）。
+    private final Runnable reclaimAfterVoiceFocus = () -> {
         if (mediaSession == null || !mediaSession.isActive()) return;
         if (listenCall != null || focusReleasedForListen) return;
-        reclaimRouting("focusLoss");
-        requestFocus(true);
+        reclaimRouting("voiceFocusReleased");
     };
     private final Runnable refreshState = new Runnable() {
         @Override public void run() {
@@ -125,7 +126,7 @@ public class EarbudVoicePlugin extends Plugin {
                     mediaSession.setActive(true);
                 }
             }
-            mainHandler.postDelayed(this, 4000);
+            mainHandler.postDelayed(this, 1500);
         }
     };
     private TextToSpeech tts;
@@ -151,7 +152,7 @@ public class EarbudVoicePlugin extends Plugin {
             SpeechRecognizer.isRecognitionAvailable(getContext()));
         result.put("onDeviceAvailable", onDeviceAvailable());
         result.put("sessionActive", mediaSession != null && mediaSession.isActive());
-        result.put("audioFocusHeld", focusHeld);
+        result.put("audioFocusHeld", voiceFocusRequest != null);
         result.put("ttsReady", ttsReady);
         result.put("ttsChinese", ttsChinese);
         result.put("fgsStarted", fgsStarted);
@@ -244,10 +245,10 @@ public class EarbudVoicePlugin extends Plugin {
         mainHandler.post(() -> {
             try {
                 ensureSession();
-                requestFocus();
+                // 常驻不请求音频焦点：MAY_DUCK 整场持有会压低音乐不恢复
                 JSObject result = new JSObject();
                 result.put("sessionActive", mediaSession != null && mediaSession.isActive());
-                result.put("audioFocusHeld", focusHeld);
+                result.put("audioFocusHeld", voiceFocusRequest != null);
                 result.put("fgsStarted", fgsStarted);
                 call.resolve(result);
             } catch (Exception e) {
@@ -317,7 +318,7 @@ public class EarbudVoicePlugin extends Plugin {
         startSilentPlayback();
         startMediaService();
         mainHandler.removeCallbacks(refreshState);
-        mainHandler.postDelayed(refreshState, 4000);
+        mainHandler.postDelayed(refreshState, 1500);
     }
 
     private void publishPlaybackState() {
@@ -422,15 +423,21 @@ public class EarbudVoicePlugin extends Plugin {
     }
 
     /**
-     * 抢回媒体键路由：会话先停用再激活，回到媒体会话栈顶成为
-     * 「最近活跃」；重发元数据/STATE_PLAYING 并确保微音量轨道在播。
-     * 不动音频焦点（避免反复 abandon/request 让音乐音量泵动），
-     * 焦点只在被抢事件后补请求一次。
+     * 抢回媒体键路由：重发元数据/STATE_PLAYING 并保持激活，回到
+     * 媒体会话栈顶成为「最近活跃」，确保微音量轨道在播。
+     * 全程不持有音频焦点，避免音乐被压低不恢复。
      */
     private void reclaimRouting(String reason) {
         if (mediaSession == null) return;
         try {
-            mediaSession.setActive(false);
+            // 不先 setActive(false)：停用窗口里双击会被音乐 App 截走，
+            // 是概率失败来源之一。只重发元数据/播放状态并保持激活。
+            mediaSession.setMetadata(new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, "二十斤 · 训练中")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "双击耳机开始语音识别")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, "耳机语音")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 3 * 60 * 60 * 1000L)
+                .build());
             publishPlaybackState();
             mediaSession.setActive(true);
             ensureSilentPlaying();
@@ -543,54 +550,13 @@ public class EarbudVoicePlugin extends Plugin {
         } catch (Exception ignored) { /* JS 未监听时不崩 */ }
     }
 
-    private void requestFocus() { requestFocus(false); }
-
-    private void requestFocus(boolean force) {
-        if (focusHeld && !force) return;
-        if (force && audioManager != null && focusRequest != null) {
-            try { audioManager.abandonAudioFocusRequest(focusRequest); } catch (Exception ignored) { }
-            focusHeld = false;
-            focusRequest = null;
-        }
-        audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
-        if (audioManager == null) return;
-        AudioAttributes attrs = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build();
-        // 只请求 MAY_DUCK 占住媒体键路由，不暂停音乐；
-        // 否则耳机键容易被正在播的音乐 App 截走。
-        int gain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
-        focusRequest = new AudioFocusRequest.Builder(gain)
-            .setAudioAttributes(attrs)
-            .setOnAudioFocusChangeListener(change -> {
-                lastFocusChange = change;
-                if (change == AudioManager.AUDIOFOCUS_LOSS
-                        || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                        || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                    // 音乐 App 启动抢焦点时我们收到 can-duck/transient 丢失，
-                    // 旧代码只认 LOSS 且不抢回，双击就被音乐暂停截走。
-                    focusHeld = false;
-                    if (listenCall == null && !focusReleasedForListen
-                            && mediaSession != null && mediaSession.isActive()) {
-                        mainHandler.removeCallbacks(reclaimAfterFocusLoss);
-                        mainHandler.postDelayed(reclaimAfterFocusLoss, 600);
-                    }
-                }
-            }, mainHandler)
-            .build();
-        int result = audioManager.requestAudioFocus(focusRequest);
-        lastFocusResult = result;
-        focusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-    }
-
     private void releaseSession() {
         listenGeneration++;
         PluginCall pendingListen = takeListenCall();
         if (pendingListen != null) pendingListen.reject("训练已结束，语音输入已取消。");
         destroyRecognizer();
         mainHandler.removeCallbacks(refreshState);
-        mainHandler.removeCallbacks(reclaimAfterFocusLoss);
+        mainHandler.removeCallbacks(reclaimAfterVoiceFocus);
         stopSilentPlayback();
         try {
             getContext().stopService(new Intent(getContext(), EarbudMediaService.class));
@@ -602,11 +568,6 @@ public class EarbudVoicePlugin extends Plugin {
             mediaSession.release();
             mediaSession = null;
         }
-        if (audioManager != null && focusRequest != null) {
-            audioManager.abandonAudioFocusRequest(focusRequest);
-        }
-        focusHeld = false;
-        focusRequest = null;
         voiceFocusRefs = 0;
         releaseVoiceFocus();
     }
@@ -725,17 +686,16 @@ public class EarbudVoicePlugin extends Plugin {
             try { audioManager.abandonAudioFocusRequest(voiceFocusRequest); } catch (Exception ignored) { }
         }
         voiceFocusRequest = null;
+        // abandon 后系统通知音乐恢复；延迟轻抢回防路由被音乐带走
+        mainHandler.removeCallbacks(reclaimAfterVoiceFocus);
+        mainHandler.postDelayed(reclaimAfterVoiceFocus, 300);
     }
 
     private void releaseFocusForListen() {
         if (audioManager == null) {
             audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         }
-        if (audioManager != null && focusRequest != null) {
-            try { audioManager.abandonAudioFocusRequest(focusRequest); } catch (Exception ignored) { }
-        }
-        focusHeld = false;
-        focusRequest = null;
+        // 常驻无焦点可释放；只暂停微音量轨道后申请独占焦点
         focusReleasedForListen = true;
         if (silentTrack != null) {
             try { silentTrack.pause(); } catch (Exception ignored) { }
@@ -881,7 +841,8 @@ public class EarbudVoicePlugin extends Plugin {
                 } else {
                     startSilentPlayback();
                 }
-                requestFocus();
+                // 不再重申请 MAY_DUCK：独占焦点已 abandon，音乐恢复原音量；
+                // 路由靠 releaseVoiceFocus 后的延迟轻抢回 + 周期刷新。
             }
         }
     }
