@@ -1,6 +1,8 @@
 /**
- * 应用内更新检查：读仓库根 version.json，有新版弹窗下载 APK 覆盖安装（同签名不丢数据）。
- * 先 jsDelivr CDN（国内直连较稳），失败 fallback GitHub raw，再失败静默/报错由调用处决定。
+ * 应用内更新检查：读仓库根 version.json，有新版弹窗应用内后台下载 APK
+ * 覆盖安装（同签名不丢数据，不跳浏览器）。
+ * 先 GitHub raw（无 CDN 缓存，新版立刻可见），失败 fallback jsDelivr CDN
+ * （国内直连较稳但有缓存延迟），再失败静默/报错由调用处决定。
  * 原生环境走 CapacitorHttp（绕 WebView CORS），网页预览走 fetch。
  */
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
@@ -8,8 +10,8 @@ import { APP_VERSION, todayStr } from "./seed";
 import { loadPrefs, updatePrefs } from "./prefs";
 
 export const UPDATE_URLS = [
-  "https://cdn.jsdelivr.net/gh/Icarus-c/hajiling-fitness@main/version.json",
   "https://raw.githubusercontent.com/Icarus-c/hajiling-fitness/main/version.json",
+  "https://cdn.jsdelivr.net/gh/Icarus-c/hajiling-fitness@main/version.json",
 ] as const;
 
 export interface VersionInfo {

@@ -79,9 +79,9 @@ describe("isNewerVersion / shouldAutoCheck", () => {
     expect(shouldAutoCheck("2026-12-24", "2026-12-25")).toBe(true);
     expect(shouldAutoCheck("2026-12-25", "2026-12-25")).toBe(false);
   });
-  it("更新源先 jsDelivr 后 raw", () => {
-    expect(UPDATE_URLS[0]).toContain("cdn.jsdelivr.net/gh/Icarus-c/hajiling-fitness@main/version.json");
-    expect(UPDATE_URLS[1]).toContain("raw.githubusercontent.com/Icarus-c/hajiling-fitness/main/version.json");
+  it("更新源先 raw 后 jsDelivr（避 CDN 缓存旧版）", () => {
+    expect(UPDATE_URLS[0]).toContain("raw.githubusercontent.com/Icarus-c/hajiling-fitness/main/version.json");
+    expect(UPDATE_URLS[1]).toContain("cdn.jsdelivr.net/gh/Icarus-c/hajiling-fitness@main/version.json");
   });
 });
 

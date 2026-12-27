@@ -7,8 +7,8 @@ import base64, pathlib, re, sys
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 18", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.7.2"', text)
+text = re.sub(r"versionCode \d+", "versionCode 19", text)
+text = re.sub(r'versionName "[^"]*"', 'versionName "0.7.3"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +47,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 18, versionName 0.7.2, signing from env, R8 shrink")
+print("android config applied: versionCode 19, versionName 0.7.3, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的类（岛/快捷方式/密钥插件
@@ -61,6 +61,7 @@ _KEEP_RULES = """
 -keep class com.hajiling.fitness.EarbudVoicePlugin { *; }
 -keep class com.hajiling.fitness.SecureSecretsPlugin { *; }
 -keep class com.hajiling.fitness.ExternalLinkPlugin { *; }
+-keep class com.hajiling.fitness.UpdateDownloadPlugin { *; }
 -keep class com.hajiling.fitness.MediaButtonReceiver { *; }
 -keep class com.hajiling.fitness.EarbudMediaService { *; }
 -keep class com.hajiling.fitness.IslandActionReceiver { *; }
@@ -147,6 +148,9 @@ _SECRETS_JAVA = (_NATIVE / "SecureSecretsPlugin.java").read_text()
 # 外部 App 直达插件：B站 scheme 跳转，未装回退网页
 _EXTERNAL_JAVA = (_NATIVE / "ExternalLinkPlugin.java").read_text()
 (_java_dir / "ExternalLinkPlugin.java").write_text(_EXTERNAL_JAVA.strip() + "\n")
+# 应用内更新下载插件：DownloadManager 后台下载 + 完成拉起安装器
+_UPDATE_DL_JAVA = (_NATIVE / "UpdateDownloadPlugin.java").read_text()
+(_java_dir / "UpdateDownloadPlugin.java").write_text(_UPDATE_DL_JAVA.strip() + "\n")
 for _extra in ("MediaButtonReceiver.java", "EarbudMediaService.java"):
     (_java_dir / _extra).write_text((_NATIVE / _extra).read_text().strip() + "\n")
 
@@ -170,6 +174,9 @@ if 'android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"' not in 
 if 'android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"' not in _mtext:
     _perms += ('<uses-permission android:name='
                '"android.permission.FOREGROUND_SERVICE_MICROPHONE" />\n    ')
+if "android.permission.REQUEST_INSTALL_PACKAGES" not in _mtext:
+    _perms += ('<uses-permission android:name='
+               '"android.permission.REQUEST_INSTALL_PACKAGES" />\n    ')
 if "android.speech.RecognitionService" not in _mtext:
     _queries = (
         "<queries>\n"
@@ -285,11 +292,13 @@ if _main.exists():
     _atext = _atext.replace("        registerPlugin(EarbudVoicePlugin.class);\n", "")
     _atext = _atext.replace("        registerPlugin(SecureSecretsPlugin.class);\n", "")
     _atext = _atext.replace("        registerPlugin(ExternalLinkPlugin.class);\n", "")
+    _atext = _atext.replace("        registerPlugin(UpdateDownloadPlugin.class);\n", "")
     _register = ("registerPlugin(IslandPlugin.class);\n"
                  "        registerPlugin(ShortcutPlugin.class);\n"
                  "        registerPlugin(EarbudVoicePlugin.class);\n"
                  "        registerPlugin(SecureSecretsPlugin.class);\n"
-                 "        registerPlugin(ExternalLinkPlugin.class);")
+                 "        registerPlugin(ExternalLinkPlugin.class);\n"
+                 "        registerPlugin(UpdateDownloadPlugin.class);")
     if "super.onCreate" in _atext:
         _atext = re.sub(
             r"(super\.onCreate\([^)]*\);)",

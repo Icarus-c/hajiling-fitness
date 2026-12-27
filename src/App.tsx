@@ -13,6 +13,9 @@ import { FoodSheet, UpdateAvailable, WeightSheet } from "./components/sheets";
 import { shortcutRoute } from "./core/shortcut";
 import { consumeShortcutTarget, onShortcut } from "./native/shortcut";
 import { autoCheckForUpdate } from "./core/update";
+import {
+  getUpdateDownloadStatus, loadPendingDownload, onUpdateDownloadComplete,
+} from "./native/updateDownload";
 import { migratePlaintextAiKeys } from "./native/secrets";
 import { FoodPage } from "./pages/Food";
 import { HomePage } from "./pages/Home";
@@ -201,6 +204,27 @@ function AutoUpdateCheck() {
     }, 4000);
     return () => window.clearTimeout(t);
   }, [showOnboarding, openSheet]);
+  return null;
+}
+
+/**
+ * 后台下载完成监听：弹层关了下载也继续，完成时弹回更新弹层拉起安装。
+ * 弹层开着时它自己轮询+自动安装，这里重复打开同一弹层无害（内容一致）。
+ */
+function UpdateDownloadWatcher() {
+  const { openSheet, toast } = useApp();
+  useEffect(() => onUpdateDownloadComplete((id) => {
+    const pending = loadPendingDownload();
+    if (!pending || pending.id !== id) return;
+    getUpdateDownloadStatus(id).then((s) => {
+      if (s.status === "success") {
+        toast(`v${pending.info.version} 下载完成`);
+        openSheet(<UpdateAvailable info={pending.info} />);
+      } else if (s.status === "failed") {
+        toast("更新下载失败，检查网络后重试");
+      }
+    }).catch(() => undefined);
+  }), [openSheet, toast]);
   return null;
 }
 
@@ -623,13 +647,14 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.7.2 · 数据只存在这台设备里
+          二十斤 v0.7.3 · 数据只存在这台设备里
         </footer>
       </div>
       <OnboardingGate />
       <ShortcutHandler />
       <EarbudHandler />
       <AutoUpdateCheck />
+      <UpdateDownloadWatcher />
       <HomeTour />
       <GlassTabBar />
       <RestTimer />

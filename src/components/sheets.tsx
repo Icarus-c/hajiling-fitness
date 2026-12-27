@@ -12,6 +12,12 @@ import { resolveProviderAiKey } from "../native/secrets";
 import {
   checkForUpdate, type UpdateCheckResult, type VersionInfo,
 } from "../core/update";
+import {
+  cancelUpdateDownload, clearPendingDownload, downloadPercent,
+  downloadProgressLabel, getUpdateDownloadStatus, installDownloadedUpdate,
+  isAndroidNative, loadPendingDownload, startUpdateDownload,
+  type DownloadStatus,
+} from "../native/updateDownload";
 
 export function FoodSheet() {
   const { addFood, toast } = useApp();
@@ -164,27 +170,160 @@ export function PlateSheet({ target: initialTarget }: { target: number }) {
   );
 }
 
-/** 有新版时的弹层内容（手动检查与启动自动检查共用）。 */
+/** 有新版时的弹层内容（手动检查与启动自动检查共用）。
+ * 原生环境应用内后台下载（DownloadManager）+ 进度 + 完成拉安装，不跳浏览器；
+ * 关弹层下载继续，通知栏有进度，重开弹层接上。网页预览回退浏览器下载。 */
 export function UpdateAvailable({ info }: { info: VersionInfo }) {
-  const { closeSheet } = useApp();
-  const open = (url: string) => {
-    window.open(url, "_blank", "noopener,noreferrer");
-    closeSheet();
+  const { closeSheet, toast } = useApp();
+  const native = isAndroidNative();
+  const [dlId, setDlId] = useState<number | null>(null);
+  const [status, setStatus] = useState<DownloadStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const autoInstallTried = useRef(false);
+
+  // 重开弹层时接上未完成的同版本下载
+  useEffect(() => {
+    if (!native) return;
+    const pending = loadPendingDownload();
+    if (pending && pending.info.version === info.version) setDlId(pending.id);
+  }, [native, info.version]);
+
+  // 轮询下载进度
+  useEffect(() => {
+    if (dlId === null) return;
+    let alive = true;
+    const poll = () => {
+      getUpdateDownloadStatus(dlId).then((s) => {
+        if (alive) setStatus(s);
+      }).catch(() => undefined);
+    };
+    poll();
+    const timer = window.setInterval(poll, 600);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [dlId]);
+
+  const install = async (id: number) => {
+    try {
+      const r = await installDownloadedUpdate(id);
+      if (r.needsPermission) {
+        toast("先在系统设置里允许二十斤安装应用，回来再点安装");
+      }
+    } catch {
+      toast("拉不起安装器，用下面浏览器下载试试");
+    }
   };
+
+  // 下载完成自动拉起安装（只试一次，失败留按钮手动点）
+  useEffect(() => {
+    if (status?.status === "success" && dlId !== null && !autoInstallTried.current) {
+      autoInstallTried.current = true;
+      void install(dlId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status?.status, dlId]);
+
+  const start = async (url: string) => {
+    if (!native) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      closeSheet();
+      return;
+    }
+    setBusy(true);
+    autoInstallTried.current = false;
+    try {
+      if (dlId !== null) await cancelUpdateDownload(dlId);
+      const id = await startUpdateDownload(info, url);
+      setStatus(null);
+      setDlId(id);
+      toast("后台下载中，关掉弹层也不停");
+    } catch {
+      toast("下载没启动起来，检查一下网络");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async () => {
+    if (dlId !== null) await cancelUpdateDownload(dlId);
+    setDlId(null);
+    setStatus(null);
+  };
+
+  const downloading = dlId !== null && status !== null
+    && status.status !== "success" && status.status !== "failed"
+    && status.status !== "none";
+  const pct = status ? downloadPercent(status.downloaded, status.total) : null;
+
   return (
     <>
       <h2 className="serif">有新版 v{info.version}</h2>
       <p className="muted">
-        当前版本 v{APP_VERSION}。下载后覆盖安装即可，同签名数据不丢。
+        当前版本 v{APP_VERSION}。{native
+          ? "应用内后台下载，下载完自动拉起安装，覆盖安装数据不丢。"
+          : "下载后覆盖安装即可，同签名数据不丢。"}
       </p>
       {info.notes && <p className="muted" style={{ whiteSpace: "pre-wrap" }}>{info.notes}</p>}
-      <button className="btn redbtn" onClick={() => open(info.apkUrl)}>下载更新</button>
-      {info.mirrorUrl && (
-        <button className="btn ghost" onClick={() => open(info.mirrorUrl!)}>
-          镜像下载（直链慢时用）
+      {dlId !== null && status && status.status !== "none" && (
+        <div style={{ margin: "10px 0" }}>
+          <div
+            role="progressbar"
+            aria-valuenow={pct ?? undefined}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            style={{
+              height: 8, border: "1.5px solid var(--ink)", borderRadius: 3,
+              background: "var(--card)", overflow: "hidden",
+            }}
+          >
+            <div style={{
+              height: "100%",
+              width: `${status.status === "success" ? 100 : pct ?? 8}%`,
+              background: "var(--red)",
+              transition: "width .4s ease",
+            }} />
+          </div>
+          <p className="muted mono" style={{ marginTop: 6 }}>
+            {downloadProgressLabel(status)}
+          </p>
+        </div>
+      )}
+      {status?.status === "success" && dlId !== null ? (
+        <>
+          <button className="btn redbtn" onClick={() => void install(dlId)}>
+            立即安装 v{info.version}
+          </button>
+          <button
+            className="btn ghost"
+            onClick={() => { clearPendingDownload(); setDlId(null); setStatus(null); }}
+          >
+            重新下载
+          </button>
+        </>
+      ) : downloading ? (
+        <button className="btn ghost" onClick={() => void cancel()}>取消下载</button>
+      ) : (
+        <>
+          <button className="btn redbtn" disabled={busy} onClick={() => void start(info.apkUrl)}>
+            {status?.status === "failed" ? "重新下载更新" : "下载更新"}
+          </button>
+          {info.mirrorUrl && (
+            <button className="btn ghost" disabled={busy} onClick={() => void start(info.mirrorUrl!)}>
+              镜像下载（直链慢时用）
+            </button>
+          )}
+        </>
+      )}
+      {native && (
+        <button
+          className="btn ghost"
+          onClick={() => window.open(info.apkUrl, "_blank", "noopener,noreferrer")}
+        >
+          浏览器下载（兜底）
         </button>
       )}
-      <button className="btn ghost" onClick={closeSheet}>稍后</button>
+      <button className="btn ghost" onClick={closeSheet}>
+        {downloading ? "后台继续下，关掉" : "稍后"}
+      </button>
     </>
   );
 }

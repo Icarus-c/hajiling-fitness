@@ -77,7 +77,7 @@ scripts/
                  npm run check = check.mjs + ESLint（react-hooks 两条核心规则，
                  Babel parser 解析 TS——typescript-eslint 暂不支持 TS7）
 version.json     更新清单（version/versionCode/notes/apkUrl），随代码推 main，
-                 App 经 jsDelivr 读取（raw.githubusercontent 兜底）
+                 App 经 raw.githubusercontent 读取（jsDelivr CDN 兜底）
 .github/workflows/build-apk.yml  CI：测试→构建→生成 android→注入→签名打包
 ```
 
@@ -167,9 +167,9 @@ JS 侧 `core/islandActions.ts` 三层防重复：队列内同 id 去重 →
 ## 应用内更新检查
 
 启动延迟 4 秒自动查（每天最多一次，prefs `lastUpdateCheck`），
-设置/附录可手动查。源顺序：jsDelivr CDN（国内通）→ raw.githubusercontent。
+设置/附录可手动查。源顺序：raw.githubusercontent（无缓存）→ jsDelivr CDN（国内通，有缓存延迟）。
 清单 `version.json` 校验：version 合法、apkUrl 必须 https。
-有新版弹层 → 系统浏览器打开 apkUrl 下载覆盖安装（同签名钥匙，数据保留）。
+有新版弹层 → 应用内后台下载（原生 UpdateDownloadPlugin，系统 DownloadManager，进度条+通知栏进度，关弹层继续）→ 完成自动拉起系统安装器覆盖安装（同签名钥匙，数据保留）；未知来源未授权先跳系统设置，浏览器下载仅作兜底按钮。
 
 ## 发版流程
 
@@ -236,6 +236,5 @@ JS 侧 `core/islandActions.ts` 三层防重复：队列内同 id 去重 →
 - 语音/耳机走原生 EarbudVoicePlugin（MediaSession 媒体键+Manifest MediaButtonReceiver+mediaPlayback|microphone 前台服务 MediaStyle 通知+静音 AudioTrack 真实播放四层接管、按键诊断落盘设置状态入口可查最近键码/时间/来源、只接播放/暂停键触发 SpeechRecognizer 离线优先识别、TextToSpeech 中文播报），Web Speech/MediaSession 兜底；分享走
   Web Share files，均为系统能力降级：不支持时明示，文字/下载兜底。
 
-- TODO 下一版：应用内下载更新包（原生 DownloadManager+进度+拉起安装），不跳浏览器；更新数据源 raw 优先防 jsDelivr 缓存旧版。
 - 返回键：App 内导航栈（core/navigation 纯逻辑）——本地弹层（展开卡/引导/向导/详情，useBackHandler 注册）→ sheet 栈 → 页面栈 → 兜底父页 → 首页双击退出（提示+2 秒窗）；原生 @capacitor/app backButton，网页 history 哨兵+popstate 同步。
 - TODO 12-28 Supabase+存储迁移做完且真机没问题后，重写使用教程。
