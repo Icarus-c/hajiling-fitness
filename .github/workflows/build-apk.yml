@@ -3,10 +3,16 @@ name: Build APK
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# 同一 ref 的运行串行化：慢的旧运行不许在新运行之后覆盖产物
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -37,8 +43,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
-        run: npm test
+      # CI 自检：构建 APK 前先跑 check（脚本校验 + lint）与全部测试，失败即停、不出包。
+      # TZ 固定 Asia/Shanghai，避免 runner 默认 UTC 导致日期相关测试与本地结果不一致。
+      - name: CI self-check (check + test)
+        env:
+          TZ: Asia/Shanghai
+        run: |
+          npm run check
+          npm test
 
       - name: Build web assets
         run: npm run build
@@ -92,13 +104,25 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      # 发布到 GitHub Release，应用内更新检查的下载链接指向这里
-      # （version.json 的 apkUrl = releases/download/v<version>/app-release.apk）
-      - name: Publish GitHub Release
-        if: steps.signing.outputs.signed == 'true'
+      # 发布到 GitHub Release：只由推送 v* tag 触发，日常 push main 只出
+      # artifact、不碰正式 Release（防同版本 APK 被反复覆盖）。
+      # 应用内更新下载链接 = releases/download/v<version>/app-release.apk。
+      # 发版动作：版本号对齐并递增 versionCode 后，打 tag v<version> 推送。
+      - name: Publish GitHub Release (tag only, never overwrite)
+        if: steps.signing.outputs.signed == 'true' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./version.json').version")
+          TAG="${GITHUB_REF_NAME}"
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::tag $TAG 与 version.json 版本 v$VERSION 不一致，拒绝发布"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG 已存在，拒绝覆盖已发布 APK；修 bug 请递增 versionCode 发新版"
+            exit 1
+          fi
           cp android/app/build/outputs/apk/release/*.apk app-release.apk
-          gh release create "v$VERSION" app-release.apk --title "二十斤 v$VERSION" --notes "自动发布" || gh release upload "v$VERSION" app-release.apk --clobber
+          sha256sum app-release.apk > SHA256SUMS.txt
+          gh release create "$TAG" app-release.apk SHA256SUMS.txt --title "二十斤 $TAG" --generate-notes
