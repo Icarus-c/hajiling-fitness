@@ -71,13 +71,31 @@ describe("P0-1 损坏账本隔离", () => {
 });
 
 describe("P0-2/3 发版防护与 versionCode 更新判断", () => {
-  it("workflow 只在 tag 发布、无 clobber、有 concurrency 与存在即拒", () => {
+  it("workflow push main 升版自动发版：无 tag 触发、未升版跳过、同版覆盖资产", () => {
     const y = read(".github/workflows/build-apk.yml");
-    expect(y).toContain('tags: ["v*"]');
-    expect(y).toContain("startsWith(github.ref, 'refs/tags/v')");
-    expect(y).not.toContain("--clobber");
-    expect(y).toContain("concurrency:");
+    // 触发：push main + 手动，不再靠手动打 tag
+    expect(y).toContain("branches: [main]");
+    expect(y).toContain("workflow_dispatch:");
+    expect(y).not.toContain('tags: ["v*"]');
+    expect(y).not.toContain("startsWith(github.ref, 'refs/tags/v')");
+    // 只在 main 且签名包才发
+    expect(y).toContain("github.ref == 'refs/heads/main'");
+    expect(y).toContain("steps.signing.outputs.signed == 'true'");
+    // 升版判定：与推送前 version.json 对比 version/versionCode；手动运行强制发
+    expect(y).toContain("github.event.before");
+    expect(y).toContain('OLD_VERSION');
+    expect(y).toContain('OLD_CODE');
+    expect(y).toContain('EVENT_NAME" = "workflow_dispatch"');
+    // 未升版且同版 Release 已有 APK → 跳过，日常 push 不覆盖正式包
+    expect(y).toContain('BUMPED" != "true"');
+    expect(y).toContain('HAS_APK" = "true"');
+    // 发版：不存在则 create（自动建 tag），已存在则 --clobber 覆盖资产
     expect(y).toContain("gh release view");
+    expect(y).toContain("gh release create");
+    expect(y).toContain('--target "$GITHUB_SHA"');
+    expect(y).toContain("gh release upload");
+    expect(y).toContain("--clobber");
+    expect(y).toContain("concurrency:");
     expect(y).toContain("SHA256SUMS.txt");
     expect(y).toContain("npm run check");
   });
