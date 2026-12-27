@@ -4,9 +4,10 @@ import { milestones, weeklySummary } from "./p2";
 import type { AppState, Session } from "./types";
 
 /**
- * 分享图四款（拍板定版）：每日 02 大字海报 / 周总结 05 网点拼贴 /
- * 月历 06 日历格 / 成就 08 印章集。数据层纯函数可测，绘制层 canvas 1080×1350。
- * 每日大字用内嵌马善政书法体子集（artFont.ts，绘制前 ensureArtFont 加载），
+ * 分享图四款统一 zine 底图图片风：共用十六张底图随机 + 半透纸色罩 + 数据叠加
+ * （每日无大字 / 周总结半透卡片与墨块 / 月历格子半透 / 成就印章叠底图）。
+ * 数据层纯函数可测，绘制层 canvas 1080×1350。
+ * 书法字用内嵌马善政子集（artFont.ts，绘制前 ensureArtFont 加载），
  * 加载失败回退楷体/行楷系统栈。
  */
 
@@ -163,53 +164,75 @@ function footer(ctx: Ctx, text: string) {
 }
 
 export const SHARE_BG_COUNT = 16;
+export const SHARE_WEEK_BG_COUNT = 53;
+export const SHARE_ACH_BG_COUNT = 50;
+/** 月历现有 10 张月图：1-9 月各一张，10 月复用秋图，11-12 月复用冬图。 */
+export const SHARE_MONTH_BG = [1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 10] as const;
 export function pickShareBgIndex(rand = Math.random): number {
   return Math.min(SHARE_BG_COUNT, Math.floor(rand() * SHARE_BG_COUNT) + 1);
 }
-/** 随机加载一张 zine 底图，失败返回 null 回退纯纸面。 */
-export function loadShareBg(index = pickShareBgIndex()): Promise<HTMLImageElement | null> {
+export function weekShareBgIndex(weekNo: number): number {
+  return ((Math.max(1, Math.floor(weekNo)) - 1) % SHARE_WEEK_BG_COUNT) + 1;
+}
+export function pickAchievementBgIndex(rand = Math.random): number {
+  return Math.min(SHARE_ACH_BG_COUNT, Math.floor(rand() * SHARE_ACH_BG_COUNT) + 1);
+}
+export function monthShareBgIndex(month: number): number {
+  return SHARE_MONTH_BG[Math.min(12, Math.max(1, Math.floor(month))) - 1];
+}
+export function shareBgPath(kind: ShareKind, state: AppState, now = new Date(), rand = Math.random): string {
+  if (kind === "weekly") return `share-week-${String(weekShareBgIndex(weeklyShareData(state, now).weekNo)).padStart(2, "0")}.jpg`;
+  if (kind === "monthly") return `share-month-${String(monthShareBgIndex(monthlyShareData(state, now).month)).padStart(2, "0")}.jpg`;
+  if (kind === "achievement") return `share-ach-${String(pickAchievementBgIndex(rand)).padStart(2, "0")}.jpg`;
+  return `share-bg-${pickShareBgIndex(rand)}.jpg`;
+}
+/** 加载一张 zine 底图（每日随机/周按序号/月按月/成就随机），失败返回 null 回退纯纸面。 */
+export function loadShareBg(path = `share-bg-${pickShareBgIndex()}.jpg`): Promise<HTMLImageElement | null> {
   if (typeof Image === "undefined") return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = `share-bg-${index}.jpg`;
+    img.src = path;
   });
 }
 
-export function drawDailyShare(ctx: Ctx, d: DailyShare, bg?: HTMLImageElement | null) {
+/** zine 底图 + 半透纸色罩：插画露出，数据区可读；无底图回退纯纸面。 */
+function zineBg(ctx: Ctx, bg: HTMLImageElement | null | undefined, veilFrom: number, startAlpha = 0) {
   paper(ctx);
   if (bg) {
     ctx.drawImage(bg, 0, 0, SHARE_W, SHARE_H);
-    // 下半数据区垫半透纸色，保证叠字可读又不盖插画
-    const g = ctx.createLinearGradient(0, 620, 0, SHARE_H);
-    g.addColorStop(0, "rgba(242,236,221,0)");
-    g.addColorStop(0.35, "rgba(242,236,221,.82)");
+    const g = ctx.createLinearGradient(0, veilFrom, 0, SHARE_H);
+    g.addColorStop(0, `rgba(242,236,221,${startAlpha})`);
+    g.addColorStop(0.3, "rgba(242,236,221,.82)");
     g.addColorStop(1, "rgba(242,236,221,.96)");
     ctx.fillStyle = g;
-    ctx.fillRect(0, 620, SHARE_W, SHARE_H - 620);
+    ctx.fillRect(0, veilFrom, SHARE_W, SHARE_H - veilFrom);
   }
   ctx.fillStyle = RED;
   ctx.fillRect(0, 0, SHARE_W, 26);
+}
+
+export function drawDailyShare(ctx: Ctx, d: DailyShare, bg?: HTMLImageElement | null) {
+  zineBg(ctx, bg, 520);
   ctx.textAlign = "left";
   if (d.empty) {
-    artText(ctx, "还没练", 90, 560, 300, INK);
+    artText(ctx, "还没练", 90, 460, 260, INK);
     ctx.fillStyle = MUTED;
     ctx.font = `40px ${SANS_FONT}`;
-    ctx.fillText("练完一场，这里就是你的大字海报。", 90, 680);
+    ctx.fillText("练完一场，这里就是你的打卡海报。", 90, 570);
     footer(ctx, "二十斤 FITNESS JOURNAL");
     return;
   }
-  artText(ctx, "练", 70, 720, 560, INK);
-  artText(ctx, "完", 640, 640, 330, RED);
+  // 无大字：底图插画完整露出，数据上移到下半区顶部
   ctx.fillStyle = INK;
   ctx.font = `900 46px ${SERIF_FONT}`;
-  ctx.fillText(`${d.routineName} · ${d.exerciseCount} 个动作 · ${d.setCount} 组`, 90, 820);
+  ctx.fillText(`${d.routineName} · ${d.exerciseCount} 个动作 · ${d.setCount} 组`, 90, 700);
   ctx.font = `34px ${SANS_FONT}`;
   ctx.fillStyle = MUTED;
-  ctx.fillText(d.date, 90, 872);
+  ctx.fillText(d.date, 90, 752);
   d.rows.forEach((r, i) => {
-    const y = 960 + i * 64;
+    const y = 840 + i * 64;
     if (y > SHARE_H - 170) return;
     ctx.fillStyle = MUTED;
     ctx.font = `38px ${SANS_FONT}`;
@@ -224,8 +247,8 @@ export function drawDailyShare(ctx: Ctx, d: DailyShare, bg?: HTMLImageElement | 
   footer(ctx, "二十斤 FITNESS JOURNAL");
 }
 
-export function drawWeeklyShare(ctx: Ctx, d: WeeklyShare) {
-  paper(ctx);
+export function drawWeeklyShare(ctx: Ctx, d: WeeklyShare, bg?: HTMLImageElement | null) {
+  zineBg(ctx, bg, 300);
   // 网点
   ctx.fillStyle = "rgba(217,72,31,.35)";
   for (let x = 640; x < SHARE_W - 40; x += 42) {
@@ -233,7 +256,7 @@ export function drawWeeklyShare(ctx: Ctx, d: WeeklyShare) {
       ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
     }
   }
-  ctx.fillStyle = CARD;
+  ctx.fillStyle = "rgba(250,245,233,.88)";
   ctx.fillRect(70, 90, 690, 430);
   ctx.strokeStyle = INK; ctx.lineWidth = 3;
   ctx.strokeRect(70, 90, 690, 430);
@@ -245,8 +268,8 @@ export function drawWeeklyShare(ctx: Ctx, d: WeeklyShare) {
   ctx.fillStyle = MUTED;
   ctx.font = `42px ${SANS_FONT}`;
   ctx.fillText(d.sessions > 0 ? `练了 ${d.sessions} 次 · 没偷懒` : "这周还没练", 130, 450);
-  // 墨块
-  ctx.fillStyle = INK;
+  // 半透墨块，底图插画隐约透出
+  ctx.fillStyle = "rgba(41,36,29,.9)";
   ctx.fillRect(180, 620, 830, 460);
   ctx.fillStyle = "#c9bda3";
   ctx.font = `40px ${SANS_FONT}`;
@@ -269,8 +292,8 @@ export function drawWeeklyShare(ctx: Ctx, d: WeeklyShare) {
   footer(ctx, "二十斤 · 健身手账");
 }
 
-export function drawMonthlyShare(ctx: Ctx, d: MonthlyShare) {
-  paper(ctx);
+export function drawMonthlyShare(ctx: Ctx, d: MonthlyShare, bg?: HTMLImageElement | null) {
+  zineBg(ctx, bg, 0, 0.55);
   ctx.textAlign = "left";
   ctx.fillStyle = INK;
   ctx.font = `900 92px ${SERIF_FONT}`;
@@ -297,7 +320,7 @@ export function drawMonthlyShare(ctx: Ctx, d: MonthlyShare) {
     const x = x0 + (idx % 7) * (cell + gap);
     const y = y0 + 30 + Math.floor(idx / 7) * (cell + gap);
     const trained = d.trainedDays.includes(day);
-    ctx.fillStyle = trained ? RED : CARD;
+    ctx.fillStyle = trained ? "rgba(217,72,31,.94)" : "rgba(250,245,233,.66)";
     ctx.strokeStyle = trained ? RED : LINE;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -319,8 +342,8 @@ export function drawMonthlyShare(ctx: Ctx, d: MonthlyShare) {
   ctx.fillText("红格子是练过的日子。", 90, by + 70);
 }
 
-export function drawAchievementShare(ctx: Ctx, d: AchievementShare) {
-  paper(ctx);
+export function drawAchievementShare(ctx: Ctx, d: AchievementShare, bg?: HTMLImageElement | null) {
+  zineBg(ctx, bg, 180, 0.5);
   ctx.textAlign = "left";
   artText(ctx, "成就印章", 90, 200, 120, INK);
   const cell = 240, gap = 90, x0 = 110, y0 = 320;
@@ -330,7 +353,7 @@ export function drawAchievementShare(ctx: Ctx, d: AchievementShare) {
     ctx.save();
     ctx.translate(x + cell / 2, y + cell / 2);
     if (s.unlocked) ctx.rotate(i % 2 ? 0.03 : -0.03);
-    ctx.fillStyle = s.unlocked ? RED : CARD;
+    ctx.fillStyle = s.unlocked ? "rgba(217,72,31,.95)" : "rgba(250,245,233,.62)";
     ctx.strokeStyle = s.unlocked ? RED : LINE;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -349,8 +372,8 @@ export type ShareKind = "daily" | "weekly" | "monthly" | "achievement";
 
 export function drawShare(ctx: Ctx, kind: ShareKind, state: AppState, now = new Date(), bg?: HTMLImageElement | null) {
   if (kind === "daily") drawDailyShare(ctx, dailyShareData(state), bg);
-  else if (kind === "weekly") drawWeeklyShare(ctx, weeklyShareData(state, now));
-  else if (kind === "monthly") drawMonthlyShare(ctx, monthlyShareData(state, now));
-  else drawAchievementShare(ctx, achievementShareData(state, now));
+  else if (kind === "weekly") drawWeeklyShare(ctx, weeklyShareData(state, now), bg);
+  else if (kind === "monthly") drawMonthlyShare(ctx, monthlyShareData(state, now), bg);
+  else drawAchievementShare(ctx, achievementShareData(state, now), bg);
 }
 

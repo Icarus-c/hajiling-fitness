@@ -6,7 +6,7 @@
 
 一本装进手机的纸质训练账本：计划、打卡、饮食、体重，一页页记清楚。
 
-![版本](https://img.shields.io/badge/版本-v0.7.1-d9481f)
+![版本](https://img.shields.io/badge/版本-v0.7.2-d9481f)
 ![平台](https://img.shields.io/badge/平台-Android-29241d)
 ![技术栈](https://img.shields.io/badge/Vite_·_React_·_TypeScript-29241d)
 ![测试](https://img.shields.io/badge/单元测试-470_项通过-d9481f)

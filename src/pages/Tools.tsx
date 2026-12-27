@@ -9,7 +9,7 @@ import {
 } from "../core/p2";
 import { todayStr } from "../core/seed";
 import { ensureArtFont } from "../core/artFont";
-import { drawShare, loadShareBg, SHARE_H, SHARE_W, type ShareKind } from "../core/shareImage";
+import { drawShare, loadShareBg, shareBgPath, SHARE_H, SHARE_W, type ShareKind } from "../core/shareImage";
 import type { CoachOutcome, ExerciseDef } from "../core/types";
 import { sharePng, speak } from "../native/voice";
 import { SmartAddCard } from "../components/SmartAdd";
@@ -379,7 +379,7 @@ function ShareCard() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     await ensureArtFont();
-    const bg = k === "daily" ? await loadShareBg() : null;
+    const bg = await loadShareBg(shareBgPath(k, state));
     canvas.width = SHARE_W; canvas.height = SHARE_H;
     drawShare(ctx, k, state, new Date(), bg);
     setReady(true);
@@ -404,7 +404,7 @@ function ShareCard() {
   return (
     <div className="card">
       <h3 className="serif">分享图</h3>
-      <p className="muted">四款定版样式，每日底图十六张 zine 随机，本机生成真实数据。先生成预览，再分享/保存。</p>
+      <p className="muted">每日十六张随机、周五十三张按周序号、月历按月、成就五十张随机，本机生成真实数据。先生成预览，再分享/保存。</p>
       <div className="chiprow">
         {tabs.map(([k, label]) => (
           <button key={k} className={`chip${kind === k ? " on" : ""}`} onClick={() => pick(k)}>{label}</button>

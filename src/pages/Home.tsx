@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { effectiveProteinTarget, isTrainingDay } from "../core/logic";
 import { dateKey, WEEK } from "../core/seed";
 import type { Routine } from "../core/types";
-import { CountUp, LedgerExercises } from "../components/bits";
+import { CountUp } from "../components/bits";
 import { FoodSheet, WeightSheet } from "../components/sheets";
 import { useBackHandler } from "../components/useBackHandler";
 import { useApp } from "../store";
@@ -328,7 +328,7 @@ function TrainingExpanded({ routine, isDay, onStart }: {
       </ul>
       <p className="suggest">{coachLine}</p>
       <button className="btn" onClick={onStart}>
-        {isDay ? "开始今日训练" : "提前开始这一练"}
+        {isDay ? "开始今日训练" : "开始下次训练"}
       </button>
     </div>
   );
@@ -665,10 +665,14 @@ export function HomePage() {
             <span className="mono muted">{state.settings.planMode === "rotation" ? "轮换制" : WEEK[next.weekday]}</span>
           </div>
           <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>{next.name}</h2>
-          <LedgerExercises routine={next} />
-          <p className="muted">打开就预填建议重量与次数，并写明理由。{w > 0 ? `首次按 ${formatWeight(w, unit)} 体重保守估算。` : "首次保守估算重量。"}</p>
+          <p className="muted" style={{ margin: "4px 0" }}>
+            {next.exercises.map((e) => e.name).join(" · ")}
+          </p>
+          <p className="muted">
+            {next.exercises.length} 个动作 · 共 {next.exercises.reduce((a, e) => a + e.sets, 0)} 组，点卡片看完整清单与建议重量。
+          </p>
           <button className="btn" onClick={() => startWorkout(next.id)}>
-            {isDay ? "开始今日训练" : "提前开始这一练"}
+            {isDay ? "开始今日训练" : "开始下次训练"}
           </button>
         </ExpandableCard>
       )}
@@ -681,7 +685,7 @@ export function HomePage() {
             </span>
           )}
         </div>
-        <div className="serif" style={{ fontSize: 56, fontWeight: 900, lineHeight: 1.15 }}>
+        <div className="serif" style={{ fontSize: 42, fontWeight: 900, lineHeight: 1.15 }}>
           <CountUp value={convertWeight(w, unit)} decimals={1} />
           <small style={{ fontSize: 18 }}> {unitLabel(unit)}</small>
         </div>

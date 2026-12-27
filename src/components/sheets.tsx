@@ -220,7 +220,7 @@ export function UpdateSheet() {
   );
 }
 
-/** 加号快捷记录层：只留高频四项（体重/一餐/训练/语音智能添加）。
+/** 加号快捷记录层：只留高频四项（体重/一餐/训练/语音记动作）。
  * 导入数据在设置 · 数据，杠铃片在附录工具，附录入口在计划页右上角。 */
 export function QuickLogSheet() {
   const {
@@ -247,15 +247,15 @@ export function QuickLogSheet() {
           <div className="t serif">记一餐</div>
           <div className="s">今日蛋白质 {proteinToday}{effectiveProteinTarget(state) > 0 ? ` / ${effectiveProteinTarget(state)}` : ""} g</div>
         </button>
-        <button className="tile" onClick={() => { closeSheet(); if (next) startWorkout(next.id); else go("plan"); }}>
+        <button className="tile" onClick={() => { closeSheet(); if (state.active) go("train"); else if (next) startWorkout(next.id); else go("plan"); }}>
           <svg className="ic-red" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11" /></svg>
-          <div className="t serif">开始训练</div>
+          <div className="t serif">{state.active ? "继续训练" : next && next.weekday === dow ? "开始今日训练" : "开始下次训练"}</div>
           <div className="s">{next ? `${when} · ${next.name}` : "先去选一套计划"}</div>
         </button>
         <button className="tile" onClick={() => openSheet(<SmartAddCard inSheet />)}>
           <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>
-          <div className="t serif">语音智能添加</div>
-          <div className="s">说一句话记动作，如「卧推三组五次八十公斤」</div>
+          <div className="t serif">语音记动作</div>
+          <div className="s">说一句，如「卧推三组五次八十公斤」</div>
         </button>
       </div>
     </>

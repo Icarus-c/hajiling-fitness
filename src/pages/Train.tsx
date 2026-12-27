@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { alternativesFor, nextRoutineForState, type AlternativeOption } from "../core/p2";
 import { effectiveProteinTarget, epley1RM, latestWeightOf, suggest } from "../core/logic";
-import { WEEK } from "../core/seed";
+import { dateKey, WEEK } from "../core/seed";
 import type { ActiveEntry } from "../core/types";
-import { LedgerExercises } from "../components/bits";
 import { PlateSheet } from "../components/sheets";
 import { useApp } from "../store";
 import { loadPrefs } from "../core/prefs";
@@ -311,11 +310,25 @@ export function TrainPage() {
         </div>
       );
     }
-    const advice = coachReport(state).advice.slice(0, 2);
+    const advice = coachReport(state).advice.slice(0, 1);
+    const proteinRecordedToday = state.food.some((f) => f.date === dateKey(new Date()));
     const pTarget = effectiveProteinTarget(state);
     const proteinLeft = Math.max(0, pTarget - proteinToday);
     return (
       <div className="trainpre">
+      <div className="card trainstart">
+        <span className="tag">下一次 · {state.settings.planMode === "rotation" ? "轮换制" : WEEK[next.weekday]}</span>
+        <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>{next.name}</h2>
+        <p className="muted" style={{ margin: "4px 0" }}>
+          {next.exercises.map((e) => e.name).join(" · ")}
+        </p>
+        <p className="muted">
+          {next.exercises.length} 个动作 · 共 {next.exercises.reduce((a, e) => a + e.sets, 0)} 组。建议重量与理由开练后逐个显示。
+        </p>
+        <button className="btn" onClick={() => startWorkout(next.id)}>开始下次训练</button>
+        <div style={{ height: 10 }} />
+        <button className="btn ghost" onClick={() => go("plan")}>换一套计划</button>
+      </div>
       <div className="card coachnote">
         <div className="coachnote-head">
           <span className="seal fill">练</span>
@@ -326,20 +339,12 @@ export function TrainPage() {
           {advice.map((t) => <li key={t}>{t}</li>)}
           <li>{pTarget === 0
             ? "记一次体重，蛋白质目标会自动算出来。"
-            : proteinLeft > 0
-              ? `今天蛋白质还差 ${proteinLeft}g，练完补一餐，把账记上。`
-              : "今天蛋白质已达标，练完正常吃一餐就行。"}</li>
+            : !proteinRecordedToday
+              ? `今天还没记蛋白质（目标 ${pTarget}g）——没记不等于没吃，练完记一餐就行。`
+              : proteinLeft > 0
+                ? `今天已记蛋白质 ${proteinToday}g，还差 ${proteinLeft}g，练完补一餐。`
+                : "今天蛋白质已达标，练完正常吃一餐就行。"}</li>
         </ul>
-      </div>
-      <div className="card trainstart">
-        <div className="cheer">冲冲冲！💪</div>
-        <span className="tag">下一次 · {state.settings.planMode === "rotation" ? "轮换制" : WEEK[next.weekday]}</span>
-        <h2 className="serif" style={{ marginTop: 8, fontSize: 24 }}>{next.name}</h2>
-        <LedgerExercises routine={next} />
-        <p className="muted">建议重量与理由会在开练后逐个动作显示。</p>
-        <button className="btn" onClick={() => startWorkout(next.id)}>开始这一练</button>
-        <div style={{ height: 10 }} />
-        <button className="btn ghost" onClick={() => go("plan")}>换一套计划</button>
       </div>
       </div>
     );

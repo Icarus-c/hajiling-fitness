@@ -7,8 +7,8 @@ describe("快捷记录与附录入口", () => {
   const sheets = read("src/components/sheets.tsx");
   const quick = sheets.slice(sheets.indexOf("export function QuickLogSheet"));
 
-  it("快捷记录只留体重/一餐/训练/语音智能添加四项", () => {
-    for (const label of ["记体重", "记一餐", "开始训练", "语音智能添加"]) {
+  it("快捷记录只留体重/一餐/训练/语音记动作四项", () => {
+    for (const label of ["记体重", "记一餐", "开始下次训练", "继续训练", "语音记动作"]) {
       expect(quick).toContain(label);
     }
     expect(quick).toContain("<SmartAddCard inSheet />");
@@ -37,7 +37,7 @@ describe("快捷记录与附录入口", () => {
     const tutorial = read("src/pages/Tutorial.tsx");
     expect(tutorial).toContain("计划页右上角「附录 · 更多」");
     expect(tutorial).toContain("导入数据在设置 · 数据");
-    expect(read("src/components/Tour.tsx")).toContain("语音智能添加都在这");
+    expect(read("src/components/Tour.tsx")).toContain("语音记动作都在这");
     expect(read("src/components/Tour.tsx")).not.toContain("导入都在这");
   });
 });

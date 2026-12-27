@@ -9,6 +9,7 @@ import { useBackHandler } from "../components/useBackHandler";
 export function PlanPage() {
   const { state, selectedRoutine, setSelectedRoutine, startWorkout, openSheet } = useApp();
   const [showTemplates, setShowTemplates] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   useBackHandler(showTemplates, () => { setShowTemplates(false); return true; });
   const next = nextRoutineForState(state, new Date());
   const selected = selectedRoutine ?? next?.id;
@@ -51,11 +52,12 @@ export function PlanPage() {
         </>
       ) : state.routines.map((r) => {
         const sel = r.id === selected;
+        const expanded = expandedId === null ? r.id === next?.id : expandedId === r.id;
         return (
           <div
             key={r.id}
             className={`card routine${sel ? " selected" : ""}`}
-            onClick={() => setSelectedRoutine(r.id)}
+            onClick={() => { setSelectedRoutine(r.id); setExpandedId(expanded ? "" : r.id); }}
           >
             <div className="row between">
               <div className="row">
@@ -71,9 +73,17 @@ export function PlanPage() {
               </div>
               <span className="seal serif">{WEEK[r.weekday].slice(1)}</span>
             </div>
-            <div style={{ borderTop: "3px double currentColor", marginTop: 10 }} />
-            <LedgerExercises routine={r} />
-            {sel && (
+            {expanded ? (
+              <>
+                <div style={{ borderTop: "3px double currentColor", marginTop: 10 }} />
+                <LedgerExercises routine={r} />
+              </>
+            ) : (
+              <p className="muted" style={{ margin: "8px 0 0" }}>
+                {r.exercises.map((e) => e.name).join(" · ")}（点开看清单）
+              </p>
+            )}
+            {sel && expanded && (
               <div style={{ marginTop: 12 }}>
                 <button
                   className="btn redbtn"
