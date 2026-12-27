@@ -14,11 +14,14 @@
 .musclelist{list-style:none;margin:0;padding:0}
 .musclelist li{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px dotted var(--line)}
 .musclelist li:last-child{border-bottom:none}
-.musclename{flex:none;width:86px;font-size:14px}
-.musclebar{position:relative;flex:1;height:10px;border-radius:999px;background:var(--dim-bg);opacity:.9}
+.musclename{flex:none;width:78px;font-size:14px;white-space:nowrap}
+.musclebar{position:relative;flex:1;min-width:36px;height:10px;border-radius:999px;background:var(--dim-bg);opacity:.9}
 .muscleband{position:absolute;top:0;bottom:0;border-radius:999px;background:color-mix(in srgb,var(--red) 34%,var(--dim-bg))}
 .musclemark{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}
-.musclecount{flex:none;width:76px;text-align:right;font-size:13px;color:var(--muted)}
+/* 组数含斜杠区间（0 / 10-20）：去掉 .mono 字距并禁止折行，
+   否则窄屏上「20」会被挤到第二行（真机截图）。 */
+.musclecount{flex:none;width:72px;text-align:right;font-size:13px;color:var(--muted);
+  letter-spacing:0;white-space:nowrap}
 .musclemore{display:block;margin:8px auto 0;background:none;border:none;font:inherit;color:var(--red);cursor:pointer;padding:6px 14px}
 .musclelegend2{font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .musclebandkey{display:inline-block;width:18px;height:10px;border-radius:999px;background:color-mix(in srgb,var(--red) 34%,var(--dim-bg))}

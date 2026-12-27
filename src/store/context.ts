@@ -9,7 +9,8 @@ export interface AppContextValue {
   /** 通用账本更新（P2 工具页/计划编辑/历史编辑用，走同一增量更新+防抖写盘） */
   updateState: (mutate: (draft: AppState) => void) => void;
   page: Page;
-  go: (p: Page) => void;
+  /** 跳转到页面；给 parent 时把返回栈重置为该父页（如快捷入口固定回首页）。 */
+  go: (p: Page, parent?: Page) => void;
   /** App 内返回：本地弹层→sheet→页面栈→父页→双击退出。返回是否已消费。 */
   goBack: () => boolean;
   /**

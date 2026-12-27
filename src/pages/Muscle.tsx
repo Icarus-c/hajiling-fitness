@@ -371,7 +371,7 @@ export function MusclePage() {
                 <span className="mdweakgap mono">
                   {r.label} · {r.daysSince === 0 ? "今天" : `${r.daysSince} 天前`} · 上次 {r.lastSets} 组
                 </span>
-                <span className="mdweaksug">{r.lastDate}</span>
+                <span className="mdweaksug mdweakdate mono">{r.lastDate}</span>
               </button>
             </li>
           ))}

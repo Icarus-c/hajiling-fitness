@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   doneContributions, emptyCounts, heatLevel, muscleDetail,
@@ -158,5 +159,26 @@ describe("弱项提示 weakMuscles", () => {
     for (const id of Object.keys(full) as (keyof typeof full)[]) full[id] = 20;
     full.other = 0;
     expect(weakMuscles(full)).toEqual([]);
+  });
+});
+
+describe("肌肉页窄屏排版（真机截图回归）", () => {
+  const read = (path: string) =>
+    readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+
+  it("恢复状态等中文详情值不吃 mono 字距、不 nowrap 溢出", () => {
+    const css = read("src/styles/10-muscle-detail.css");
+    expect(css).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
+    expect(css).toMatch(/\.mdstat b\{[^}]*letter-spacing:0/);
+    expect(css).toMatch(/\.mdstat b\{[^}]*overflow-wrap:anywhere/);
+    expect(css).not.toMatch(/\.mdstat b\{[^}]*white-space:nowrap/);
+    expect(css).toMatch(/\.mdweakgap\{[^}]*letter-spacing:0/);
+  });
+
+  it("每肌群组数区间不折行（0 / 10-20 不拆第二行）", () => {
+    const css = read("src/styles/08-appendix.css");
+    expect(css).toMatch(/\.musclecount\{[^}]*letter-spacing:0/);
+    expect(css).toMatch(/\.musclecount\{[^}]*white-space:nowrap/);
+    expect(css).toMatch(/\.musclebar\{[^}]*min-width:36px/);
   });
 });

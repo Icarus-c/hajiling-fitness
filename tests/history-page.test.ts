@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { pushNavStack } from "../src/core/navigation";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -23,6 +24,20 @@ describe("历史记录入口与独立页", () => {
     expect(history).toContain("查看更多");
     expect(app).toContain('page === "history" && <HistoryPage />');
     expect(app).toContain('history: "历史记录"');
+  });
+
+  it("首页看全部历史直达历史页，返回回首页（不绕设置）", () => {
+    const home = read("src/pages/Home.tsx");
+    expect(home).toContain(
+      '<button className="btn ghost" onClick={() => go("history")}>看全部历史</button>',
+    );
+    expect(home).not.toContain(
+      '<button className="btn ghost" onClick={() => go("settings")}>看全部历史</button>',
+    );
+    // go() 把来源页压栈：首页→历史，返回键/顶部返回都回首页；
+    // 设置→历史同理回设置，来源决定去向。
+    expect(pushNavStack([], "home", "history")).toEqual(["home"]);
+    expect(pushNavStack(["home"], "settings", "history")).toEqual(["home", "settings"]);
   });
 
   it("栈空兜底返回设置", () => {

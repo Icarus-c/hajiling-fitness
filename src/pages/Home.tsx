@@ -761,7 +761,7 @@ export function HomePage() {
               (a, e) => a + e.sets.filter((x) => x.done && !x.warmup).length, 0,
             )} 组
           </p>
-          <button className="btn ghost" onClick={() => go("settings")}>看全部历史</button>
+          <button className="btn ghost" onClick={() => go("history")}>看全部历史</button>
         </ExpandableCard>
       )}
     </>

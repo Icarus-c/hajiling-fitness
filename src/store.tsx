@@ -126,10 +126,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.history.pushState({ hajilingDepth: historyDepthRef.current }, "");
   }, [isNative]);
 
-  const go = useCallback((p: Page) => {
+  const go = useCallback((p: Page, parent?: Page) => {
     setSheetStack([]);
-    if (p !== pageRef.current) {
+    if (parent && p !== parent) {
+      // 指定父页的直达入口（如快捷记录底部两项）不继承当前来源，返回固定回父页。
+      navStackRef.current = [parent];
+    } else if (p !== pageRef.current) {
       navStackRef.current = pushNavStack(navStackRef.current, pageRef.current, p);
+    }
+    if (p !== pageRef.current) {
       pageRef.current = p;
       setPage(p);
       pushHistory();

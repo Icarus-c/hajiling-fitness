@@ -361,7 +361,8 @@ export function UpdateSheet() {
   );
 }
 
-/** 加号快捷记录层：只留高频四项（体重/一餐/训练/语音记动作）。
+/** 加号快捷记录层：高频四项（体重/一餐/训练/语音记动作）+ 底部两横常用入口
+ * （数据分析/肌肉量统计，直达且返回固定回首页）。
  * 导入数据在设置 · 数据，杠铃片在附录工具，附录入口在计划页右上角。 */
 export function QuickLogSheet() {
   const {
@@ -397,6 +398,18 @@ export function QuickLogSheet() {
           <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>
           <div className="t serif">语音记动作</div>
           <div className="s">说一句，如「卧推三组五次八十公斤」</div>
+        </button>
+      </div>
+      <div className="quicklinks">
+        <button className="quicklink" onClick={() => go("stats", "home")}>
+          <span className="t serif">数据分析</span>
+          <span className="s">容量趋势 · PR</span>
+          <span className="arrow" aria-hidden="true">→</span>
+        </button>
+        <button className="quicklink" onClick={() => go("muscle", "home")}>
+          <span className="t serif">肌肉量统计</span>
+          <span className="s">肌肉图 · 周组数</span>
+          <span className="arrow" aria-hidden="true">→</span>
         </button>
       </div>
     </>

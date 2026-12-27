@@ -17,11 +17,14 @@ html[data-theme="dark"] .mdmapwrap path[data-muscle]:hover{filter:brightness(1.1
 .mdstatus{flex:none;font-size:12px;font-weight:700;color:var(--red);
   border:1px solid var(--red);border-radius:999px;padding:2px 9px;
   background:rgb(var(--rgb-red) / .06)}
-.mdstats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mdstats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .mdstat{border:1px solid var(--line);border-radius:3px;background:var(--field);
-  padding:9px 11px;display:flex;flex-direction:column;gap:3px;min-width:0}
+  padding:9px 11px;display:flex;flex-direction:column;gap:3px;min-width:0;overflow:hidden}
 .mdstat span{font-size:12px;color:var(--muted)}
-.mdstat b{font-size:16px;color:var(--ink);white-space:nowrap}
+/* 详情值含中文（恢复中/还差 N 组），不能吃 .mono 的 .14em 字距，
+   也不能 nowrap——窄屏上会把整格撑出卡片（真机截图溢出）。 */
+.mdstat b{font-size:16px;line-height:1.4;color:var(--ink);letter-spacing:0;
+  overflow-wrap:anywhere}
 .mdcontribtitle{margin:14px 0 6px;font-size:14px}
 .mdcontribtitle .muted{font-weight:400;font-size:12px;margin-left:4px}
 .mdcontrib{list-style:none;margin:0;padding:0}
@@ -34,10 +37,10 @@ html[data-theme="dark"] .mdmapwrap path[data-muscle]:hover{filter:brightness(1.1
   background:var(--dim-bg);overflow:hidden}
 .mdcontribbar i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;
   background:var(--red);transition:width .5s cubic-bezier(.22,1,.36,1)}
-.mdcontribsets{flex:none;width:52px;text-align:right;font-size:13px;color:var(--muted)}
+.mdcontribsets{flex:none;width:52px;text-align:right;font-size:13px;color:var(--muted);letter-spacing:0}
 
 /* ===== 每肌群列表（整行可点） ===== */
-.mdrowbtn{display:flex;align-items:center;gap:12px;flex:1;min-width:0;
+.mdrowbtn{display:flex;align-items:center;gap:8px;flex:1;min-width:0;width:100%;
   background:none;border:none;font:inherit;color:var(--ink);cursor:pointer;
   padding:2px 4px;margin:-2px -4px;border-radius:3px;text-align:left}
 .mdrowbtn:hover{background:rgb(var(--rgb-red) / .05)}
@@ -61,7 +64,7 @@ html[data-theme="dark"] .mdmapwrap path[data-muscle]:hover{filter:brightness(1.1
 .mdcomprow.mdselected{background:rgb(var(--rgb-red) / .09);
   box-shadow:inset 2px 0 0 var(--red)}
 .mdcompname{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mdcompnum{text-align:right;font-size:13px;color:var(--muted)}
+.mdcompnum{text-align:right;font-size:13px;color:var(--muted);letter-spacing:0}
 .mdcompbar{position:relative;height:10px;border-radius:999px;background:var(--dim-bg)}
 .mdcompbar::before{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;
   width:1.5px;margin-left:-.75px;background:var(--muted);opacity:.75}
@@ -69,7 +72,7 @@ html[data-theme="dark"] .mdmapwrap path[data-muscle]:hover{filter:brightness(1.1
   transition:left .5s cubic-bezier(.22,1,.36,1),width .5s cubic-bezier(.22,1,.36,1)}
 .mdcompfill.mdpos{background:var(--red)}
 .mdcompfill.mdneg{background:color-mix(in srgb,var(--ink) 42%,var(--dim-bg))}
-.mdcompdelta{text-align:right;font-size:13px;font-weight:700;color:var(--muted)}
+.mdcompdelta{text-align:right;font-size:13px;font-weight:700;color:var(--muted);letter-spacing:0}
 .mdcompdelta.mdpos{color:var(--red)}
 .mdcompdelta.mdneg{color:var(--dim-ink)}
 
@@ -81,9 +84,11 @@ html[data-theme="dark"] .mdmapwrap path[data-muscle]:hover{filter:brightness(1.1
 .mdweakrow:hover{background:rgb(var(--rgb-red) / .05)}
 .mdweakrow.mdselected{background:rgb(var(--rgb-red) / .09);
   box-shadow:inset 2px 0 0 var(--red)}
-.mdweakname{flex:none;width:82px;font-size:14px;font-weight:700}
-.mdweakgap{flex:none;font-size:13px;color:var(--red);font-weight:700}
-.mdweaksug{flex:1;min-width:140px;font-size:13px;color:var(--muted)}
+.mdweakname{flex:none;width:78px;font-size:14px;font-weight:700;white-space:nowrap}
+.mdweakgap{flex:1;min-width:0;font-size:13px;line-height:1.45;color:var(--red);
+  font-weight:700;letter-spacing:0;overflow-wrap:anywhere}
+.mdweaksug{flex:1;min-width:140px;font-size:13px;line-height:1.45;color:var(--muted)}
+.mdweakdate{flex:none;min-width:0;white-space:nowrap;letter-spacing:0}
 .mdweakok{font-size:14px;color:var(--ink);border:1px dashed rgb(var(--rgb-red) / .5);
   background:rgb(var(--rgb-red) / .06);border-radius:3px;padding:10px 12px;margin:8px 0 0}
 
