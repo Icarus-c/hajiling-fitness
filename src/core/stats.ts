@@ -1,5 +1,5 @@
 import { epley1RM } from "./logic";
-import { MUSCLES, muscleOfExercise, weekRange, type MuscleId } from "./muscle";
+import { MUSCLES, resolveMuscle, weekRange, type MuscleId } from "./muscle";
 import type { Session } from "./types";
 import { ymd } from "./format";
 
@@ -150,7 +150,7 @@ export function muscleShare(
   let totalSets = 0;
   for (const s of inRange) {
     for (const { entry } of workSets(s)) {
-      const id = muscleOfExercise(entry.name);
+      const id = resolveMuscle(entry);
       counts.set(id, (counts.get(id) ?? 0) + 1);
       totalSets++;
     }
@@ -397,25 +397,30 @@ export function isRecentDate(date: string, today = new Date(), days = 30): boole
 /** 每动作 PR：历史最大重量与估算 1RM（及达成日期），按最近达成排序。 */
 export function prList(sessions: Session[], today = new Date()): PRRecord[] {
   const map = new Map<string, PRRecord>();
-  const sorted = sessions.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = sessions.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   for (const s of sorted) {
     for (const e of s.entries) {
       for (const x of e.sets) {
         if (!x.done || x.warmup) continue;
         const w = +x.weight || 0;
         if (w <= 0) continue;
-        const muscle = muscleOfExercise(e.name);
-        const cur = map.get(e.name) ?? {
+        const muscle = resolveMuscle(e);
+        // 身份键用 exId：改名不分裂 PR 榜；旧记录无 exId 才回退名称
+        const key = e.exId || e.name;
+        const cur = map.get(key) ?? {
           name: e.name, maxWeight: 0, maxWeightDate: s.date,
           bestE1RM: 0, bestE1RMDate: s.date,
           muscle,
           muscleName: MUSCLES.find((m) => m.id === muscle)?.name ?? "其他",
           recent: false,
         };
+        cur.name = e.name; // 显示名跟最新一次记录走
+        cur.muscle = muscle;
+        cur.muscleName = MUSCLES.find((m) => m.id === muscle)?.name ?? "其他";
         if (w > cur.maxWeight) { cur.maxWeight = w; cur.maxWeightDate = s.date; }
         const e1 = epley1RM(w, +x.reps);
         if (e1 > cur.bestE1RM) { cur.bestE1RM = e1; cur.bestE1RMDate = s.date; }
-        map.set(e.name, cur);
+        map.set(key, cur);
       }
     }
   }

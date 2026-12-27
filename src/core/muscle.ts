@@ -79,6 +79,13 @@ const RULES: [RegExp, MuscleId][] = [
   [/腿/, "quads"],
 ];
 
+/** 优先读记录里保存的真实肌群字段，缺失/非法才按名称推断。 */
+export function resolveMuscle(e: { name: string; muscle?: string }): MuscleId {
+  return e.muscle && e.muscle in MUSCLE_BY_ID
+    ? (e.muscle as MuscleId)
+    : muscleOfExercise(e.name);
+}
+
 export function muscleOfExercise(name: string): MuscleId {
   const n = (name || "").trim();
   for (const [re, id] of RULES) if (re.test(n)) return id;
@@ -109,7 +116,7 @@ export function doneCounts(sessions: Session[], range: { start: string; end: str
     if (s.date < range.start || s.date > range.end) continue;
     for (const e of s.entries) {
       const done = e.sets.filter((x) => x.done && !x.warmup).length;
-      if (done > 0) counts[muscleOfExercise(e.name)] += done;
+      if (done > 0) counts[resolveMuscle(e)] += done;
     }
   }
   return counts;
@@ -120,7 +127,7 @@ export function plannedCounts(routines: Routine[]): MuscleCounts {
   const counts = emptyCounts();
   for (const r of routines) {
     for (const e of r.exercises) {
-      counts[muscleOfExercise(e.name)] += Math.max(0, e.sets || 0);
+      counts[resolveMuscle(e)] += Math.max(0, e.sets || 0);
     }
   }
   return counts;
@@ -223,7 +230,7 @@ export function doneContributions(
   for (const s of sessions) {
     if (s.date < range.start || s.date > range.end) continue;
     for (const e of s.entries) {
-      if (muscleOfExercise(e.name) !== id) continue;
+      if (resolveMuscle(e) !== id) continue;
       const done = e.sets.filter((x) => x.done && !x.warmup).length;
       if (done > 0) map.set(e.name, (map.get(e.name) ?? 0) + done);
     }
@@ -236,7 +243,7 @@ export function plannedContributions(routines: Routine[], id: MuscleId): Exercis
   const map = new Map<string, number>();
   for (const r of routines) {
     for (const e of r.exercises) {
-      if (muscleOfExercise(e.name) !== id) continue;
+      if (resolveMuscle(e) !== id) continue;
       const sets = Math.max(0, e.sets || 0);
       if (sets > 0) map.set(e.name, (map.get(e.name) ?? 0) + sets);
     }

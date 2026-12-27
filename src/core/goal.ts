@@ -39,3 +39,44 @@ export function goalSourceHint(state: AppState): string {
   const inf = inferredGoal(state);
   return inf ? `未手动设定，按目标体重推断为${GOAL_LABEL[inf]}` : "记体重并设目标体重后自动推断，也可直接选";
 }
+
+export interface WeightProgress {
+  /** 距目标绝对差 kg（保留 1 位）；无目标/无体重为 null */
+  gapKg: number | null;
+  /** 按方向判定是否达标：增肌 w>=目标、减脂 w<=目标、维持 |差|<=0.5 */
+  reached: boolean;
+  /** 进度条百分比 0–100：按起始→目标走过的比例（增减对称） */
+  pct: number;
+}
+
+/**
+ * 体重目标进度（增肌/减脂/维持统一口径）。
+ * 旧算法 w/目标 + max(0,目标-w) 对减脂恒满格、恒「还差 0/已达标」，已废弃。
+ * start 为最早称重；缺失或与目标相同（没法算比例）时未达标记 0%、达标记 100%。
+ */
+export function weightProgress(input: {
+  current: number;
+  target: number;
+  start?: number;
+  goal?: GoalType | null;
+}): WeightProgress {
+  const { current: w, target: tw } = input;
+  if (!(w > 0) || !(tw > 0)) return { gapKg: null, reached: false, pct: 0 };
+  const gapKg = Math.round(Math.abs(tw - w) * 10) / 10;
+  const goal = input.goal
+    ?? (Math.abs(tw - w) <= 0.5 ? "maintain" : tw > w ? "gain" : "lose");
+  const reached = goal === "maintain"
+    ? Math.abs(w - tw) <= 0.5
+    : goal === "lose" ? w <= tw : w >= tw;
+  if (reached) return { gapKg, reached, pct: 100 };
+  const start = input.start && input.start > 0 ? input.start : w;
+  if (goal === "maintain" || start === tw) {
+    // 维持看离目标带多远：差 5kg 记 0，线性靠近
+    const pct = goal === "maintain"
+      ? Math.max(0, Math.min(99, Math.round(100 - (gapKg / 5) * 100)))
+      : 0;
+    return { gapKg, reached, pct };
+  }
+  const pct = Math.max(0, Math.min(99, Math.round(((w - start) / (tw - start)) * 100)));
+  return { gapKg, reached, pct };
+}

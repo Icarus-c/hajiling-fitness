@@ -6,7 +6,7 @@
  * 原生环境走 CapacitorHttp（绕 WebView CORS），网页预览走 fetch。
  */
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
-import { APP_VERSION, todayStr } from "./seed";
+import { APP_VERSION, APP_VERSION_CODE, todayStr } from "./seed";
 import { loadPrefs, updatePrefs } from "./prefs";
 
 export const UPDATE_URLS = [
@@ -70,8 +70,20 @@ export function parseVersionManifest(data: unknown): VersionInfo | null {
   return info;
 }
 
-/** 远端版本是否比当前新（只比 version，versionCode 仅作记录）。 */
-export function isNewerVersion(info: VersionInfo, current = APP_VERSION): boolean {
+/**
+ * 远端版本是否比当前新：versionCode 参与判断且优先于 version 字符串。
+ * 同版本号但 versionCode 更大（只递增 build 的 hotfix）也算新版；
+ * version 更高但 versionCode 不大于当前（清单写错/包没同步）不提示，
+ * 免得装完还是旧 build、第二天继续弹窗。远端没给 versionCode 时回退比 version。
+ */
+export function isNewerVersion(
+  info: VersionInfo,
+  current = APP_VERSION,
+  currentCode = APP_VERSION_CODE,
+): boolean {
+  if (info.versionCode > 0 && currentCode > 0) {
+    return info.versionCode > currentCode;
+  }
   const c = compareVersions(info.version, current);
   return c !== null && c > 0;
 }

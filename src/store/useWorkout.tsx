@@ -7,7 +7,7 @@ import { todayStr } from "../core/seed";
 import {
   applyToggleSet, buildActiveWorkout, collectPRs, doneSetCount,
   incompleteEntries, insertAddedSet, moveEntryToEnd, nextUntrainedIndex,
-  sessionFromActive, trainedExerciseNames,
+  recomputeSetPR, sessionFromActive, trainedExerciseNames,
 } from "../core/workoutMachine";
 import type { AppState } from "../core/types";
 import { vibrateTap } from "../native/feedback";
@@ -103,7 +103,13 @@ export function useWorkout(deps: WorkoutDeps) {
   const setField = useCallback(
     (ei: number, si: number, field: "weight" | "reps" | "rir" | "painLevel", val: number) => {
       update((draft) => {
-        if (draft.active) draft.active.entries[ei].sets[si][field] = val;
+        const entry = draft.active?.entries[ei];
+        if (!entry) return;
+        entry.sets[si][field] = val;
+        // 已打卡组改重量/次数后 PR 跟着重算，不留幽灵徽章
+        if ((field === "weight" || field === "reps") && entry.sets[si].done) {
+          entry.sets[si].pr = recomputeSetPR(entry, entry.sets[si], draft.sessions);
+        }
       });
     },
     [update],

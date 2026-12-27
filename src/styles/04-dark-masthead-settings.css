@@ -100,12 +100,13 @@ html[data-theme="dark"] .glassbadge{background:
 .setsec-no{font-size:34px;font-weight:900;line-height:1;color:var(--ink)}
 .setsec-head h3{margin:0;font-size:19px;letter-spacing:.18em}
 .setsec-seal{margin-left:auto;width:30px;height:30px;font-size:15px;flex:none;align-self:center}
-.setrow{display:flex;align-items:center;gap:10px;width:100%;padding:12px 0;
+/* 只限设置页：裸 .setrow 会覆盖训练页组行 grid（同权重后加载胜出） */
+.setsec .setrow{display:flex;align-items:center;gap:10px;width:100%;padding:12px 0;
   border-bottom:1px dotted var(--line)}
 .setsec .setrow:last-child{border-bottom:none}
 .setlab{font-size:15px;font-weight:700;white-space:nowrap}
 .setlab small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:2px;white-space:normal}
-.setrow .dots{flex:1;border-bottom:2px dotted var(--dots);transform:translateY(-3px);min-width:14px}
+.setsec .setrow .dots{flex:1;border-bottom:2px dotted var(--dots);transform:translateY(-3px);min-width:14px}
 .setval{font-weight:800;color:var(--muted);white-space:nowrap}
 .setarrow{color:var(--red);font-weight:900}
 .setlink{appearance:none;background:none;border:none;border-bottom:1px dotted var(--line);

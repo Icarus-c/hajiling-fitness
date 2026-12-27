@@ -2,13 +2,18 @@
 """Apply version + signing config to a freshly generated Capacitor android/ project.
 CI regenerates android/ with `cap add android` (binary wrapper/icons are not committed),
 then runs this script so version and signing match the release setup. Idempotent."""
-import base64, pathlib, re, sys
+import base64, json, pathlib, re, sys
+
+# 版本单一来源：version.json（version + versionCode），不再手写死两处
+_manifest = json.loads(pathlib.Path("version.json").read_text())
+_version = str(_manifest["version"])
+_version_code = int(_manifest["versionCode"])
 
 path = pathlib.Path("android/app/build.gradle")
 text = path.read_text()
 
-text = re.sub(r"versionCode \d+", "versionCode 19", text)
-text = re.sub(r'versionName "[^"]*"', 'versionName "0.7.3"', text)
+text = re.sub(r"versionCode \d+", f"versionCode {_version_code}", text)
+text = re.sub(r'versionName "[^"]*"', f'versionName "{_version}"', text)
 
 signing = """    signingConfigs {
         release {
@@ -47,7 +52,7 @@ if "shrinkResources" not in text:
     )
 
 path.write_text(text)
-print("android config applied: versionCode 19, versionName 0.7.3, signing from env, R8 shrink")
+print(f"android config applied: versionCode {_version_code}, versionName {_version}, signing from env, R8 shrink")
 
 # R8 keep 规则：Capacitor 自带 consumer rules 已保 @CapacitorPlugin 类与
 # PluginMethod 注解方法，这里再显式保自家注入的类（岛/快捷方式/密钥插件

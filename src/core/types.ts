@@ -50,6 +50,10 @@ export interface SessionEntry {
   exId: string;
   name: string;
   sets: SetEntry[];
+  /** 训练当时主肌群 id 快照；缺省按名称推断（旧记录兼容） */
+  muscle?: string;
+  /** 本场动作备注快照（器械设置等）；缺省=无（旧记录兼容） */
+  note?: string;
   /** 训练当时是否与下一个动作组成超级组；缺省=无（旧记录兼容） */
   supersetWith?: boolean;
 }

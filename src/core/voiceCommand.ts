@@ -42,6 +42,10 @@ const CN_DIGITS: Record<string, number> = {
 function parseCnInt(s: string): number | null {
   if (!s) return null;
   if (/^\d+$/.test(s)) return Number(s);
+  // 补零报数（「一分零五秒」里的「零五」= 5）：仅覆盖原返回 null 的两字前导零形式
+  if (s.startsWith("零") && s.length === 2 && CN_DIGITS[s[1]] !== undefined) {
+    return CN_DIGITS[s[1]];
+  }
   let rest = s;
   let total = 0;
   if (rest.includes("百")) {
@@ -102,17 +106,31 @@ export function normalizeCnNumbers(text: string): string {
     });
 }
 
-/** 时长说法转秒：「两分钟」120、「九十秒」90、「一分半」90、「半分钟」30。 */
+/** 自闭合非捕获数字源（自带 (?:...) 防 | 外泄），供组合正则精确定位分组下标。 */
+const NUM_PLAIN = "(?:[0-9]+(?:[.点][0-9]+)?|[零一二两三四五六七八九十百]+(?:点[零一二两三四五六七八九0-9]+)?)";
+
+/**
+ * 时长说法转秒：「两分钟」120、「九十秒」90、「一分半」90、「半分钟」30、
+ * 「一分三十秒」90（X 分 Y 秒的秒数不丢）。
+ */
 export function parseDurationSec(text: string): number | null {
   const t = text.replace(/\s/g, "");
   if (/半分钟|半分/.test(t)) return 30;
-  const min = new RegExp(`${NUM}分(?:钟)?(?:半)?`).exec(t);
+  const min = new RegExp(`(${NUM_PLAIN})分(?:钟)?(半|${NUM_PLAIN}秒)?`).exec(t);
   if (min) {
     const v = parseCnNumber(min[1]);
     if (v === null) return null;
-    return Math.round(v * 60 + (/半/.test(min[0]) ? 30 : 0));
+    let extra = 0;
+    if (min[2] === "半") {
+      extra = 30;
+    } else if (min[2]) {
+      const sv = parseCnNumber(min[2].slice(0, -1));
+      if (sv === null) return null;
+      extra = Math.round(sv);
+    }
+    return Math.round(v * 60 + extra);
   }
-  const sec = new RegExp(`${NUM}秒`).exec(t);
+  const sec = new RegExp(`(${NUM_PLAIN})秒`).exec(t);
   if (sec) {
     const v = parseCnNumber(sec[1]);
     return v === null ? null : Math.round(v);
@@ -137,13 +155,33 @@ export type FinishDecision = "direct" | "confirm";
 export function decideFinishExercise(remainingSets: number): FinishDecision {
   return remainingSets > 1 ? "confirm" : "direct";
 }
-/** 确认回答解析；黑名单「好/嗯/完了」单独出现不收，否定全部打卡按只切换。 */
+/**
+ * 确认回答解析；黑名单「好/嗯/完了」单独出现不收，否定全部打卡按只跳过。
+ * 提问话术已与触发词解耦（「还剩N组，要全部记完吗？说确认，或说只跳过」），
+ * 这里再加两道自回声防线：带「吗/还是」的疑问句是提问原句被麦克风收回去，
+ * 一律不算回答；「说确认/说只跳过」这类转述提问的片段也不算。
+ */
 export function parseFinishConfirm(text: string): FinishConfirmAnswer | null {
   const t = text.trim().replace(/[，。！？,!?、\s]/g, "");
   if (!t || t === "好" || t === "嗯" || t === "完了") return null;
-  if (/不要全部打卡|别全部打卡|不全部打卡|只切下一个|只切换|跳过|直接下一个|不打卡/.test(t)) return "skipOnly";
-  if (/全部打卡|都做完了|全打卡|都打卡|全部完成|都完成了/.test(t)) return "all";
+  if (/吗|还是|说确认|说只跳过/.test(t)) return null;
+  if (/不要全部|别全部|不全部|不要记完|不记完|不确认|只跳过|跳过|只切下一个|只切换|直接下一个|不打卡/.test(t)) return "skipOnly";
+  if (/(^|我)确认(啊|了)?$|确认记完|全部记完|都记完|全部打卡|都做完了|全打卡|都打卡|全部完成|都完成了|^全部$/.test(t)) return "all";
   return null;
+}
+
+/**
+ * 确认监听的自回声过滤：候选若是 TTS 提问原句（或其长片段）被麦克风收回，
+ * 判为回声丢弃。只过滤带提问特征的长片段——用户真说「确认/只跳过」这类
+ * 短回答即使是提问的子串也放行，交给 parseFinishConfirm。
+ */
+export function isFinishConfirmEcho(text: string, prompt: string): boolean {
+  const t = text.trim().replace(/[，。！？,!?、\s]/g, "");
+  if (!t) return true;
+  if (/还剩.+组|要全部记完|说确认|或说|全部打卡还是|还是只切/.test(t)) return true;
+  const p = prompt.replace(/[，。！？,!?、\s]/g, "");
+  // 提问的长片段（≥6 字且整段出现在提问里）是回声；短回答不误杀
+  return t.length >= 6 && p.includes(t);
 }
 /** 确认结果：回答明确按回答；听不清/超时默认只切换（不误记多组）。 */
 export function resolveFinishConfirm(
@@ -211,7 +249,7 @@ export function parseVoiceCommand(text: string): VoiceCommand | null {
     return { kind: "adjustByInc", sign: 1 };
   }
   if (/^(暂停休息|休息暂停|先暂停)$/.test(t)) return { kind: "restPause" };
-  if (/^(跳过休息|不歇了|直接下一组|继续下一组)$/.test(t)) {
+  if (/^(跳过休息|不歇了|直接下一组|继续下一组|休息好了|休息够了|歇好了|歇够了|休息结束)$/.test(t)) {
     return { kind: "restSkip" };
   }
   // 改记录类：完整句式锚定匹配
@@ -241,29 +279,41 @@ export function parseVoiceCommand(text: string): VoiceCommand | null {
     if (sec !== null && sec > 0) return { kind: "restPlus", seconds: clampRest(sec) };
     return null;
   }
-  if (/^(休息|歇|开始休息)/.test(t)) {
+  // 无时长休息只认精确句式；带时长休息要求时长可解析，其余「休息XX」保守不触发
+  if (/^(?:开始)?(?:休息|歇)(?:一下|一会(?:儿)?|会儿)?$/.test(t)) {
+    return { kind: "rest" };
+  }
+  // 「半分钟/半分」没有数字打头，单独放行进时长解析（parseDurationSec 认 30 秒），
+  // 否则「休息半分钟」会被上面的精确句式门控误杀（回归）。
+  if (/^(?:开始)?(?:休息|歇)半分/.test(t)
+    || new RegExp(`^(?:开始)?(?:休息|歇)${NUM}`).test(t)) {
     const sec = parseDurationSec(t);
     return sec !== null && sec > 0
       ? { kind: "rest", seconds: clampRest(sec) }
-      : { kind: "rest" };
+      : null;
   }
   return null;
 }
 
 /**
- * 多候选按语法选：能解析成指令的优先，其次能解析成智能添加句的，
- * 都不行取第一候选。两个候选解析成不同改记录指令时标 ambiguous，
- * 界面要求重说，不猜。
+ * 多候选按语法选：候选按置信度降序，仅当前两名都解析成指令且结果不同时
+ * 标 ambiguous（低置信后排候选不否决 Top-1）；否则取第一个指令候选，
+ * 其次第一个能解析成智能添加句的，都不行取第一候选。界面遇歧义要求重说。
  */
 export function pickVoiceCandidate(
   candidates: string[],
   parseSmart?: (t: string) => unknown,
 ): { text: string; ambiguous: boolean } {
-  const list = [...new Set(candidates.map((c) => c.trim()).filter(Boolean))];
-  if (!list.length) return { text: "", ambiguous: false };
+  const raw = candidates.map((c) => c.trim()).filter(Boolean);
+  if (!raw.length) return { text: "", ambiguous: false };
+  // 歧义比较必须在去重前的原始前两名上取：去重会把低置信的不同指令顶到第 2 位
+  // （如 ['打卡','打卡','下一个动作'] 去重后前两名变「打卡/下一个动作」而误报歧义）。
+  const topRaw = raw.slice(0, 2).map((c) => parseVoiceCommand(c));
+  if (topRaw[0] && topRaw[1] && JSON.stringify(topRaw[0]) !== JSON.stringify(topRaw[1])) {
+    return { text: raw[0], ambiguous: true };
+  }
+  const list = [...new Set(raw)];
   const cmds = list.map((c) => parseVoiceCommand(c));
-  const kinds = new Set(cmds.filter(Boolean).map((c) => JSON.stringify(c)));
-  if (kinds.size > 1) return { text: list[0], ambiguous: true };
   const cmdIdx = cmds.findIndex(Boolean);
   if (cmdIdx >= 0) return { text: list[cmdIdx], ambiguous: false };
   if (parseSmart) {

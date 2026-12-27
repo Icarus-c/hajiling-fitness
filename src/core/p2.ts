@@ -12,6 +12,8 @@ import type {
 /** P2 纯逻辑：替代动作/围度/减载/轮换/智能添加/里程碑/教练记忆/周总结。 */
 
 export interface AlternativeOption {
+  /** 稳定身份键：目录动作 lib-<名>、自定义动作其 id；历史/PR 按它认 */
+  exId: string;
   name: string;
   muscle: string;
   equipment: string;
@@ -38,6 +40,7 @@ export function alternativesFor(
     if (!e || seen.has(e.name)) return;
     seen.add(e.name);
     out.push({
+      exId: `lib-${e.name}`,
       name: e.name, muscle: e.muscle, equipment: e.equipment, custom: false,
       sets: e.sets, repsMin: e.repsMin, repsMax: e.repsMax,
       inc: e.inc, startWeight: e.startWeight,
@@ -49,6 +52,7 @@ export function alternativesFor(
     if (e.muscle !== muscle || seen.has(e.name)) continue;
     seen.add(e.name);
     out.push({
+      exId: e.id,
       name: e.name, muscle: e.muscle, equipment: e.equipment, custom: true,
       sets: 3, repsMin: 8, repsMax: 12, inc: 2.5, startWeight: 10,
     });

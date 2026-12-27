@@ -103,16 +103,18 @@ const countWord = (word) =>
   const manifest = JSON.parse(read(join(ROOT, "version.json")));
   const seed = read(join(ROOT, "src/core/seed.ts"));
   const appVersion = seed.match(/APP_VERSION = "([^"]+)"/)?.[1];
+  const appCode = Number(seed.match(/APP_VERSION_CODE = (\d+)/)?.[1]);
   const apply = read(join(ROOT, "scripts/apply-android-config.py"));
-  const applyName = apply.match(/versionName "(\d+\.\d+\.\d+)"/)?.[1];
-  const applyCode = Number(apply.match(/versionCode (\d+)"/)?.[1]);
+  const applyReadsManifest = apply.includes('pathlib.Path("version.json")');
   const pkg = JSON.parse(read(join(ROOT, "package.json")));
 
   const versions = {
     "version.json": manifest.version,
     APP_VERSION: appVersion,
-    "apply 脚本 versionName": applyName,
   };
+  if (!applyReadsManifest) {
+    problems.push("apply 脚本未从 version.json 读版本（单一版本源被破坏）");
+  }
   const uniq = new Set(Object.values(versions));
   if (uniq.size !== 1) {
     problems.push(
@@ -121,20 +123,20 @@ const countWord = (word) =>
         .join("，")}`,
     );
   } else {
-    notes.push(`版本号一致：${manifest.version}（version.json / APP_VERSION / apply 脚本）`);
+    notes.push(`版本号一致：${manifest.version}（version.json / APP_VERSION；apply 脚本读 version.json）`);
   }
   if (pkg.version !== manifest.version) {
     notes.push(
       `提示：package.json version=${pkg.version} 与发版版本 ${manifest.version} 不同（不影响 APK，发版时顺手同步）`,
     );
   }
-  if (manifest.versionCode !== applyCode) {
+  if (manifest.versionCode !== appCode) {
     problems.push(
-      `versionCode 不一致：version.json=${manifest.versionCode}，apply 脚本=${applyCode}`,
+      `versionCode 不一致：version.json=${manifest.versionCode}，APP_VERSION_CODE=${appCode}`,
     );
   } else {
     notes.push(
-      `versionCode=${applyCode}；下次发版记得递增（当前值 +1）并同步 version.json 与 apply 脚本两处`,
+      `versionCode=${appCode}；下次发版递增并同步 version.json 与 APP_VERSION_CODE（apply 脚本自动读 version.json）`,
     );
   }
   if (!manifest.apkUrl?.startsWith("https://")) {

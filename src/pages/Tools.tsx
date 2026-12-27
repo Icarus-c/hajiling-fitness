@@ -15,6 +15,7 @@ import { sharePng, speak } from "../native/voice";
 import { SmartAddCard } from "../components/SmartAdd";
 import { loadPrefs, updatePrefs } from "../core/prefs";
 import { useApp } from "../store";
+import { recomputeSetPR } from "../core/workoutMachine";
 
 /**
  * 手账工具（P2 附录页）：智能添加/自定义动作/计划编辑/围度/
@@ -308,17 +309,32 @@ function HistoryCard() {
                   <label>第{si + 1}组 kg<input type="number" value={set.weight}
                     onChange={(e) => updateState((draft) => {
                       const s = draft.sessions.find((x) => x.id === session.id);
-                      if (s) s.entries[ei].sets[si].weight = Math.max(0, num(e.target.value));
+                      if (s) {
+                        const st = s.entries[ei].sets[si];
+                        st.weight = Math.max(0, num(e.target.value));
+                        st.pr = recomputeSetPR(s.entries[ei], st,
+                          draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
+                      }
                     })} /></label>
                   <label>次数<input type="number" value={set.reps}
                     onChange={(e) => updateState((draft) => {
                       const s = draft.sessions.find((x) => x.id === session.id);
-                      if (s) s.entries[ei].sets[si].reps = Math.max(0, Math.round(num(e.target.value)));
+                      if (s) {
+                        const st = s.entries[ei].sets[si];
+                        st.reps = Math.max(0, Math.round(num(e.target.value)));
+                        st.pr = recomputeSetPR(s.entries[ei], st,
+                          draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
+                      }
                     })} /></label>
                   <label>打卡<select value={set.done ? "1" : "0"}
                     onChange={(e) => updateState((draft) => {
                       const s = draft.sessions.find((x) => x.id === session.id);
-                      if (s) s.entries[ei].sets[si].done = e.target.value === "1";
+                      if (s) {
+                        const st = s.entries[ei].sets[si];
+                        st.done = e.target.value === "1";
+                        st.pr = recomputeSetPR(s.entries[ei], st,
+                          draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
+                      }
                     })}>
                     <option value="1">已打卡</option><option value="0">未打卡</option>
                   </select></label>

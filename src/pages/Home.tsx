@@ -18,6 +18,7 @@ import {
 } from "../core/homeExpand";
 import type { Session } from "../core/types";
 import { ym } from "../core/format";
+import { resolveGoal, weightProgress } from "../core/goal";
 
 
 /**
@@ -341,8 +342,8 @@ function WeightExpanded({ onLog }: { onLog: () => void }) {
   const tw = state.settings.targetWeight;
   const sorted = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
   const start = sorted.length ? sorted[0].weight : w;
-  const gap = Math.round((tw - w) * 10) / 10;
   const hasTarget = tw > 0;
+  const wp = weightProgress({ current: w, target: tw, start, goal: resolveGoal(state) });
   const W = 320, H = 150;
   const trend = weightTrend(sorted, hasTarget ? tw : (w || 60), W, H, 16);
   const line = trend.points.map((pt) => `${pt.x},${pt.y}`).join(" ");
@@ -351,7 +352,7 @@ function WeightExpanded({ onLog }: { onLog: () => void }) {
     ["当前", w > 0 ? formatWeight(w, unit) : "未记"],
     ["起始", sorted.length ? formatWeight(start, unit) : "—"],
     ["目标", hasTarget ? formatWeight(tw, unit) : "未设"],
-    ["还差", !hasTarget ? "—" : gap > 0 ? formatWeight(gap, unit) : "已达标"],
+    ["还差", !hasTarget || wp.gapKg === null ? "—" : wp.reached ? "已达标" : formatWeight(wp.gapKg, unit)],
   ];
   return (
     <div>
@@ -598,8 +599,8 @@ function BackupReminderBanner() {
       <span className="tag">备份提醒</span>
       <p style={{ margin: "8px 0" }}>
         {r.never
-          ? `账本记了 ${r.days} 天还没导出过备份。数据只存本机，导出一份 JSON 防丢。`
-          : `距上次导出备份已 ${r.days} 天。再导出一份新的，换机/误删都不怕。`}
+          ? `账本记了 ${r.days} 天还没导出过备份。数据只存本机，导出一份 JSON 防丢${(state.progressPhotos?.length ?? 0) > 0 ? "（进度照片文件不随 JSON，换机不恢复）" : ""}。`
+          : `距上次导出备份已 ${r.days} 天。再导出一份新的，换机/误删都不怕${(state.progressPhotos?.length ?? 0) > 0 ? "（进度照片文件不随 JSON）" : ""}。`}
       </p>
       <div className="btnrow">
         <button className="btn redbtn" onClick={() => { exportBackup(); setHidden(true); }}>
@@ -628,7 +629,11 @@ export function HomePage() {
   const pct = target > 0 ? Math.min(100, Math.round((p / target) * 100)) : 0;
   const tw = state.settings.targetWeight;
   const unit = loadPrefs().unit;
-  const wpct = tw > 0 && w > 0 ? Math.max(0, Math.min(100, Math.round((w / tw) * 100))) : 0;
+  const startW = state.weighIns.length
+    ? state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date))[0].weight
+    : w;
+  const wp = weightProgress({ current: w, target: tw, start: startW, goal: resolveGoal(state) });
+  const wpct = wp.pct;
   const weekStart = new Date(now);
   weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7));
   weekStart.setHours(0, 0, 0, 0);
@@ -695,7 +700,7 @@ export function HomePage() {
         <p className="muted">
           {w === 0
             ? "还没记过体重，记一次，趋势和蛋白质目标就都有了。"
-            : `${state.settings.heightCm > 0 ? `${state.settings.heightCm}cm · ` : ""}${tw > 0 ? `还差 ${formatWeight(Math.max(0, Math.round((tw - w) * 10) / 10), unit)}，` : ""}看周平均不看单日涨跌。`}
+            : `${state.settings.heightCm > 0 ? `${state.settings.heightCm}cm · ` : ""}${tw > 0 && wp.gapKg !== null ? (wp.reached ? "已达标，" : `还差 ${formatWeight(wp.gapKg, unit)}，`) : ""}看周平均不看单日涨跌。`}
         </p>
         <button className="btn redbtn" onClick={() => openSheet(<WeightSheet />)}>记一次体重</button>
       </ExpandableCard>

@@ -64,7 +64,7 @@ interface EarbudVoicePlugin {
   consumePendingKey(): Promise<{ action: string }>;
   listen(options?: { profile?: ListenProfile }): Promise<ListenResult>;
   stopListening(): Promise<void>;
-  speak(options: { text: string }): Promise<{ spoken: boolean; chinese: boolean }>;
+  speak(options: { text: string; wait?: boolean }): Promise<{ spoken: boolean; chinese: boolean }>;
   addListener(
     event: "earbudKey",
     handler: (e: { action: EarbudKeyAction }) => void,
@@ -283,6 +283,39 @@ export function speak(text: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * 播报并等播完才 resolve（确认提问专用：TTS 没念完就开麦会把自己的
+ * 提问收回去自回声误触发）。原生靠 UtteranceProgressListener.onDone
+ * 回调；旧包不认 wait 会立刻 resolve，此时靠提问话术解耦+回声过滤兜底。
+ * 超时/失败也 resolve(false) 继续流程，绝不卡死确认链路；超时按字数估，
+ * 宁可多等也别在播报中途开麦。
+ */
+export async function speakWait(text: string): Promise<boolean> {
+  const timeoutMs = Math.min(15000, Math.max(4000, text.length * 450 + 2000));
+  const timeout = new Promise<boolean>((r) =>
+    window.setTimeout(() => r(false), timeoutMs));
+  if (isNative()) {
+    return Promise.race([
+      EarbudVoice.speak({ text, wait: true }).then(() => true).catch(() => false),
+      timeout,
+    ]);
+  }
+  if (!("speechSynthesis" in window)) return false;
+  const done = new Promise<boolean>((resolve) => {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "zh-CN";
+      u.rate = 1.05;
+      u.onend = () => resolve(true);
+      u.onerror = () => resolve(false);
+      window.speechSynthesis.speak(u);
+    } catch {
+      resolve(false);
+    }
+  });
+  return Promise.race([done, timeout]);
 }
 
 export type MediaKeyAction = "play" | "pause";

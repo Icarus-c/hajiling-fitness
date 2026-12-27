@@ -28,6 +28,7 @@ export function buildActiveWorkout(
       const sug = suggest(e, sessions, bodyWeight);
       return {
         exId: e.exId, name: e.name, note: e.note,
+        ...(e.muscle ? { muscle: e.muscle } : {}),
         ...(e.supersetWith ? { supersetWith: true } : {}),
         repsMin: e.repsMin, repsMax: e.repsMax, inc: e.inc,
         suggestion: sug,
@@ -46,6 +47,19 @@ export interface ToggleSetOutcome {
   prMsg: string | null;
   /** 本动作正式组全打完提示（无则 null） */
   exerciseDoneMsg: string | null;
+}
+
+/** 按动作段自身身份重算一组 PR（换动作/改重量后用，不依赖计划定义）。 */
+export function recomputeSetPR(
+  entry: { exId: string; name: string; muscle?: string },
+  set: SetEntry,
+  sessions: Session[],
+) {
+  return detectPR({
+    exId: entry.exId, name: entry.name, sets: 1, reps: set.reps,
+    repsMin: 1, repsMax: 999, inc: 2.5, startWeight: set.weight, note: "",
+    ...(entry.muscle ? { muscle: entry.muscle } : {}),
+  }, set, sessions);
 }
 
 /**
@@ -69,9 +83,11 @@ export function applyToggleSet(
   if (nowDone) {
     // 后面仍是建议预填值的组带入本组实际重量/次数（输入框外部同步刷新）
     e.sets = carryForwardSets(e.sets, si, e.suggestion);
+    // PR 不依赖动作是否在当前计划里：换进来的替代动作同样判。
+    // 历史按 exId 优先、名称回退（historyFor），计划里有定义时优先用它。
     const routine = routines.find((r) => r.id === active.routineId);
     const exDef = routine?.exercises.find((x) => x.exId === e.exId);
-    s.pr = exDef ? detectPR(exDef, s, sessions) : null;
+    s.pr = exDef ? detectPR(exDef, s, sessions) : recomputeSetPR(e, s, sessions);
     if (s.pr) prMsg = `新纪录：${e.name} ${s.pr.type} ${s.pr.value}`;
     const work = e.sets.filter((x) => !x.warmup);
     if (!s.warmup && work.every((x) => x.done)) {
@@ -171,6 +187,8 @@ export function sessionFromActive(active: ActiveWorkout, id: number): Session {
     routineId: active.routineId,
     entries: active.entries.map((e) => ({
       exId: e.exId, name: e.name, sets: e.sets,
+      ...(e.muscle ? { muscle: e.muscle } : {}),
+      ...(e.note ? { note: e.note } : {}),
       ...(e.supersetWith ? { supersetWith: true } : {}),
     })),
   };
@@ -181,4 +199,41 @@ export function trainedExerciseNames(active: ActiveWorkout): string[] {
   return active.entries
     .filter((e) => e.sets.some((x) => x.done && !x.warmup))
     .map((e) => e.name);
+}
+
+/**
+ * 换动作保留已打卡成果：已 done 的组留在原动作段（统计/PR 归原动作），
+ * 新动作只补剩余正式组数（至少 1 组）。无已打卡组时原地替换。
+ * 返回新 entries 与应聚焦的下标（新动作段）。
+ */
+export function replaceActiveEntry(
+  entries: ActiveEntry[],
+  index: number,
+  replacement: ActiveEntry,
+): { entries: ActiveEntry[]; focusIndex: number } {
+  const old = entries[index];
+  if (!old) return { entries, focusIndex: index };
+  const doneSets = old.sets.filter((s) => s.done);
+  const doneWork = doneSets.filter((s) => !s.warmup).length;
+  if (!doneSets.length) {
+    const next = entries.slice();
+    next[index] = replacement;
+    return { entries: sanitizeSupersets(next), focusIndex: index };
+  }
+  const plannedWork = old.sets.filter((s) => !s.warmup).length;
+  const remaining = Math.max(1, plannedWork - doneWork);
+  const kept: ActiveEntry = { ...old, sets: doneSets };
+  const fresh: ActiveEntry = {
+    ...replacement,
+    sets: replacement.sets.slice(0, remaining).length >= remaining
+      ? replacement.sets.slice(0, remaining)
+      : Array.from({ length: remaining }, (_, i) =>
+          replacement.sets[i] ?? {
+            weight: replacement.suggestion.weight, reps: replacement.suggestion.reps,
+            rir: 3, warmup: false, done: false, pr: null,
+          }),
+  };
+  const next = entries.slice();
+  next.splice(index, 1, kept, fresh);
+  return { entries: sanitizeSupersets(next), focusIndex: index + 1 };
 }

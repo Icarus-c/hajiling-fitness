@@ -77,17 +77,22 @@ export function weeklyShareData(state: AppState, now = new Date()): WeeklyShare 
     : 1;
   // 本周各动作最大重量 vs 本周之前最大重量，涨了的列出来
   const before = new Map<string, number>();
-  const during = new Map<string, number>();
+  const during = new Map<string, { name: string; w: number }>();
   for (const sess of state.sessions) {
-    const map = sess.date < s.start ? before : sess.date <= s.end ? during : null;
-    if (!map) continue;
+    const isBefore = sess.date < s.start;
+    if (!isBefore && sess.date > s.end) continue;
     for (const e of sess.entries) for (const set of workingSets(e)) {
-      map.set(e.name, Math.max(map.get(e.name) ?? 0, set.weight));
+      const key = e.exId || e.name; // 改名不分裂涨重口径
+      if (isBefore) before.set(key, Math.max(before.get(key) ?? 0, set.weight));
+      else {
+        const cur = during.get(key);
+        during.set(key, { name: e.name, w: Math.max(cur?.w ?? 0, set.weight) });
+      }
     }
   }
   const gains = [...during.entries()]
-    .filter(([name, w]) => before.has(name) && w > (before.get(name) ?? 0))
-    .map(([name, w]) => `${name} +${Math.round((w - (before.get(name) ?? 0)) * 10) / 10}kg`)
+    .filter(([key, d]) => before.has(key) && d.w > (before.get(key) ?? 0))
+    .map(([key, d]) => `${d.name} +${Math.round((d.w - (before.get(key) ?? 0)) * 10) / 10}kg`)
     .slice(0, 3);
   return { weekNo, sessions: s.sessions, volume: s.volume, gains, start: s.start, end: s.end };
 }

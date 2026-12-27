@@ -208,6 +208,8 @@ function cleanSessionEntry(v: unknown, path: string): SessionEntry {
   if (o.supersetWith !== undefined) {
     if (bool(o.supersetWith, `${path}.supersetWith`, false)) entry.supersetWith = true;
   }
+  if (o.muscle !== undefined) entry.muscle = reqName(o.muscle, `${path}.muscle`);
+  if (o.note !== undefined) entry.note = str(o.note, `${path}.note`, "");
   return entry;
 }
 

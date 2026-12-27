@@ -9,16 +9,11 @@ import {
   loadImportSnapshot, repository, resetStoredState, saveImportSnapshot,
 } from "../data/repository";
 import { restoreProgressPhotoFile, trashProgressPhotoFile } from "../native/photos";
+import { exportTextFile } from "../native/exportFile";
 import type { Page } from "./context";
 
-function download(name: string, obj: unknown) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }),
-  );
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+async function download(name: string, obj: unknown) {
+  return exportTextFile(name, JSON.stringify(obj, null, 2));
 }
 
 interface ImportExportDeps {
@@ -236,15 +231,28 @@ export function useImportExport(deps: ImportExportDeps) {
   }, [importAnyText]);
 
   const exportOpenGym = useCallback(() => {
-    download(`opengym-plan-${todayStr()}.json`, toOpenGymPlan(stateRef.current));
-    toast("已导出 openGym 兼容计划");
+    void download(`opengym-plan-${todayStr()}.json`, toOpenGymPlan(stateRef.current))
+      .then((r) => toast(r.confirmed
+        ? "已导出 openGym 兼容计划到 Documents"
+        : "已触发下载，请确认文件已保存到设备"));
   }, [stateRef, toast]);
 
   const exportBackup = useCallback(() => {
-    download(`fitness-backup-${todayStr()}.json`, stateRef.current);
-    // 备份提醒清零：记导出日期并清延后
-    updatePrefs({ lastBackupExportAt: todayStr(), backupSnoozeUntil: "" });
-    toast("已导出完整备份");
+    const photos = stateRef.current.progressPhotos?.length ?? 0;
+    const photoNote = photos > 0
+      ? `；进度照片 ${photos} 张文件不随 JSON，换机不会恢复`
+      : "";
+    void download(`fitness-backup-${todayStr()}.json`, stateRef.current)
+      .then((r) => {
+        if (r.confirmed) {
+          // 真落盘才清备份提醒
+          updatePrefs({ lastBackupExportAt: todayStr(), backupSnoozeUntil: "" });
+          toast(`已导出账本备份到 Documents${photoNote}`);
+        } else {
+          toast(`已触发下载，请确认文件已保存；没确认前备份提醒保留${photoNote}`);
+        }
+      })
+      .catch(() => toast("导出失败：文件没写出去，现有数据没动"));
   }, [stateRef, toast]);
 
   return {

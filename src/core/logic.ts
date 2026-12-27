@@ -44,10 +44,13 @@ export interface HistoryItem {
 export function historyFor(exercise: ExerciseDef, sessions: Session[]): HistoryItem[] {
   return (sessions || [])
     .slice()
-    .sort((a, b) => b.date.localeCompare(a.date))
+    // 同日两练按 id 降序：id=完成时间戳，后练的那场才是「上次」
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
     .map((s) => ({
       date: s.date,
-      entry: (s.entries || []).find((e) => e.exId === exercise.exId || e.name === exercise.name),
+      // 先按 exId 精确匹配，找不到才按名称回退（模板 tpl-/目录 lib- 同动作互认）
+      entry: (s.entries || []).find((e) => e.exId === exercise.exId)
+        ?? (s.entries || []).find((e) => e.name === exercise.name),
     }))
     .filter((x): x is HistoryItem => !!x.entry && workingSets(x.entry).length > 0);
 }

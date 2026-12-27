@@ -6,6 +6,7 @@ import {
   type VoiceCommand,
 } from "../core/voiceCommand";
 import { resolveRest } from "../core/rest";
+import { nextUntrainedIndex } from "../core/workoutMachine";
 import { listenCandidates, onVoiceState, speak, stopListening, voiceStatus, type VoiceStatus } from "../native/voice";
 import { loadPrefs } from "../core/prefs";
 import {
@@ -46,20 +47,19 @@ export function finishExerciseNow(
   app: AppContextValue, mode: "all" | "skipOnly",
 ): string {
   const { state, trainIndex, toggleSet, advanceAfterFly } = app;
-  const entry = state.active?.entries[trainIndex];
+  const entries = state.active?.entries ?? [];
+  const entry = entries[trainIndex];
   if (!entry) return "没有进行中的动作";
+  // 与 advanceAfterFly 用同一目标下标（nextUntrainedIndex 只找当前之后），防播报名与实跳不符
+  const nextIdx = nextUntrainedIndex(entries, trainIndex);
   if (mode === "all") {
     entry.sets.forEach((x, si) => {
       if (!x.warmup && !x.done) toggleSet(trainIndex, si);
     });
   }
-  const next = state.active?.entries.find(
-    (e, i) => i !== trainIndex && remainingFormal(e) > 0,
-  );
+  if (nextIdx < 0) return `${entry.name}完成，后面没有未练完的动作了`;
   advanceAfterFly(false);
-  return next
-    ? `${entry.name}完成，下一个${next.name}`
-    : `${entry.name}完成，全部动作练完了`;
+  return `${entry.name}完成，下一个${entries[nextIdx].name}`;
 }
 
 /** 执行语音指令；无进行中训练返回 null。 */
@@ -106,11 +106,10 @@ export function executeVoiceCommand(
       return { msg: "还没有打卡的组可撤销" };
     }
     case "next": {
-      const next = active.entries.find(
-        (e, i) => i !== trainIndex && remainingFormal(e) > 0,
-      );
+      const nextIdx = nextUntrainedIndex(active.entries, trainIndex);
+      if (nextIdx < 0) return { msg: "后面没有未练完的动作了" };
       advanceAfterFly(false);
-      return { msg: next ? `下一个${next.name}` : "全部动作练完了" };
+      return { msg: `下一个${active.entries[nextIdx].name}` };
     }
     case "check": {
       const si = entry.sets.findIndex((x) => !x.warmup && !x.done);
@@ -126,7 +125,9 @@ export function executeVoiceCommand(
       if (remaining === 0) return { msg: finishExerciseNow(app, "skipOnly") };
       if (decideFinishExercise(remaining) === "confirm") {
         return {
-          msg: `还剩${remaining}组，全部打卡还是只切下一个`,
+          // 提问话术与触发词解耦：原句不再含「全部打卡/只切下一个」，
+          // TTS 外放被麦克风收回也不会自己命中确认（V1 自回声防线之一）
+          msg: `还剩${remaining}组，要全部记完吗？说确认，或说只跳过`,
           confirmRemaining: remaining,
         };
       }
@@ -369,7 +370,7 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
       const res = executeVoiceCommand(app, cmd);
       if (res) {
         toast(res.msg);
-        if (fromVoice && loadPrefs().restSpeech) speak(res.msg);
+        if (fromVoice && loadPrefs().voiceFeedback) speak(res.msg);
         setText("");
         setParsed(null);
         return;
@@ -419,10 +420,10 @@ export function SmartAddCard({ inSheet = false }: { inSheet?: boolean }) {
     if (res?.confirmRemaining) {
       setAiFinish(res.confirmRemaining);
       toast(res.msg);
-      if (loadPrefs().restSpeech) speak(res.msg);
+      if (loadPrefs().voiceFeedback) speak(res.msg);
     } else if (res) {
       toast(res.msg);
-      if (loadPrefs().restSpeech) speak(res.msg);
+      if (loadPrefs().voiceFeedback) speak(res.msg);
       setText("");
     }
   };

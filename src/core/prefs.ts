@@ -57,8 +57,10 @@ export interface Prefs {
   islandNotification: boolean;
   /** 休息时长按动作自动（复合150-180/孤立90，默认开；关则用全局组间休息秒数） */
   autoRest: boolean;
-  /** 简洁播报（TTS，默认开）：休息剩10秒预告、结束报开始、切换报动作名 */
+  /** 简洁播报（TTS，默认开）：只管休息剩10秒预告、休息结束报开始 */
   restSpeech: boolean;
+  /** 语音指令反馈播报（TTS，默认开）：指令执行结果/确认提问/AI 理解播报，与休息播报分开开关 */
+  voiceFeedback: boolean;
   /** 耳机语音：训练中双击耳机（播放/暂停键）触发语音识别（默认开） */
   earbudVoice: boolean;
   /** 语音 AI 兜底：本地没听懂时用已配 AI 解析，确认后执行（默认开） */
@@ -125,6 +127,7 @@ export const DEFAULT_PREFS: Prefs = {
   islandNotification: true,
   autoRest: true,
   restSpeech: true,
+  voiceFeedback: true,
   earbudVoice: true,
   voiceAiFallback: true,
   unit: "kg",
@@ -210,6 +213,7 @@ export function parsePrefs(raw: string | null): Prefs {
     islandNotification: boolOr(o.islandNotification, DEFAULT_PREFS.islandNotification),
     autoRest: boolOr(o.autoRest, DEFAULT_PREFS.autoRest),
     restSpeech: boolOr(o.restSpeech, DEFAULT_PREFS.restSpeech),
+    voiceFeedback: boolOr(o.voiceFeedback, DEFAULT_PREFS.voiceFeedback),
     // 旧版三开关合并：任一旧开关关着都视为耳机语音关，不擅自重新打开
     earbudVoice: typeof o.earbudVoice === "boolean"
       ? o.earbudVoice

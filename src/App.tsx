@@ -50,10 +50,10 @@ import { AppProvider, useApp, type Page } from "./store";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
   consumePendingEarbudKey, listenCandidates, onEarbudKey, onMediaKey, onVoiceState,
-  speak, startEarbudSession, stopEarbudSession, stopListening,
+  speak, speakWait, startEarbudSession, stopEarbudSession, stopListening,
 } from "./native/voice";
 import { parseSmartAdd, type SmartAdd } from "./core/p2";
-import { parseFinishConfirm, parseVoiceCommand, pickVoiceCandidate, resolveFinishConfirm } from "./core/voiceCommand";
+import { isFinishConfirmEcho, parseFinishConfirm, parseVoiceCommand, pickVoiceCandidate, resolveFinishConfirm } from "./core/voiceCommand";
 import { executeVoiceCommand, finishExerciseNow, writeSmartAdd } from "./components/SmartAdd";
 import { shouldUseVoiceAiFallback, voiceAiResultLabel, type VoiceAiResult } from "./core/voiceAi";
 import { parseUnknownVoiceWithAi } from "./components/voiceAiFallback";
@@ -337,7 +337,7 @@ function FinishConfirmSheet({ remaining, onPick }: {
   return (
     <div>
       <h3 className="serif">还剩 {remaining} 组</h3>
-      <p className="muted">说「全部打卡」或「只切下一个」，也可以点下面按钮。听不清默认只切下一个。</p>
+      <p className="muted">说「确认」全部记完，或说「只跳过」；也可以点下面按钮。听不清默认只跳过。</p>
       <div className="toolconfirm">
         <button className="btn redbtn" onClick={() => onPick("all")}>剩余组全部打卡</button>
         <button className="btn ghost" onClick={() => onPick("skipOnly")}>只切下一个</button>
@@ -393,29 +393,6 @@ function EarbudHandler() {
   }, [activeStartedAt]);
 
   useEffect(() => {
-    const prefs = loadPrefs();
-    if (activeStartedAt !== null && prefs.earbudVoice) {
-      void startEarbudSession();
-      // 回前台重新激活会话抢回媒体键路由，并消费广播落队列的按键
-      const onVisible = () => {
-        if (document.visibilityState !== "visible") return;
-        if (!loadPrefs().earbudVoice) return;
-        void startEarbudSession();
-        void consumePendingEarbudKey().then((a) => {
-          if (a) window.dispatchEvent(new CustomEvent("earbud-pending-key", { detail: a }));
-        });
-      };
-      document.addEventListener("visibilitychange", onVisible);
-      return () => {
-        document.removeEventListener("visibilitychange", onVisible);
-        void stopEarbudSession();
-      };
-    }
-    void stopEarbudSession();
-    return undefined;
-  }, [activeStartedAt]);
-
-  useEffect(() => {
     // 离线→在线→系统界面回退明示，不静默切换
     const offVoiceState = onVoiceState((state, detail) => {
       if (!listeningRef.current) return;
@@ -439,41 +416,47 @@ function EarbudHandler() {
           const msg = finishExerciseNow(cur, mode);
           cur.closeSheet();
           cur.toast(msg);
-          if (loadPrefs().restSpeech) {
-            speak(defaulted ? `没听清，只切下一个。${msg}` : msg);
+          if (loadPrefs().voiceFeedback) {
+            speak(defaulted ? `没听清，只跳过。${msg}` : msg);
           }
         };
         latest.openSheet(
           <FinishConfirmSheet remaining={res.confirmRemaining} onPick={pick} />,
         );
-        if (loadPrefs().restSpeech) speak(res.msg);
-        window.setTimeout(() => {
-          if (settled) return;
+        // V1 自回声：等提问 TTS 真正播完再开麦（旧写法固定 2600ms，
+        // 提问没念完就开麦会把自己的播报收回去误触发）；播报关着则
+        // 没有回声源，直接开麦。候选再过一道回声过滤兜底。
+        void (async () => {
+          // 等播报期间先占住监听位，耳机键并发触发不另开一路识别
           listeningRef.current = true;
+          if (loadPrefs().voiceFeedback) await speakWait(res.msg);
+          if (settled) { listeningRef.current = false; return; }
           const confirmGen = ++listenGenRef.current;
           const timeout = new Promise<null>((r) =>
             window.setTimeout(() => r(null), 8000));
-          void Promise.race([
-            listenCandidates("confirm").catch(() => null), timeout,
-          ])
-            .then((result) => {
-              if (settled) return;
-              if (result === null) {
-                cancelListening();
-                pick("skipOnly", true);
-                return;
-              }
-              if (confirmGen !== listenGenRef.current) return;
-              const answer = result.alternatives
-                .map((a) => parseFinishConfirm(a)).find(Boolean) ?? null;
-              const resolved = resolveFinishConfirm(answer);
-              pick(resolved.action, resolved.defaulted);
-            })
-            .finally(() => { listeningRef.current = false; });
-        }, loadPrefs().restSpeech ? 2600 : 300);
+          try {
+            const result = await Promise.race([
+              listenCandidates("confirm").catch(() => null), timeout,
+            ]);
+            if (settled) return;
+            if (result === null) {
+              cancelListening();
+              pick("skipOnly", true);
+              return;
+            }
+            if (confirmGen !== listenGenRef.current) return;
+            const answer = result.alternatives
+              .filter((a) => !isFinishConfirmEcho(a, res.msg))
+              .map((a) => parseFinishConfirm(a)).find(Boolean) ?? null;
+            const resolved = resolveFinishConfirm(answer);
+            pick(resolved.action, resolved.defaulted);
+          } finally {
+            listeningRef.current = false;
+          }
+        })();
       } else if (res) {
         latest.toast(res.msg);
-        if (loadPrefs().restSpeech) speak(res.msg);
+        if (loadPrefs().voiceFeedback) speak(res.msg);
       }
     };
     const handleKey = () => {
@@ -510,7 +493,7 @@ function EarbudHandler() {
             latest.openSheet(
               <VoiceConfirmSheet parsed={parsed} onDone={() => { pendingRef.current = null; }} />,
             );
-            if (loadPrefs().restSpeech) {
+            if (loadPrefs().voiceFeedback) {
               speak(`识别到${parsed.name}${parsed.sets}组${parsed.reps}次${parsed.weight}公斤，请在屏幕上确认`);
             }
           } else if (loadPrefs().voiceAiFallback && shouldUseVoiceAiFallback(heard)) {
@@ -526,7 +509,7 @@ function EarbudHandler() {
               if (ref.current.state.active?.startedAt !== startedAt) return;
               if (!aiResult) {
                 ref.current.toast(`AI 也没解析出来「${heard}」，换个说法或说「再来一组」`);
-                if (loadPrefs().restSpeech) speak("没听懂，换个说法");
+                if (loadPrefs().voiceFeedback) speak("没听懂，换个说法");
                 return;
               }
               aiPendingRef.current = true;
@@ -550,7 +533,7 @@ function EarbudHandler() {
                   }}
                 />,
               );
-              if (loadPrefs().restSpeech) {
+              if (loadPrefs().voiceFeedback) {
                 speak(`AI 理解为${voiceAiResultLabel(aiResult)}，请在屏幕上确认`);
               }
             } catch (e) {
@@ -647,7 +630,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.7.3 · 数据只存在这台设备里
+          二十斤 v0.7.4 · 数据只存在这台设备里
         </footer>
       </div>
       <OnboardingGate />

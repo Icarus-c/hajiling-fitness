@@ -17,18 +17,18 @@
 .glassseg.four button{font-size:13px;padding:9px 2px}
 
 /* 设置上下排（AI 配置章）：说明整行横排，控件整行占满，防挤成竖列/小方块 */
-.setrow.stackrow{flex-direction:column;align-items:stretch;gap:9px}
-.setrow.stackrow .setlab{white-space:normal}
-.setrow.stackrow .setlab small{line-height:1.55}
-.setrow.stackrow .glassseg{width:100%}
-.setrow.stackrow .glassseg.four{width:100%}
-.setrow.stackrow .aiinput{display:flex;width:100%;justify-content:stretch}
-.setrow.stackrow .aiinput input{flex:1;min-width:0;max-width:none;min-height:48px;
+.setsec .setrow.stackrow{flex-direction:column;align-items:stretch;gap:9px}
+.setsec .setrow.stackrow .setlab{white-space:normal}
+.setsec .setrow.stackrow .setlab small{line-height:1.55}
+.setsec .setrow.stackrow .glassseg{width:100%}
+.setsec .setrow.stackrow .glassseg.four{width:100%}
+.setsec .setrow.stackrow .aiinput{display:flex;width:100%;justify-content:stretch}
+.setsec .setrow.stackrow .aiinput input{flex:1;min-width:0;max-width:none;min-height:48px;
   padding:12px;font-size:14px}
-.setrow.stackrow .aieye{min-height:48px;padding:10px 14px}
+.setsec .setrow.stackrow .aieye{min-height:48px;padding:10px 14px}
 .keystatus{display:block;color:var(--muted);font-size:12px;margin-top:-3px}
 
-.setrow.stackrow .dots{display:none}
+.setsec .setrow.stackrow .dots{display:none}
 
 .aiblock-head{margin:16px 0 2px;font-size:13px;font-weight:900;letter-spacing:.22em;color:var(--red)}
 .aiblock-head:first-of-type{margin-top:6px}

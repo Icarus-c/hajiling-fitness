@@ -20,6 +20,10 @@ import { todayStr } from "../core/seed";
 import { applyAppearance } from "../core/appearance";
 import { testAiConnection } from "../core/ai";
 import { useApp } from "../store";
+import {
+  clearCorruptBackup, hasCorruptBackup, rawStoredState,
+} from "../data/repository";
+import { exportTextFile } from "../native/exportFile";
 import { hideIsland, testIslandNotification } from "../native/island";
 import { listenOnce, speakNative, voiceStatus } from "../native/voice";
 import { voiceStatusHint } from "../components/SmartAdd";
@@ -536,6 +540,7 @@ export function SettingsPage() {
   const [snapshotAt, setSnapshotAt] = useState<number | null>(
     () => importSnapshotInfo()?.savedAt ?? null,
   );
+  const [corrupt, setCorrupt] = useState<boolean>(() => hasCorruptBackup());
   const s = state.settings;
   const latestSession = state.sessions
     .slice()
@@ -644,11 +649,18 @@ export function SettingsPage() {
             onChange={(v) => patch({ voiceAiFallback: v })}
           />
         </Row>
-        <Row label="简洁播报" sub="休息剩10秒预告下一组、结束报开始、切换报动作名；播报时音乐暂停、播完恢复">
+        <Row label="简洁播报" sub="只管休息：剩10秒预告下一组、休息结束报开始；播报时音乐暂停、播完恢复">
           <Toggle
             label="简洁播报"
             on={prefs.restSpeech}
             onChange={(v) => patch({ restSpeech: v })}
+          />
+        </Row>
+        <Row label="语音指令反馈播报" sub="语音指令执行结果、完成动作的确认提问、AI 理解结果的播报；与休息播报分开开关">
+          <Toggle
+            label="语音指令反馈播报"
+            on={prefs.voiceFeedback}
+            onChange={(v) => patch({ voiceFeedback: v })}
           />
         </Row>
         <LinkRow label="测试语音识别" sub="说一句话看识别结果，首次会申请麦克风权限"
@@ -789,9 +801,35 @@ export function SettingsPage() {
       <Section no="四" name="数据" seal="账">
         <LinkRow
           label="导出备份"
-          sub={`完整 JSON，换手机或防丢时用（进度照片文件不随 JSON）· ${prefs.lastBackupExportAt ? `上次导出 ${prefs.lastBackupExportAt}` : "还没导出过"}`}
+          sub={`账本 JSON，换手机或防丢时用（进度照片 ${(state.progressPhotos?.length ?? 0)} 张文件不随 JSON，换机不恢复）· ${prefs.lastBackupExportAt ? `上次确认导出 ${prefs.lastBackupExportAt}` : "还没确认导出过"}`}
           onClick={() => { exportBackup(); setPrefs(loadPrefs()); }}
         />
+        {corrupt && (
+          <>
+            <LinkRow
+              label="导出损坏账本原文"
+              sub="检测到一份读不出来的旧账本已隔离保存，先导出留底再处理"
+              onClick={() => {
+                const raw = rawStoredState();
+                if (!raw) { setCorrupt(false); return; }
+                void exportTextFile(`fitness-corrupt-backup-${todayStr()}.json`, raw)
+                  .then((r) => toast(r.confirmed
+                    ? "损坏账本原文已导出到 Documents"
+                    : "已触发下载，请确认原文文件已保存"));
+              }}
+            />
+            <LinkRow
+              label="清除损坏账本隔离"
+              sub="确认原文已留底、当前账本可用后再清，清掉不可恢复"
+              onClick={() => {
+                if (!window.confirm("清除隔离的损坏账本原文？请先确认已导出留底。")) return;
+                clearCorruptBackup();
+                setCorrupt(false);
+                toast("已清除损坏账本隔离");
+              }}
+            />
+          </>
+        )}
         {backupReminder(state, prefs, todayStr()).show && (
           <LinkRow
             label="备份提醒延后 7 天"

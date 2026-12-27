@@ -136,10 +136,16 @@ public class EarbudVoicePlugin extends Plugin {
     private int ttsUtteranceSeq = 0;
     // TTS 初始化期间的播报排队，不再单槽覆盖（并发 speak 互相丢弃）
     private static class PendingSpeak {
-        final PluginCall call; final String text;
-        PendingSpeak(PluginCall call, String text) { this.call = call; this.text = text; }
+        final PluginCall call; final String text; final boolean wait;
+        PendingSpeak(PluginCall call, String text, boolean wait) {
+            this.call = call; this.text = text; this.wait = wait;
+        }
     }
     private final java.util.ArrayDeque<PendingSpeak> speakQueue = new java.util.ArrayDeque<>();
+    // wait=true 的播报：utteranceId -> 待 resolve 的 call，onDone/onError 时才回调，
+    // 前端确认提问靠它等 TTS 播完再开麦，防自回声误触发（V1）。
+    private final java.util.Map<String, PluginCall> speakingCalls =
+        new java.util.HashMap<>();
 
     // ---------- 状态 ----------
 
@@ -1132,17 +1138,18 @@ public class EarbudVoicePlugin extends Plugin {
     @PluginMethod
     public void speak(PluginCall call) {
         String text = call.getString("text", "");
+        boolean wait = Boolean.TRUE.equals(call.getBoolean("wait", false));
         if (text == null || text.trim().isEmpty()) {
             call.reject("没有要播报的内容。");
             return;
         }
         mainHandler.post(() -> {
             if (ttsReady) {
-                doSpeak(call, text);
+                doSpeak(call, text, wait);
                 return;
             }
             // 初始化未完成：排队等引擎就绪后依次播，不覆盖上一条
-            speakQueue.add(new PendingSpeak(call, text));
+            speakQueue.add(new PendingSpeak(call, text, wait));
             if (ttsInitializing) return;
             ttsInitializing = true;
             tts = new TextToSpeech(getContext(), status -> {
@@ -1161,39 +1168,56 @@ public class EarbudVoicePlugin extends Plugin {
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
                     @Override public void onStart(String id) { }
                     @Override public void onDone(String id) {
-                        mainHandler.post(() -> releaseVoiceFocus());
+                        mainHandler.post(() -> {
+                            PluginCall waiting = speakingCalls.remove(id);
+                            if (waiting != null) {
+                                JSObject done = new JSObject();
+                                done.put("spoken", true);
+                                done.put("chinese", true);
+                                waiting.resolve(done);
+                            }
+                            releaseVoiceFocus();
+                        });
                     }
                     @Override public void onError(String id) {
-                        mainHandler.post(() -> releaseVoiceFocus());
+                        mainHandler.post(() -> {
+                            PluginCall waiting = speakingCalls.remove(id);
+                            if (waiting != null) waiting.reject("语音播报失败。");
+                            releaseVoiceFocus();
+                        });
                     }
                 });
                 tts.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build());
                 PendingSpeak pending;
                 while ((pending = speakQueue.poll()) != null) {
-                    doSpeak(pending.call, pending.text);
+                    doSpeak(pending.call, pending.text, pending.wait);
                 }
             });
         });
     }
 
-    private void doSpeak(PluginCall call, String text) {
+    private void doSpeak(PluginCall call, String text, boolean wait) {
         if (!ttsChinese) {
             call.reject("中文语音包缺失，去系统设置下载中文 TTS 语言包后再试。");
             return;
         }
         // 播报期间同样独占焦点暂停音乐，播完 onDone 释放恢复
         acquireVoiceFocus();
+        String utteranceId = "ershijin-tts-" + (++ttsUtteranceSeq);
+        // wait 先登记再入队：onDone 可能紧跟 speak 返回，先登记防回调找不到 call
+        if (wait) speakingCalls.put(utteranceId, call);
         // QUEUE_ADD 排队播完，不 flush 打断上一条（休息预告/开始/切换连报）
-        int result = tts.speak(text, TextToSpeech.QUEUE_ADD, null,
-            "ershijin-tts-" + (++ttsUtteranceSeq));
+        int result = tts.speak(text, TextToSpeech.QUEUE_ADD, null, utteranceId);
         if (result == TextToSpeech.ERROR) {
+            speakingCalls.remove(utteranceId);
             releaseVoiceFocus();
             call.reject("语音播报失败。");
             return;
         }
+        if (wait) return; // 等 onDone/onError 再 resolve，前端据此播完才开麦
         JSObject resultObj = new JSObject();
         resultObj.put("spoken", true);
         resultObj.put("chinese", true);
@@ -1206,6 +1230,7 @@ public class EarbudVoicePlugin extends Plugin {
             releaseSession();
             destroyRecognizer();
             speakQueue.clear();
+            speakingCalls.clear();
             if (tts != null) {
                 tts.stop();
                 tts.shutdown();

@@ -3,6 +3,7 @@ import { validateBackup } from "../core/backup";
 import {
   rawStoredState, resetStoredState, saveImportSnapshot,
 } from "../data/repository";
+import { exportTextFile } from "../native/exportFile";
 
 /**
  * 崩溃兜底：页面渲染抛错不白屏。给三条路——重新打开、
@@ -31,13 +32,13 @@ export class ErrorBoundary extends Component<Props, State> {
 
   private exportRaw = (): void => {
     const raw = rawStoredState() ?? "{}";
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(
-      new Blob([raw], { type: "application/json" }),
-    );
-    a.download = `fitness-raw-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    void exportTextFile(
+      `fitness-raw-backup-${new Date().toISOString().slice(0, 10)}.json`, raw,
+    ).then((r) => {
+      if (!r.confirmed) {
+        window.alert("已触发下载，请确认原始账本文件已保存到设备。");
+      }
+    });
   };
 
   private reset = (): void => {

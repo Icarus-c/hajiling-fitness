@@ -11,6 +11,7 @@ import { acquireKeepAwake, releaseKeepAwake } from "../native/feedback";
 import { elapsedSec, formatDuration, restProgress } from "../core/time";
 import { supersetLabel } from "../core/superset";
 import { warmupPlan } from "../core/warmup";
+import { replaceActiveEntry } from "../core/workoutMachine";
 import { clampPain, painKind, painLabel } from "../core/pain";
 import { WarmupCard } from "../components/warmup";
 import {
@@ -112,7 +113,7 @@ function ExerciseCard({
   onFly: (dir: 1 | -1, skip: boolean) => void;
   ssLabel: string | null;
 }) {
-  const { toggleSet, setField, addSet, openSheet, closeSheet, toast, state, updateState } = useApp();
+  const { toggleSet, setField, addSet, openSheet, closeSheet, toast, state, updateState, setTrainIndex } = useApp();
   const [openPain, setOpenPain] = useState<number | null>(null);
   const sug = entry.suggestion;
   const work = entry.sets.filter((x) => !x.warmup);
@@ -120,34 +121,42 @@ function ExerciseCard({
   const isLast = state.active ? index >= state.active.entries.length - 1 : true;
   const replaceWith = (alt: AlternativeOption) => {
     const def = {
-      exId: alt.custom ? `custom-${alt.name}` : `lib-${alt.name}`,
+      exId: alt.exId,
       name: alt.name, sets: Math.max(1, work.length), reps: alt.repsMin,
       repsMin: alt.repsMin, repsMax: alt.repsMax, inc: alt.inc,
       startWeight: alt.startWeight, note: `${alt.equipment} · 替代 ${entry.name}`,
       muscle: alt.muscle, equipment: alt.equipment,
     };
     const suggestion = suggest(def, state.sessions, latestWeightOf(state));
+    const doneWork = work.filter((x) => x.done).length;
+    let focus = index;
     updateState((draft) => {
       if (!draft.active?.entries[index]) return;
-      draft.active.entries[index] = {
-        ...draft.active.entries[index],
-        exId: def.exId, name: def.name, note: def.note,
+      const old = draft.active.entries[index];
+      const r = replaceActiveEntry(draft.active.entries, index, {
+        ...old,
+        exId: def.exId, name: def.name, note: def.note, muscle: def.muscle,
         repsMin: def.repsMin, repsMax: def.repsMax, inc: def.inc, suggestion,
         sets: Array.from({ length: def.sets }, () => ({
           weight: suggestion.weight, reps: suggestion.reps, rir: 3,
           warmup: false, done: false, pr: null,
         })),
-      };
+      });
+      draft.active.entries = r.entries;
+      focus = r.focusIndex;
     });
+    if (focus !== index) setTrainIndex(focus);
     closeSheet();
-    toast(`已换成「${alt.name}」，组数保留、重量按建议预填`);
+    toast(doneWork > 0
+      ? `已换成「${alt.name}」：${entry.name}已打卡 ${doneWork} 组保留，只补剩余组`
+      : `已换成「${alt.name}」，组数保留、重量按建议预填`);
   };
   const openReplace = () => {
-    const alts = alternativesFor(entry.name, state.customExercises ?? []);
+    const alts = alternativesFor(entry.name, state.customExercises ?? [], entry.muscle);
     openSheet(
       <>
         <h2 className="serif">换同肌群动作</h2>
-        <p className="muted">器械被占就换一个练同一块肌肉，含自定义动作。已打卡的组会被重置。</p>
+        <p className="muted">器械被占就换一个练同一块肌肉，含自定义动作。已打卡的组保留在原动作，只换剩余组。</p>
         {alts.length === 0 && <p className="muted">没有可替代动作，去附录手账工具加自定义动作。</p>}
         <ul className="ledger">
           {alts.slice(0, 12).map((alt) => (
@@ -452,7 +461,6 @@ export function TrainPage() {
           }
           return (
             <div key={`${e.exId}-${i}`} className={`stackcard behind${depth}`}>
-              {depth === 1 && <div className="nextlabel">下一个 · {e.name}</div>}
               <h3 className="serif" style={{ fontSize: 20 }}>{i + 1}. {e.name}
                 {supersetLabel(a.entries, i) && (
                   <> <span className="tag">{supersetLabel(a.entries, i)}</span></>

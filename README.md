@@ -6,7 +6,7 @@
 
 一本装进手机的纸质训练账本：计划、打卡、饮食、体重，一页页记清楚。
 
-![版本](https://img.shields.io/badge/版本-v0.7.3-d9481f)
+![版本](https://img.shields.io/badge/版本-v0.7.4-d9481f)
 ![平台](https://img.shields.io/badge/平台-Android-29241d)
 ![技术栈](https://img.shields.io/badge/Vite_·_React_·_TypeScript-29241d)
 ![测试](https://img.shields.io/badge/单元测试-470_项通过-d9481f)
@@ -89,7 +89,7 @@ Artifacts 与 Releases。签名通过仓库 Secrets 注入（`KEYSTORE_BASE64` /
 - 没有账号系统，没有统计埋点，没有广告 SDK
 - AI 功能（拍照识别 / AI 教练）为可选：Key 由你自己填、只存手机本地，
   请求直达你选的服务商；不填则完全离线可用
-- 导出备份为完整 JSON，换手机时导入即可；也兼容 openGym 格式互转
+- 导出备份为账本 JSON（不含进度照片文件，照片只存本机、换机不恢复），换手机时导入账本即可；也兼容 openGym 格式互转
 
 ## 许可证
 

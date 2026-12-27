@@ -14,8 +14,6 @@
 
 .stackcard.behind1{transform:translate(20px,12px) scale(.97);opacity:.8}
 .stackcard.behind2{transform:translate(38px,24px) scale(.94);opacity:.45}
-.nextlabel{position:absolute;right:6px;top:50%;transform:translateY(-50%);writing-mode:vertical-rl;
-  letter-spacing:.35em;font-size:13px;font-weight:900;color:var(--red);white-space:nowrap}
 .stackcard.top{overflow-y:auto;scrollbar-width:none;touch-action:pan-y;will-change:transform,opacity}
 .stackcard.top::-webkit-scrollbar{display:none}
 .stackcard.fly{transition:transform .32s ease-in,opacity .32s ease-in}

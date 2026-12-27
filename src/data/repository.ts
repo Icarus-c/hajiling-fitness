@@ -30,19 +30,39 @@ export interface ImportSnapshot {
   state: AppState;
 }
 
+/** 隔离区写不下时（存储满）本会话内留一份原文，导出入口还能拿到。 */
+let corruptInMemory: string | null = null;
+
+function quarantine(raw: string): void {
+  corruptInMemory = raw;
+  try {
+    // 已有未处理隔离原文时不覆盖：先坏的那份往往才是要抢救的账本
+    if (!localStorage.getItem(CORRUPT_KEY)) {
+      localStorage.setItem(CORRUPT_KEY, raw);
+    }
+  } catch { /* 存不下就靠 corruptInMemory + 设置页导出入口 */ }
+}
+
 export class LocalStorageRepository implements StateRepository {
   load(): AppState {
+    let raw: string | null = null;
     try {
-      const raw = localStorage.getItem(KEY);
+      raw = localStorage.getItem(KEY);
       if (!raw) return seedState();
-      const parsed: unknown = JSON.parse(raw);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        // 截断/语法损坏与结构损坏走同一隔离分支，原文不被后续保存抹掉
+        quarantine(raw);
+        return seedState();
+      }
       const checked = validateBackup(parsed);
       if (checked.ok) return checked.state;
-      // 本地账本已坏：原文隔离保存（可从崩溃页/设置导出抢救），
-      // 先用空白账本开 App，不白屏、不直接抹掉原文。
-      try { localStorage.setItem(CORRUPT_KEY, raw); } catch { /* 存不下就算了 */ }
+      quarantine(raw);
       return seedState();
     } catch {
+      if (raw) quarantine(raw);
       return seedState();
     }
   }
@@ -87,13 +107,33 @@ export function loadImportSnapshot(): ImportSnapshot | null {
   }
 }
 
-/** 原始账本文本（崩溃页导出抢救用，读不到返回 null）。 */
+/**
+ * 原始账本文本（崩溃页/设置导出抢救用，读不到返回 null）。
+ * 有未处理隔离原文时优先返回它：新账本保存后主键已是空白种子，
+ * 再优先读主键就永远导不出坏掉的那份原文了。
+ */
 export function rawStoredState(): string | null {
   try {
-    return localStorage.getItem(KEY) ?? localStorage.getItem(CORRUPT_KEY);
+    return localStorage.getItem(CORRUPT_KEY) ?? corruptInMemory
+      ?? localStorage.getItem(KEY);
   } catch {
-    return null;
+    return corruptInMemory;
   }
+}
+
+/** 是否有未处理的损坏账本隔离原文（设置页入口显隐用）。 */
+export function hasCorruptBackup(): boolean {
+  try {
+    return Boolean(localStorage.getItem(CORRUPT_KEY) ?? corruptInMemory);
+  } catch {
+    return Boolean(corruptInMemory);
+  }
+}
+
+/** 用户导出留底后手动清除隔离原文（调用方负责二次确认）。 */
+export function clearCorruptBackup(): void {
+  corruptInMemory = null;
+  try { localStorage.removeItem(CORRUPT_KEY); } catch { /* 清不掉下次再说 */ }
 }
 
 /** 重置为空白账本并落盘（调用方负责二次确认）。 */
