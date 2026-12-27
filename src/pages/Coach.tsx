@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { markCoachSeen } from "../core/coachBadge";
-import { aiCoachPrompt, coachReport, reviewText } from "../core/coach";
+import { aiCoachPrompt, aiWeeklyReportPrompt, coachReport, reviewText } from "../core/coach";
 import { coachMemoryAdvice, deloadAdvice } from "../core/p2";
 import { effectiveProteinTarget } from "../core/logic";
 import { askAiCoach } from "../core/ai";
@@ -20,6 +20,8 @@ export function CoachPage() {
   const unit = prefs.unit;
   const [aiText, setAiText] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
+  const [weeklyText, setWeeklyText] = useState("");
+  const [weeklyLoading, setWeeklyLoading] = useState(false);
   const askAi = async () => {
     if (aiLoading) return;
     if (!storedCoachProviderKey(prefs)) { toast("先去设置 · AI 配置的教练块填 API Key"); return; }
@@ -41,6 +43,28 @@ export function CoachPage() {
       toast(e instanceof Error ? e.message : "AI 教练没回话，先看离线建议吧");
     } finally {
       setAiLoading(false);
+    }
+  };
+  const askWeekly = async () => {
+    if (weeklyLoading) return;
+    if (!storedCoachProviderKey(prefs)) { toast("先去设置 · AI 配置的教练块填 API Key"); return; }
+    if (prefs.coachProvider === "custom" && !prefs.coachCustomBaseUrl.trim()) {
+      toast("先去设置 · AI 配置的教练块填接口地址"); return;
+    }
+    if (prefs.coachProvider === "custom" && !coachProviderModel(prefs).trim()) {
+      toast("先去设置 · AI 配置的教练块填模型名"); return;
+    }
+    setWeeklyLoading(true);
+    try {
+      const key = await resolveProviderAiKey("coach");
+      setWeeklyText(await askAiCoach(
+        prefs.coachProvider, key, coachProviderModel(prefs),
+        aiWeeklyReportPrompt(state), prefs.coachCustomBaseUrl,
+      ));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "AI 周报没生成，先看离线复盘吧");
+    } finally {
+      setWeeklyLoading(false);
     }
   };
   const { review: r, diagnoses, advice } = report;
@@ -78,6 +102,17 @@ export function CoachPage() {
           </button>
           <p className="muted" style={{ marginBottom: 0, fontSize: 12.5 }}>
             会把你的训练饮食摘要发给设置里选的 AI 服务商生成建议，不发原始记录。
+          </p>
+          <div style={{ height: 12 }} />
+          <h3 className="serif" style={{ marginTop: 0 }}>AI 周报</h3>
+          {weeklyText && (
+            <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, marginTop: 0 }}>{weeklyText}</p>
+          )}
+          <button className="btn" onClick={askWeekly} disabled={weeklyLoading}>
+            {weeklyLoading ? "周报生成中…" : weeklyText ? "重新生成周报" : "生成本周 AI 周报"}
+          </button>
+          <p className="muted" style={{ marginBottom: 0, fontSize: 12.5 }}>
+            按本周完成/亮点/问题/下周安排四节写，停滞动作会单独点名。
           </p>
         </div>
       )}

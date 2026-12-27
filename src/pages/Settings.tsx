@@ -18,7 +18,7 @@ import type { GoalType } from "../core/types";
 import { addDaysKey, backupReminder, BACKUP_SNOOZE_DAYS } from "../core/backupReminder";
 import { todayStr } from "../core/seed";
 import { applyAppearance } from "../core/appearance";
-import { testAiConnection } from "../core/ai";
+import { customEndpointError, testAiConnection } from "../core/ai";
 import { useApp } from "../store";
 import {
   clearCorruptBackup, hasCorruptBackup, rawStoredState,
@@ -250,7 +250,7 @@ function ProviderConfig({
         </div>
       </StackRow>
       {provider === "custom" && (
-        <StackRow label="接口地址" sub="填任意 OpenAI 兼容接口的地址、模型名和 Key">
+        <StackRow label="接口地址" sub="任意 OpenAI 兼容接口，必须 https（本机 localhost 调试除外），Key 不走明文">
           <span className="aiinput">
             <input
               type="url"
@@ -261,6 +261,11 @@ function ProviderConfig({
               onBlur={(e) => setBaseUrl(e.target.value.trim())}
               aria-label="自定义接口地址"
             />
+            {baseUrl.trim() && customEndpointError(baseUrl) && (
+              <span className="muted" style={{ color: "var(--red)", fontSize: 12.5 }}>
+                {customEndpointError(baseUrl)}
+              </span>
+            )}
           </span>
         </StackRow>
       )}
@@ -804,6 +809,19 @@ export function SettingsPage() {
           sub={`账本 JSON，换手机或防丢时用（进度照片 ${(state.progressPhotos?.length ?? 0)} 张文件不随 JSON，换机不恢复）· ${prefs.lastBackupExportAt ? `上次确认导出 ${prefs.lastBackupExportAt}` : "还没确认导出过"}`}
           onClick={() => { exportBackup(); setPrefs(loadPrefs()); }}
         />
+        <LinkRow
+          label="加密导出备份"
+          sub="设个密码再导出（AES 加密），导入时要输密码；密码不保存，忘了无法恢复"
+          onClick={() => {
+            const pw = window.prompt("设置备份密码（至少 6 位，忘了无法恢复）");
+            if (!pw) return;
+            if (pw.length < 6) { toast("备份密码至少 6 位"); return; }
+            const again = window.prompt("再输一次确认密码");
+            if (again !== pw) { toast("两次密码不一样，已取消加密导出"); return; }
+            exportBackup(pw);
+            setPrefs(loadPrefs());
+          }}
+        />
         {corrupt && (
           <>
             <LinkRow
@@ -837,7 +855,7 @@ export function SettingsPage() {
             onClick={() => patch({ backupSnoozeUntil: addDaysKey(todayStr(), BACKUP_SNOOZE_DAYS) })}
           />
         )}
-        <LinkRow label="导入我的数据" sub="备份 / openGym / 计划 JSON，自动识别"
+        <LinkRow label="导入我的数据" sub="备份（含加密备份）/ openGym / 计划 JSON，自动识别"
           onClick={() => fileRef.current?.click()} />
         <LinkRow label="导入计划（粘贴）" sub="任意 AI 转格式后粘贴，或复制提示词"
           onClick={() => openSheet(<><h2 className="serif">导入计划</h2><PlanImportBox /></>)} />

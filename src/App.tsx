@@ -46,6 +46,8 @@ const ToolsPage = lazy(() =>
   import("./pages/Tools").then((m) => ({ default: m.ToolsPage })));
 const HistoryPage = lazy(() =>
   import("./pages/History").then((m) => ({ default: m.HistoryPage })));
+const ProfilePage = lazy(() =>
+  import("./pages/Profile").then((m) => ({ default: m.ProfilePage })));
 import { AppProvider, useApp, type Page } from "./store";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
@@ -72,6 +74,7 @@ const PAGE_TITLES: Partial<Record<Page, string>> = {
   photos: "进度照片",
   tools: "手账工具",
   history: "历史记录",
+  profile: "数字档案",
 };
 
 function Splash() {
@@ -171,7 +174,7 @@ function Masthead() {
           <span className="mono">VOL. 01</span>
         </div>
         <div className="titlerow">
-          {(page === "more" || page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools" || page === "history") && (
+          {(page === "more" || page === "settings" || page === "muscle" || page === "tutorial" || page === "library" || page === "superset" || page === "stats" || page === "photos" || page === "tools" || page === "history" || page === "profile") && (
             <button className="backbtn" onClick={goBack} aria-label="返回">←</button>
           )}
           <h1 className="serif">{PAGE_TITLES[page] ?? ""}</h1>
@@ -600,6 +603,7 @@ function Pages() {
       {page === "photos" && <PhotosPage />}
       {page === "tools" && <ToolsPage />}
       {page === "history" && <HistoryPage />}
+      {page === "profile" && <ProfilePage />}
       </Suspense>
     </main>
   );
@@ -630,7 +634,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.7.4 · 数据只存在这台设备里
+          二十斤 v0.7.5 · 数据只存在这台设备里
         </footer>
       </div>
       <OnboardingGate />

@@ -88,6 +88,14 @@ export function applyToggleSet(
     const routine = routines.find((r) => r.id === active.routineId);
     const exDef = routine?.exercises.find((x) => x.exId === e.exId);
     s.pr = exDef ? detectPR(exDef, s, sessions) : recomputeSetPR(e, s, sessions);
+    // 本场去重：同动作前面组已报过不低于本组的 PR，就不再重复报/标；
+    // 本组再刷新高（更重/更多次）才报新的。
+    if (s.pr) {
+      const val = parseFloat(s.pr.value) || 0;
+      const beaten = e.sets.some((x, xi) => xi !== si && x.done && x.pr
+        && x.pr.type === s.pr!.type && (parseFloat(x.pr.value) || 0) >= val);
+      if (beaten) s.pr = null;
+    }
     if (s.pr) prMsg = `新纪录：${e.name} ${s.pr.type} ${s.pr.value}`;
     const work = e.sets.filter((x) => !x.warmup);
     if (!s.warmup && work.every((x) => x.done)) {
@@ -169,13 +177,21 @@ export function doneSetCount(active: ActiveWorkout): number {
   );
 }
 
-/** 本场新纪录文案清单。 */
+/** 本场新纪录文案清单：同动作同类型只留最高一条（本场去重）。 */
 export function collectPRs(active: ActiveWorkout): string[] {
-  const prs: string[] = [];
+  const best = new Map<string, { text: string; val: number }>();
   active.entries.forEach((e) =>
-    e.sets.forEach((s) => { if (s.pr) prs.push(`${e.name} ${s.pr.type} ${s.pr.value}`); }),
+    e.sets.forEach((s) => {
+      if (!s.pr) return;
+      const key = `${e.exId || e.name}|${s.pr.type}`;
+      const val = parseFloat(s.pr.value) || 0;
+      const cur = best.get(key);
+      if (!cur || val > cur.val) {
+        best.set(key, { text: `${e.name} ${s.pr.type} ${s.pr.value}`, val });
+      }
+    }),
   );
-  return prs;
+  return [...best.values()].map((x) => x.text);
 }
 
 /** 完成记账：进行中训练转历史 Session（只留账本字段）。 */

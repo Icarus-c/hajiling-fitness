@@ -10,6 +10,28 @@ import type { AiProvider } from "./prefs";
  * 自定义接口地址补全：容忍填到 /v1 或完整 /chat/completions，去掉尾斜杠。
  * 没填返回空串，调用处报错提示去设置补全。
  */
+/**
+ * 自定义接口地址校验：必须 https（Key 会以 Bearer 头发出，明文 http 等于裸奔）；
+ * 仅本机回环（localhost/127.0.0.1/::1，本地模型调试）放行 http。
+ * 返回 null=可用，字符串=给用户看的拒绝原因。
+ */
+export function customEndpointError(baseUrl: string): string | null {
+  const u = baseUrl.trim();
+  if (!u) return "先去设置 · AI 配置填自定义接口地址";
+  let url: URL;
+  try {
+    url = new URL(u);
+  } catch {
+    return "自定义接口地址格式不对，要填完整地址，如 https://api.example.com/v1";
+  }
+  if (url.username || url.password) return "接口地址里别带账号密码，Key 填在下面 Key 框里";
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1"
+    || url.hostname === "[::1]" || url.hostname === "::1";
+  if (url.protocol === "https:") return null;
+  if (url.protocol === "http:" && loopback) return null;
+  return "自定义接口必须用 https 地址（http 会把 Key 明文发出去）；只有本机 localhost 调试可用 http";
+}
+
 export function normalizeCustomEndpoint(baseUrl: string): string {
   const u = baseUrl.trim().replace(/\/+$/, "");
   if (!u) return "";
@@ -175,9 +197,8 @@ async function generate(
   customBaseUrl = "",
 ): Promise<string> {
   if (provider === "custom") {
-    if (!normalizeCustomEndpoint(customBaseUrl)) {
-      throw new Error("先去设置 · AI 配置填自定义接口地址");
-    }
+    const endpointError = customEndpointError(customBaseUrl);
+    if (endpointError) throw new Error(endpointError);
     if (!model.trim()) throw new Error("先去设置 · AI 配置填自定义模型名");
   }
   model = model.trim().toLowerCase();

@@ -376,6 +376,11 @@ export interface PRRecord {
   maxWeightDate: string;
   bestE1RM: number;
   bestE1RMDate: string;
+  /** 单组最大次数（徒手动作的次数 PR；带负重也记，供参考） */
+  maxReps: number;
+  maxRepsDate: string;
+  /** 全程无负重（徒手）：榜上显示次数而非重量 */
+  bodyweight: boolean;
   /** 主肌群（按动作名推断，同 muscle.ts） */
   muscle: MuscleId;
   muscleName: string;
@@ -403,13 +408,15 @@ export function prList(sessions: Session[], today = new Date()): PRRecord[] {
       for (const x of e.sets) {
         if (!x.done || x.warmup) continue;
         const w = +x.weight || 0;
-        if (w <= 0) continue;
+        const reps = +x.reps || 0;
+        if (w <= 0 && reps <= 0) continue;
         const muscle = resolveMuscle(e);
         // 身份键用 exId：改名不分裂 PR 榜；旧记录无 exId 才回退名称
         const key = e.exId || e.name;
         const cur = map.get(key) ?? {
           name: e.name, maxWeight: 0, maxWeightDate: s.date,
           bestE1RM: 0, bestE1RMDate: s.date,
+          maxReps: 0, maxRepsDate: s.date, bodyweight: true,
           muscle,
           muscleName: MUSCLES.find((m) => m.id === muscle)?.name ?? "其他",
           recent: false,
@@ -417,18 +424,22 @@ export function prList(sessions: Session[], today = new Date()): PRRecord[] {
         cur.name = e.name; // 显示名跟最新一次记录走
         cur.muscle = muscle;
         cur.muscleName = MUSCLES.find((m) => m.id === muscle)?.name ?? "其他";
+        if (w > 0) cur.bodyweight = false;
         if (w > cur.maxWeight) { cur.maxWeight = w; cur.maxWeightDate = s.date; }
-        const e1 = epley1RM(w, +x.reps);
+        const e1 = epley1RM(w, reps);
         if (e1 > cur.bestE1RM) { cur.bestE1RM = e1; cur.bestE1RMDate = s.date; }
+        if (reps > cur.maxReps) { cur.maxReps = reps; cur.maxRepsDate = s.date; }
         map.set(key, cur);
       }
     }
   }
   for (const p of map.values()) {
-    p.recent = isRecentDate(p.maxWeightDate, today) || isRecentDate(p.bestE1RMDate, today);
+    p.recent = isRecentDate(p.maxWeightDate, today) || isRecentDate(p.bestE1RMDate, today)
+      || (p.bodyweight && isRecentDate(p.maxRepsDate, today));
   }
+  const latestOf = (p: PRRecord) => p.bodyweight ? p.maxRepsDate : p.maxWeightDate;
   return [...map.values()].sort((a, b) =>
-    b.maxWeightDate.localeCompare(a.maxWeightDate) || b.maxWeight - a.maxWeight);
+    latestOf(b).localeCompare(latestOf(a)) || b.maxWeight - a.maxWeight || b.maxReps - a.maxReps);
 }
 
 export type PRSort = "recent" | "weight" | "e1rm";
@@ -437,14 +448,16 @@ export type PRSort = "recent" | "weight" | "e1rm";
 export function prView(
   prs: PRRecord[], muscle: MuscleId | "all" = "all", sort: PRSort = "recent",
 ): PRRecord[] {
-  const latest = (p: PRRecord) =>
-    p.maxWeightDate > p.bestE1RMDate ? p.maxWeightDate : p.bestE1RMDate;
+  const latest = (p: PRRecord) => {
+    const d = p.maxWeightDate > p.bestE1RMDate ? p.maxWeightDate : p.bestE1RMDate;
+    return p.bodyweight && p.maxRepsDate > d ? p.maxRepsDate : d;
+  };
   return prs
     .filter((p) => muscle === "all" || p.muscle === muscle)
     .slice()
     .sort((a, b) => {
-      if (sort === "weight") return b.maxWeight - a.maxWeight || b.bestE1RM - a.bestE1RM;
-      if (sort === "e1rm") return b.bestE1RM - a.bestE1RM || b.maxWeight - a.maxWeight;
+      if (sort === "weight") return b.maxWeight - a.maxWeight || b.maxReps - a.maxReps;
+      if (sort === "e1rm") return b.bestE1RM - a.bestE1RM || b.maxReps - a.maxReps;
       return latest(b).localeCompare(latest(a)) || b.maxWeight - a.maxWeight;
     });
 }

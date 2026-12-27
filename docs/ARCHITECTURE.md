@@ -27,7 +27,7 @@ src/
     templates.ts   新手/老手双模板库 + 强化变体
     planImport.ts  简易计划格式容错解析（任意 AI 可生成）
     opengym.ts     openGym 备份/计划格式互转
-    exercises.ts   动作库（66 动作：肌群/要点/常见错误/替代）
+    exercises.ts   动作库（113 动作：肌群/要点/常见错误/替代/进阶退阶）
     muscle.ts      肌肉量周统计（动作→肌群映射）
     superset.ts    超级组绑定清洗与打卡后决策
     stats.ts       数据分析（容量/1RM/热力图/PR）
@@ -42,6 +42,10 @@ src/
     setInput.ts    训练页重量/次数输入解析 + 打卡后后续组带入实际值
     backup.ts      完整备份结构校验清洗（缺字段补默认、坏结构拒绝）
     backupReminder.ts 备份提醒（>30天提醒、延后7天，prefs 记导出日）
+    backupCrypto.ts 备份可选密码加密（PBKDF2+AES-256-GCM 信封，导入识别解密）
+    muscleMap.ts   肌肉图适配（muscle-map 包映射/色阶）；muscle.ts 含恢复状态估算
+    voiceCommand.ts/voiceAi.ts 语音指令解析 + 未知句 AI 兜底（确认后执行）
+    shareImage.ts/artFont.ts 分享图四款 + 129 张 zine 底图池 + 书法字体子集
     reminder.ts    训练日提醒排期（计划星期/已练跳过/未来 21 天）
     format.ts     日期格式化统一入口（pad2/ymd/ym）
   data/
@@ -51,7 +55,7 @@ src/
     island.ts      灵动岛 JS 桥：内容生成（iconState 三姿势）+ 动作队列消费
     feedback.ts    震动、休息到点本地通知
   pages/         页面：Home/Plan/Train/Food/More/Coach/Settings/Onboarding/
-                 Muscle/Library/Superset/Stats/Tutorial
+                 Muscle/Library/Superset/Stats/Tutorial/Profile（数字档案，入口固定首页最开头）
   components/    sheets（弹层）/ bits / planTools / warmup / Tour /
                  ExerciseFigure（小人演示）/ GlassTabBar（液态玻璃底栏）
   store.tsx      全局状态组装层（AppState/路由/toast/弹层/写盘防抖），
@@ -62,13 +66,13 @@ src/
                  训练状态变换是 core/workoutMachine.ts 纯函数（有单测）。
   App.tsx        刊头、开屏、底栏、自动更新检查挂载；非首屏页 React.lazy
                  （附录子页/教练/设置/向导），底栏五页随主包
-  styles.css     样式 @import 入口，分片在 styles/01~08（顺序即级联顺序勿调）；
+  styles.css     样式 @import 入口，分片在 styles/01~13（顺序即级联顺序勿调）；
                  颜色全走 token（01 浅色+固定色+RGB 三元组，04 深色，07 节日/简洁；
                  无绿色，朱砂唯一强调色）
-tests/           vitest 单测，与 core 模块对应（19 文件 200+ 用例）
+tests/           vitest 单测，与 core 模块对应（50+ 文件 550+ 用例）
 scripts/
   apply-android-config.py  CI 生成 android/ 后注入：版本号、签名、图标、
-                           IslandPlugin/IslandActionReceiver/ShortcutPlugin 三个 Java 类、
+                           scripts/native/ 下全部 Java 类（岛/耳机语音/密钥/外链/更新下载…）、
                            桌面长按快捷方式 shortcuts.xml、
                            Manifest 权限与 Receiver 注册、R8 shrinkResources +
                            proguard keep + res/raw/keep.xml（岛图标字符串引用防删）
@@ -116,6 +120,12 @@ version.json     更新清单（version/versionCode/notes/apkUrl），随代码�
   页面崩溃由 ErrorBoundary 兜底（导出原始账本/重置，不白屏）。
   本地账本读入也过同一校验，坏原文隔离到
   `hajiling-fitness-corrupt-backup` 后以空白账本开 App。
+  导出可加密码加密（设置·数据「加密导出备份」，PBKDF2+AES-GCM，
+  密码不保存、忘了无法恢复）；导入识别加密信封、输密码解密后
+  仍走同一校验+快照。自定义 AI 接口必须 https（localhost 回环除外），
+  Key 不走明文。PR 本场同动作同类型只报最高一条；徒手动作按单组
+  次数判 PR 并上 PR 榜。教练诊断含停滞判定（≥4 次、跨 ≥3 周、
+  近 3 次最好成绩未超之前），AI 教练卡含结构化 AI 周报生成。
 - 训练日提醒：prefs `workoutReminder` + `workoutReminderTime`（默认
   17:00），`core/reminder` 按 routines weekday 排未来 21 天一次性
   本地通知（同日合并、今天已练/进行中跳过、时刻已过不补发），
@@ -126,7 +136,9 @@ version.json     更新清单（version/versionCode/notes/apkUrl），随代码�
 
 ## 原生注入机制（重要）
 
-三个 Java 类独立放在 `scripts/native/*.java`，`apply-android-config.py`
+Java 原生类独立放在 `scripts/native/*.java`（Island/IslandActionReceiver/
+Shortcut/EarbudVoice/EarbudMediaService/MediaButtonReceiver/SecureSecrets/
+ExternalLink/UpdateDownload），`apply-android-config.py`
 只负责拷贝注入生成工程。本地无 JDK 不编译，靠 CI 兜底——改 Java 必须格外小心：
 
 - `IslandPlugin`：小米焦点通知（`miui.focus.param` param_v2 + pics）+
@@ -139,7 +151,7 @@ version.json     更新清单（version/versionCode/notes/apkUrl），随代码�
   handleOnNewIntent 与热启动 onNewIntent 同路暂存，JS 消费取走即清
   （`core/shortcut.ts` 解析、`native/shortcut.ts` 桥、App ShortcutHandler
   落点，向导期间暂缓消费）。
-- **`registerPlugin(...)`（Island/Shortcut 两插件）必须插在 `super.onCreate()` 之前**：
+- **`registerPlugin(...)`（全部插件）必须插在 `super.onCreate()` 之前**：
   BridgeActivity 在 super.onCreate 里 load 插件，之后注册永不生效
   （2026-12-25 真机踩坑：通知从未发出且错误被静默吞）。
 - 注入脚本幂等：双跑结果一致、旧错误顺序自动迁移。改脚本后用模拟工程
@@ -169,7 +181,7 @@ JS 侧 `core/islandActions.ts` 三层防重复：队列内同 id 去重 →
 启动延迟 4 秒自动查（每天最多一次，prefs `lastUpdateCheck`），
 设置/附录可手动查。源顺序：raw.githubusercontent（无缓存）→ jsDelivr CDN（国内通，有缓存延迟）。
 清单 `version.json` 校验：version 合法、apkUrl 必须 https。
-有新版弹层 → 应用内后台下载（原生 UpdateDownloadPlugin，系统 DownloadManager，进度条+通知栏进度，关弹层继续）→ 完成自动拉起系统安装器覆盖安装（同签名钥匙，数据保留）；未知来源未授权先跳系统设置，浏览器下载仅作兜底按钮。
+有新版弹层 → 点下载先自动备份（快照+导出升级前备份文件）→ 应用内后台下载（原生 UpdateDownloadPlugin，系统 DownloadManager，进度条+通知栏进度，关弹层继续）→ 完成自动拉起系统安装器覆盖安装（同签名钥匙，数据保留）；未知来源未授权先跳系统设置，浏览器下载仅作兜底按钮。
 
 ## 发版流程
 
@@ -181,12 +193,16 @@ JS 侧 `core/islandActions.ts` 三层防重复：队列内同 id 去重 →
 3. **推包闸门：用户点头才推**（见 CLAUDE.md）。推送走连接器 push-files，
    路径文件 NUL 分隔且以 NUL 结尾；推前删 `scripts/__pycache__`。
 4. workflow 文件连接器推不了（无 workflows 权限）：改
-   `.github/workflows/build-apk.yml` 需用户在 GitHub 网页端手改，
-   把粘贴内容备好给他。当前待办：四处 actions 升 v5（本地已改）、
-   加 Release 发布步骤（tag vX.Y.Z、资产名 app-release.apk，
-   否则 version.json 的 apkUrl 是 404）。
-5. CI 打签名包（Secrets: KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS/
-   KEY_PASSWORD），产物 artifact `hajiling-fitness-release-apk`。
+   `.github/workflows/build-apk.yml` 需用户在 GitHub 网页端粘贴整份，
+   把粘贴内容备好给他。
+5. CI：自检（check+test，TZ=Asia/Shanghai）→ 打签名包（Secrets:
+   KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD）→
+   push main 且 version.json 升版时自动建/更新 GitHub Release
+   （资产 app-release.apk + SHA256SUMS.txt），不用手动打 tag；
+   没升版且同版 Release 已有 APK 则跳过，缺失则补发。
+   产物 artifact `hajiling-fitness-release-apk`。
+   推包体积大时分批：资产批先、代码批后，避免代码先到触发 CI
+   时底图 b64 还没齐（ENOENT）与单请求 413。
    签名钥匙只有一把，丢了无法覆盖安装——文件在用户处妥善保管，
    密码永不进聊天/仓库。
 

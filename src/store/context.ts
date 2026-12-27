@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { AppState, ProgressPhoto, Routine, Settings } from "../core/types";
 import type { TimerState } from "./useRestTimer";
 
-export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings" | "muscle" | "tutorial" | "library" | "superset" | "stats" | "photos" | "tools" | "history";
+export type Page = "home" | "plan" | "train" | "food" | "more" | "coach" | "settings" | "muscle" | "tutorial" | "library" | "superset" | "stats" | "photos" | "tools" | "history" | "profile";
 
 export interface AppContextValue {
   state: AppState;
@@ -76,7 +76,10 @@ export interface AppContextValue {
   showOnboarding: boolean;
   setShowOnboarding: (v: boolean) => void;
   exportOpenGym: () => void;
-  exportBackup: () => void;
+  /** 导出备份；给密码则 AES-GCM 加密导出（密码不保存）。 */
+  exportBackup: (password?: string) => void;
+  /** 升级前自动备份：快照 + 导出一份升级前备份文件。 */
+  backupBeforeUpgrade: (targetVersion: string) => void;
 }
 
 export const AppCtx = createContext<AppContextValue | null>(null);

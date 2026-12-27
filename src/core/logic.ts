@@ -168,6 +168,18 @@ export function detectPR(
     }),
   );
   const e = epley1RM(+set.weight, +set.reps);
+  if (!hist.length) return null;
+  // 徒手动作（历史与本组都无负重）：比单组次数，第一次练不算 PR
+  if (maxW === 0 && (+set.weight || 0) === 0) {
+    let maxReps = 0;
+    hist.forEach((h) => workingSets(h.entry).forEach((s) => {
+      maxReps = Math.max(maxReps, +s.reps || 0);
+    }));
+    if (maxReps > 0 && (+set.reps || 0) > maxReps) {
+      return { type: "次数 PR", value: `${set.reps}次` };
+    }
+    return null;
+  }
   if (maxW === 0) return null;
   if (+set.weight > maxW) return { type: "重量 PR", value: `${set.weight}kg` };
   if (e > maxE) return { type: "估算 1RM PR", value: `${e}kg` };

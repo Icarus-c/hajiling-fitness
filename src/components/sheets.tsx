@@ -174,7 +174,7 @@ export function PlateSheet({ target: initialTarget }: { target: number }) {
  * 原生环境应用内后台下载（DownloadManager）+ 进度 + 完成拉安装，不跳浏览器；
  * 关弹层下载继续，通知栏有进度，重开弹层接上。网页预览回退浏览器下载。 */
 export function UpdateAvailable({ info }: { info: VersionInfo }) {
-  const { closeSheet, toast } = useApp();
+  const { closeSheet, toast, backupBeforeUpgrade } = useApp();
   const native = isAndroidNative();
   const [dlId, setDlId] = useState<number | null>(null);
   const [status, setStatus] = useState<DownloadStatus | null>(null);
@@ -223,6 +223,8 @@ export function UpdateAvailable({ info }: { info: VersionInfo }) {
   }, [status?.status, dlId]);
 
   const start = async (url: string) => {
+    // 升级前自动备份：快照+导出文件，装新版出问题能恢复
+    backupBeforeUpgrade(info.version);
     if (!native) {
       window.open(url, "_blank", "noopener,noreferrer");
       closeSheet();
@@ -259,7 +261,7 @@ export function UpdateAvailable({ info }: { info: VersionInfo }) {
       <h2 className="serif">有新版 v{info.version}</h2>
       <p className="muted">
         当前版本 v{APP_VERSION}。{native
-          ? "应用内后台下载，下载完自动拉起安装，覆盖安装数据不丢。"
+          ? "应用内后台下载，下载完自动拉起安装；点下载会先自动备份账本，覆盖安装数据不丢。"
           : "下载后覆盖安装即可，同签名数据不丢。"}
       </p>
       {info.notes && <p className="muted" style={{ whiteSpace: "pre-wrap" }}>{info.notes}</p>}

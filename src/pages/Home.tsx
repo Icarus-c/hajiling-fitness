@@ -19,6 +19,7 @@ import {
 import type { Session } from "../core/types";
 import { ym } from "../core/format";
 import { resolveGoal, weightProgress } from "../core/goal";
+import { buildProfile } from "../core/profile";
 
 
 /**
@@ -620,6 +621,29 @@ function BackupReminderBanner() {
   );
 }
 
+/** 数字档案入口：固定在首页最开头（账号位），不设开关。 */
+function ProfileEntry() {
+  const { state, go } = useApp();
+  const unit = loadPrefs().unit;
+  const p = buildProfile(state);
+  const summary = [
+    p.body.weightKg > 0 ? formatWeight(p.body.weightKg, unit) : null,
+    p.totals.sessions > 0 ? `已练 ${p.totals.sessions} 场` : null,
+    p.goal.goalLabel !== "未定" ? `目标${p.goal.goalLabel}` : null,
+  ].filter(Boolean).join(" · ") || "身体 · 力量 · 训练 · 目标，一页看全";
+  return (
+    <button type="button" className="profile-entry" onClick={() => go("profile")}
+      aria-label="打开数字档案">
+      <span className="seal fill serif profile-entry-seal">档</span>
+      <span className="profile-entry-main">
+        <b className="serif">数字档案</b>
+        <small>{summary}</small>
+      </span>
+      <span className="profile-entry-arrow" aria-hidden="true">→</span>
+    </button>
+  );
+}
+
 export function HomePage() {
   const { state, latestWeight: w, proteinToday: p, go, startWorkout, openSheet } = useApp();
   const now = new Date();
@@ -647,6 +671,7 @@ export function HomePage() {
 
   return (
     <>
+      <ProfileEntry />
       <BackupReminderBanner />
       <WeekCalendar next={next} isDay={isDay} />
       {state.active ? (

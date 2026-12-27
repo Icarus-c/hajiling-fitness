@@ -2,9 +2,9 @@ import { TEMPLATES } from "./templates";
 import type { AppState, Routine } from "./types";
 import { ymd } from "./format";
 
-export const APP_VERSION = "0.7.4";
+export const APP_VERSION = "0.7.5";
 /** 与 version.json versionCode 同步（check.mjs 把关）；更新判断以它为准。 */
-export const APP_VERSION_CODE = 20;
+export const APP_VERSION_CODE = 21;
 
 export const EX_NAMES: Record<string, string> = {
   "0043": "杠铃深蹲", "0025": "杠铃卧推", "0027": "杠铃划船", "0426": "哑铃站姿推举",

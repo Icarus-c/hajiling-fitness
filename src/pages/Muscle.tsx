@@ -3,7 +3,7 @@ import { front, back } from "muscle-map";
 import { MuscleMap } from "muscle-map/react";
 import {
   MUSCLE_BY_ID, doneContributions, doneCounts, muscleDetail,
-  muscleRows, plannedContributions, plannedCounts, weakMuscles,
+  muscleRecovery, muscleRows, plannedContributions, plannedCounts, weakMuscles,
   weekComparison, weekRange, type MuscleCounts, type MuscleId,
 } from "../core/muscle";
 import {
@@ -149,6 +149,8 @@ export function MusclePage() {
   const comparison = useMemo(() => weekComparison(thisDone, lastDone), [thisDone, lastDone]);
   const maxDelta = Math.max(1, ...comparison.map((c) => Math.abs(c.delta)));
   const weak = useMemo(() => weakMuscles(counts), [counts]);
+  const recovery = useMemo(() => muscleRecovery(state.sessions), [state.sessions]);
+  const selRecovery = recovery.find((r) => r.def.id === selected);
 
   const countLabel = mode === "planned" ? "计划每周" : week === "this" ? "本周已完成" : "上周已完成";
   const deltaText = detail.delta > 0 ? `+${detail.delta}` : detail.delta < 0 ? `${detail.delta}` : "持平";
@@ -220,6 +222,16 @@ export function MusclePage() {
             <span>离目标下限</span>
             <b className="mono">
               {!detail.def.target ? "—" : detail.gap > 0 ? `还差 ${detail.gap} 组` : "已达下限"}
+            </b>
+          </div>
+          <div className="mdstat">
+            <span>恢复状态</span>
+            <b className="mono">
+              {selRecovery
+                ? selRecovery.daysSince === null
+                  ? selRecovery.label
+                  : `${selRecovery.label} · ${selRecovery.daysSince === 0 ? "今天练过" : `${selRecovery.daysSince} 天前练过`}`
+                : "—"}
             </b>
           </div>
           <div className="mdstat">
@@ -342,6 +354,31 @@ export function MusclePage() {
             );
           })}
         </ul>
+      </div>
+
+      <div className="card">
+        <h3 className="serif">恢复状态</h3>
+        <p className="muted">按上次练到的日子估算：今昨练过先歇，2–4 天可再练，5 天以上久未练。酸痛明显就再多歇一天。</p>
+        <ul className="mdweak">
+          {recovery.filter((r) => r.daysSince !== null).map((r) => (
+            <li key={r.def.id}>
+              <button
+                className={`mdweakrow${selected === r.def.id ? " mdselected" : ""}`}
+                aria-pressed={selected === r.def.id}
+                onClick={() => select(r.def.id)}
+              >
+                <span className="mdweakname">{r.def.name}</span>
+                <span className="mdweakgap mono">
+                  {r.label} · {r.daysSince === 0 ? "今天" : `${r.daysSince} 天前`} · 上次 {r.lastSets} 组
+                </span>
+                <span className="mdweaksug">{r.lastDate}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {recovery.every((r) => r.daysSince === null) && (
+          <p className="muted">还没练过，第一次训练后这里会显示各肌群恢复情况。</p>
+        )}
       </div>
 
       <div className="card">

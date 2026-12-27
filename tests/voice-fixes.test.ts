@@ -107,6 +107,7 @@ function makeApp(entries: ActiveEntry[], startIndex: number): {
     setShowOnboarding: noop,
     exportOpenGym: noop,
     exportBackup: noop,
+    backupBeforeUpgrade: noop,
   };
   return { app, currentIndex: () => idx, advanceCalls: () => advances };
 }

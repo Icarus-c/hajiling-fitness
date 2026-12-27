@@ -307,6 +307,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     showOnboarding, setShowOnboarding,
     exportOpenGym: importExport.exportOpenGym,
     exportBackup: importExport.exportBackup,
+    backupBeforeUpgrade: importExport.backupBeforeUpgrade,
   };
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

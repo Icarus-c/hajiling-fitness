@@ -1,4 +1,4 @@
-import { effectiveProteinTarget, historyFor, suggest, workingSets } from "./logic";
+import { effectiveProteinTarget, epley1RM, historyFor, suggest, workingSets } from "./logic";
 import {
   effectiveKcalTarget, kcalDirection, kcalDirectionLabel, type KcalDirection,
 } from "./calories";
@@ -21,6 +21,35 @@ export interface ExerciseDiagnosis {
   reason: string;
   lastDate: string | null;
   lastSummary: string | null; // 如 "20kg × 10/10/9"
+  /** 停滞：近几次最好成绩没超过更早的最好成绩（无停滞为 null） */
+  stagnation: { sessions: number; weeks: number } | null;
+}
+
+/**
+ * 停滞判定：至少练过 4 次、跨度 ≥3 周，且最近 3 次的最好成绩
+ * （负重看估算 1RM，徒手看单组次数）都没超过之前所有次的最好成绩。
+ */
+export function stagnationOf(
+  hist: { date: string; entry: import("./types").SessionEntry }[],
+): { sessions: number; weeks: number } | null {
+  if (hist.length < 4) return null;
+  const bestOf = (h: { entry: import("./types").SessionEntry }) => {
+    const sets = workingSets(h.entry);
+    const weighted = sets.some((s) => (+s.weight || 0) > 0);
+    return weighted
+      ? Math.max(...sets.map((s) => epley1RM(+s.weight, +s.reps)))
+      : Math.max(...sets.map((s) => +s.reps || 0));
+  };
+  const recent = hist.slice(0, 3);
+  const earlier = hist.slice(3);
+  const recentBest = Math.max(...recent.map(bestOf));
+  const earlierBest = Math.max(...earlier.map(bestOf));
+  if (recentBest > earlierBest) return null;
+  const spanDays = Math.round(
+    (Date.parse(`${hist[0].date}T00:00:00Z`) - Date.parse(`${hist[hist.length - 1].date}T00:00:00Z`)) / 86400000,
+  );
+  if (spanDays < 21) return null;
+  return { sessions: hist.length, weeks: Math.max(3, Math.round(spanDays / 7)) };
 }
 
 export interface WeekReview {
@@ -157,6 +186,7 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
           reason: `还没练过这个动作。第一次按建议 ${exercise.startWeight}kg × ${exercise.reps} 次起步，留 RIR 3，先把动作做标准。`,
           lastDate: null,
           lastSummary: null,
+          stagnation: null,
         });
         continue;
       }
@@ -164,14 +194,19 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
       const last = workingSets(hist[0].entry);
       const lastWeight = Math.max(...last.map((s) => +s.weight || 0));
       const pain = maxPain(last);
+      const stagnation = stagnationOf(hist);
       const kind: DiagnosisKind = pain >= PAIN_HIGH ? "pain"
-        : sug.kind === "add" ? "add" : sug.kind === "deload" ? "stuck" : "steady";
+        : sug.kind === "add" ? "add"
+        : sug.kind === "deload" || stagnation ? "stuck" : "steady";
       out.push({
         exId: exercise.exId,
         name: exercise.name,
         kind,
-        label: KIND_LABEL[kind],
-        reason: sug.reason,
+        label: stagnation && kind === "stuck" ? "停滞" : KIND_LABEL[kind],
+        reason: stagnation
+          ? `${sug.reason} 这个动作近 3 次最好成绩没超过之前的，跨了约 ${stagnation.weeks} 周，算停滞：先查吃睡，再考虑换同肌群动作或减载重爬。`
+          : sug.reason,
+        stagnation,
         lastDate: hist[0].date,
         lastSummary: `${lastWeight}kg × ${last.map((s) => s.reps).join("/")}`,
       });
@@ -260,7 +295,7 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
   const stuck = diagnoses.filter((d) => d.kind === "stuck");
   if (stuck.length) {
     advice.push(
-      `${stuck.map((d) => d.name).join("、")}卡住了，按建议减载 10% 重新爬，别硬顶。卡住多半是吃和睡没跟上，这周先保证睡够。`,
+      `${stuck.map((d) => d.name).join("、")}卡住/停滞了，按建议减载 10% 重新爬或换同肌群动作，别硬顶。卡住多半是吃和睡没跟上，这周先保证睡够。`,
     );
   } else if (diagnoses.some((d) => d.kind === "add")) {
     advice.push("有动作可以加重了，下次按建议加。加重后次数掉回下限是正常的，别慌。");
@@ -368,5 +403,32 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
       : "- 体重趋势：记录太少，算不出周均变化。",
   );
   lines.push(`- App 离线教练的建议：${advice.join(" ")}`);
+  return lines.join("\n");
+}
+
+/**
+ * AI 周报提示词：在 AI 教练摘要基础上要求结构化周报
+ * （本周完成/亮点/问题/下周安排），只发摘要不发原始记录。
+ * 停滞动作单独点名，让 AI 给换动作/减载建议。
+ */
+export function aiWeeklyReportPrompt(state: AppState, now = new Date()): string {
+  const { review: r, diagnoses } = coachReport(state, now);
+  const base = aiCoachPrompt(state, now);
+  const stagnant = diagnoses.filter((d) => d.stagnation);
+  const lines: string[] = [
+    "请基于下面摘要写一份中文健身周报，分四节，每节 2–4 句，"
+      + "标题依次是「本周完成」「亮点」「问题」「下周安排」。"
+      + "下周安排要具体到练几次、主要动作重量次数、每天蛋白质和热量。"
+      + "别重复堆数据，别说空话，总长不超过 500 字。",
+    "",
+    `周报周期：${r.weekStart} ~ ${r.weekEnd}，本周训练 ${r.doneSessions}/${r.plannedSessions} 次。`,
+  ];
+  if (stagnant.length) {
+    lines.push(
+      `停滞动作：${stagnant.map((d) => `${d.name}（约 ${d.stagnation?.weeks} 周没进步）`).join("、")}，`
+        + "在「问题」和「下周安排」里给处理办法（减载/换同肌群动作/查吃睡）。",
+    );
+  }
+  lines.push("", "—— 摘要 ——", base);
   return lines.join("\n");
 }

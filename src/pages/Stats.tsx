@@ -446,7 +446,7 @@ function PrCard() {
     <div className="card">
       <h3 className="serif">PR 榜</h3>
       {prs.length === 0 ? (
-        <p className="muted">还没有带重量的记录，练起来就有了。</p>
+        <p className="muted">还没有记录，练起来就有了（徒手动作按次数上榜）。</p>
       ) : (
         <>
           <div className="chiprow libchips" role="group" aria-label="按肌群筛选 PR">
@@ -475,15 +475,16 @@ function PrCard() {
                 {p.recent && <span className="prnew">新 · 近30天</span>}
                 <span className="dots" />
                 <span className="val">
-                  {p.maxWeight}kg · 1RM≈{p.bestE1RM}kg
-                  <small className="muted"> {p.maxWeightDate.slice(5)}</small>
+                  {p.bodyweight
+                    ? <>徒手 {p.maxReps}次<small className="muted"> {p.maxRepsDate.slice(5)}</small></>
+                    : <>{p.maxWeight}kg · 1RM≈{p.bestE1RM}kg<small className="muted"> {p.maxWeightDate.slice(5)}</small></>}
                 </span>
               </li>
             ))}
           </ul>
           <p className="muted" style={{ marginBottom: 0 }}>
             {recentCount > 0
-              ? `近 30 天有 ${recentCount} 个动作刷新了最大重量或估算 1RM。`
+              ? `近 30 天有 ${recentCount} 个动作刷新了纪录（重量 / 1RM / 徒手次数）。`
               : "近 30 天还没有新 PR，稳住节奏下一次就破。"}
           </p>
         </>

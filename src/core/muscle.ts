@@ -322,3 +322,58 @@ export function weakMuscles(counts: MuscleCounts): WeakMuscle[] {
     .sort((a, b) => b.gap - a.gap || a.ratio - b.ratio || a.i - b.i)
     .map(({ ratio: _ratio, i: _i, ...row }) => row);
 }
+
+/* ===== 肌群恢复状态：按上次练到的日期估算（只按天，不假装精确到小时） ===== */
+
+export type RecoveryStatus = "recovering" | "ready" | "fresh" | "never";
+
+export interface MuscleRecovery {
+  def: MuscleDef;
+  status: RecoveryStatus;
+  /** 上次练到该肌群的日期，无记录 null */
+  lastDate: string | null;
+  /** 距上次的天数（今天练=0），无记录 null */
+  daysSince: number | null;
+  /** 上次那场该肌群的正式组数 */
+  lastSets: number;
+  label: string;
+}
+
+const RECOVERY_LABEL: Record<RecoveryStatus, string> = {
+  recovering: "恢复中",
+  ready: "可再练",
+  fresh: "久未练",
+  never: "没练过",
+};
+
+/**
+ * 恢复估算：昨天/今天练过=恢复中（大肌群一般要 48 小时上下）；
+ * 2–4 天前=可再练；5 天以上=久未练。只作排课参考，酸痛明显就再歇。
+ */
+export function muscleRecovery(sessions: Session[], today = new Date()): MuscleRecovery[] {
+  const todayStr = ymd(today);
+  const dayDiff = (date: string) => Math.round(
+    (Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000,
+  );
+  return MUSCLES.filter((m) => m.id !== "other").map((def) => {
+    let lastDate: string | null = null;
+    let lastSets = 0;
+    for (const s of sessions) {
+      if (s.date > todayStr) continue;
+      let sets = 0;
+      for (const e of s.entries) {
+        if (resolveMuscle(e) !== def.id) continue;
+        sets += e.sets.filter((x) => x.done && !x.warmup).length;
+      }
+      if (sets > 0 && (lastDate === null || s.date >= lastDate)) {
+        if (s.date === lastDate) lastSets += sets;
+        else { lastDate = s.date; lastSets = sets; }
+      }
+    }
+    const daysSince = lastDate === null ? null : dayDiff(lastDate);
+    const status: RecoveryStatus = daysSince === null ? "never"
+      : daysSince <= 1 ? "recovering"
+      : daysSince <= 4 ? "ready" : "fresh";
+    return { def, status, lastDate, daysSince, lastSets, label: RECOVERY_LABEL[status] };
+  });
+}

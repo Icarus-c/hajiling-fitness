@@ -1,7 +1,10 @@
-import { useCallback, type RefObject } from "react";
+import { useCallback, useRef, type RefObject } from "react";
 import { parseOpenGym, toOpenGymPlan, type OpenGymFile } from "../core/opengym";
 import { parsePlanImport } from "../core/planImport";
 import { looksLikeBackup, validateBackup } from "../core/backup";
+import {
+  decryptBackupText, encryptBackupText, isEncryptedBackup,
+} from "../core/backupCrypto";
 import { updatePrefs } from "../core/prefs";
 import { todayStr } from "../core/seed";
 import type { AppState, Routine } from "../core/types";
@@ -141,11 +144,26 @@ export function useImportExport(deps: ImportExportDeps) {
     setShowOnboarding(false);
   }, [update, setSelectedRoutine, setShowOnboarding]);
 
+  const importAnyTextRef = useRef<(text: string) => boolean>(() => false);
+
   /**
-   * 统一导入识别：自家备份 / openGym / 简单计划格式。
+   * 统一导入识别：加密备份 / 自家备份 / openGym / 简单计划格式。
    * 备份先完整校验，坏了明确报错且不写盘。
    */
   const importAnyText = useCallback((text: string): boolean => {
+    // 加密备份信封：要密码解密后，明文递归走统一导入（仍完整校验+快照）
+    try {
+      const parsed0: unknown = JSON.parse(text);
+      if (isEncryptedBackup(parsed0)) {
+        const password = window.prompt("这是加密备份，输入导出时设的密码");
+        if (!password) { toast("已取消导入，现有数据没动"); return false; }
+        void decryptBackupText(parsed0, password)
+          .then((plain) => { importAnyTextRef.current(plain); })
+          .catch((e: unknown) => toast(
+            `导入失败：${e instanceof Error ? e.message : "密码不对或文件损坏"}`));
+        return true;
+      }
+    } catch { /* 非 JSON 落到下面宽容解析 */ }
     let json: Record<string, unknown> | null = null;
     try {
       const parsed: unknown = JSON.parse(text);
@@ -226,6 +244,8 @@ export function useImportExport(deps: ImportExportDeps) {
     closeSheet, toast, update, applyRoutines,
   ]);
 
+  importAnyTextRef.current = importAnyText;
+
   const importOpenGym = useCallback((file: File) => {
     file.text().then((t) => { importAnyText(t); });
   }, [importAnyText]);
@@ -237,11 +257,26 @@ export function useImportExport(deps: ImportExportDeps) {
         : "已触发下载，请确认文件已保存到设备"));
   }, [stateRef, toast]);
 
-  const exportBackup = useCallback(() => {
+  const exportBackup = useCallback((password?: string) => {
     const photos = stateRef.current.progressPhotos?.length ?? 0;
     const photoNote = photos > 0
       ? `；进度照片 ${photos} 张文件不随 JSON，换机不会恢复`
       : "";
+    if (password) {
+      void encryptBackupText(JSON.stringify(stateRef.current), password)
+        .then((envelope) => download(`fitness-backup-encrypted-${todayStr()}.json`, envelope))
+        .then((r) => {
+          if (r.confirmed) {
+            updatePrefs({ lastBackupExportAt: todayStr(), backupSnoozeUntil: "" });
+            toast(`已导出加密备份到 Documents，密码忘了无法恢复${photoNote}`);
+          } else {
+            toast(`已触发下载，请确认加密备份已保存；密码忘了无法恢复${photoNote}`);
+          }
+        })
+        .catch((e: unknown) => toast(
+          `加密导出失败：${e instanceof Error ? e.message : "文件没写出去"}，现有数据没动`));
+      return;
+    }
     void download(`fitness-backup-${todayStr()}.json`, stateRef.current)
       .then((r) => {
         if (r.confirmed) {
@@ -255,8 +290,27 @@ export function useImportExport(deps: ImportExportDeps) {
       .catch(() => toast("导出失败：文件没写出去，现有数据没动"));
   }, [stateRef, toast]);
 
+  /** 升级前自动备份：先快照（设置里可恢复），再导出一份升级前文件留底。 */
+  const backupBeforeUpgrade = useCallback((targetVersion: string) => {
+    const snapped = saveImportSnapshot(stateRef.current);
+    void download(
+      `fitness-backup-before-v${targetVersion}-${todayStr()}.json`,
+      stateRef.current,
+    ).then((r) => {
+      if (r.confirmed) {
+        updatePrefs({ lastBackupExportAt: todayStr(), backupSnoozeUntil: "" });
+      }
+      toast(snapped
+        ? "升级前已自动备份（快照+文件），放心装新版"
+        : "升级前备份文件已导出，快照没存上（存储可能已满）");
+    }).catch(() => toast(snapped
+      ? "升级前快照已存，备份文件没写出去"
+      : "升级前备份没存上（存储可能已满），建议先手动导出再升级"));
+  }, [stateRef, toast]);
+
   return {
     applyRoutines, resetLedger, importSnapshotInfo, restoreImportSnapshot,
     completeOnboarding, importAnyText, importOpenGym, exportOpenGym, exportBackup,
+    backupBeforeUpgrade,
   };
 }
