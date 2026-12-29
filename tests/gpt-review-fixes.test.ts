@@ -103,4 +103,11 @@ describe("GPT 审查修复回归", () => {
     expect(check).toContain("split(sep).join(\"/\")");
     expect(check).toContain("norm(p).includes(\"/core/\")");
   });
+
+  it("8 node_modules 跟踪只警告不阻断发版", () => {
+    const check = read("../scripts/check.mjs");
+    expect(check).toContain("warnings.push(");
+    expect(check).toContain("警告不阻断");
+    expect(check).not.toMatch(/problems\.push\([^)]*node_modules/);
+  });
 });

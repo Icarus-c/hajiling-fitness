@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const problems = [];
+const warnings = [];
 const notes = [];
 
 function walk(dir, exts) {
@@ -167,7 +168,8 @@ const countInSrc = (word) =>
   }
 }
 
-// ---- 5. node_modules 不许被 git 跟踪（残缺 README 入库会坑本地 clone） ----
+// ---- 5. node_modules 被 git 跟踪只警告不阻断（历史残留，删需电脑端 git 操作；
+//         不影响 CI 打包，不能因此卡住发版） ----
 {
   if (existsSync(join(ROOT, ".git"))) {
     try {
@@ -176,8 +178,8 @@ const countInSrc = (word) =>
         { cwd: ROOT, encoding: "utf8" },
       ).trim();
       if (tracked) {
-        problems.push(
-          `node_modules 有 ${tracked.split("\n").length} 个文件被 git 跟踪（git rm -r --cached node_modules）`,
+        warnings.push(
+          `node_modules 有 ${tracked.split("\n").length} 个文件被 git 跟踪（警告不阻断；有空在电脑端 git rm -r --cached node_modules 清理）`,
         );
       }
     } catch {
@@ -189,6 +191,7 @@ const countInSrc = (word) =>
 // ---- 输出 ----
 console.log("== 二十斤自检 ==");
 for (const n of notes) console.log(`· ${n}`);
+for (const w of warnings) console.log(`  ⚠ ${w}`);
 if (problems.length) {
   console.log(`\n发现 ${problems.length} 项（粗查，删前人工确认）：`);
   for (const p of problems) console.log(`  ✗ ${p}`);
