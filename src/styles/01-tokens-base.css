@@ -6,7 +6,7 @@
   --field:#fffdf7; --tile:rgba(255,253,247,.55); --dots:#c9b891;
   --card-border:#29241d; --shadow-ink:#29241d;
   --paper-dot:rgba(41,36,29,.055); --paper-line:rgba(125,111,92,.07);
-  --glass:rgba(250,245,233,.92); --glass-border:rgba(41,36,29,.22);
+  --glass:rgba(250,245,233,.92); --glass-soft:rgba(250,245,233,.55); --glass-border:rgba(41,36,29,.22);
   --lens:rgba(255,255,255,.38); --lens-border:rgba(255,255,255,.85);
   --dim-bg:#d8cdb4; --dim-ink:#8a7d63;
   /* 固定色（深浅模式同值：深底上的奶油字、玻璃高光、舷窗天色等） */
@@ -24,6 +24,9 @@
   --rgb-glow:255 150 80; --rgb-cream-2:246 236 217; --rgb-red-deep:190 50 20;
   --rgb-muted-dark:179 161 132; --rgb-gold:168 124 63;
   --rgb-red-dark:140 30 5; --rgb-muted:125 111 92;
+  /* 3D 正误语义色（用户明确要求，仅 3D 姿势例外）：正确绿、错误红 */
+  --ex3d-good:#2fa84f; --ex3d-bad:#e23b2e;
+  --rgb-ex3d-good:47 168 79; --rgb-ex3d-bad:226 59 46;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;touch-action:pan-y}

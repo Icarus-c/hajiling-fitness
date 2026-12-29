@@ -1,8 +1,10 @@
 /**
  * Vendored from talktofit-3d-exercises web/src/player (MIT, see
  * docs/licenses/TalktoFit-MIT.txt), pinned at TALKTOFIT_COMMIT.
- * Local changes: injected byte loader, cinnabar/amber (no green),
- * DPR cap 1.5, rotate-only controls, context loss on dispose.
+ * Local changes: injected byte loader, good/bad form colours
+ * (green/red, user-requested for this semantic only),
+ * DPR cap 1.5, rotate + pinch-zoom controls (canvas only),
+ * context loss on dispose.
  */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -34,9 +36,10 @@ export interface PlayerOptions {
 }
 
 const FOV = 6
-// Local change: no green in this app; correct form is amber, mistake cinnabar.
-const GOOD = 0xe8a33d
-const BAD = 0xd9481f
+// Local change (user-requested): correct form green, mistake red.
+// Scoped to 3D form semantics only; the rest of the app stays cinnabar.
+const GOOD = 0x2fa84f
+const BAD = 0xe23b2e
 const STEEL = [0xd4dcde, 0xbac1c2]
 const ease = (t: number) => t * t * (3 - 2 * t)
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -106,8 +109,11 @@ export class ExercisePlayer {
     }
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enablePan = false
-    // Local change: rotate only; pinch zoom stays off app-wide.
-    this.controls.enableZoom = false
+    // Local change (user-requested): pinch to zoom in on details.
+    // Scoped to this canvas (touch-action:none); page pinch zoom
+    // stays off app-wide. Distance bounds set per exercise in load().
+    this.controls.enableZoom = true
+    this.controls.zoomSpeed = 0.8
     this.controls.autoRotateSpeed = 1
     this.controls.addEventListener('start', () => {
       this.move = null
@@ -202,6 +208,7 @@ export class ExercisePlayer {
     this.muscle = 0
     this.opacity = opacity.map((o) => 0.8 * o)
     this.home = this.view(clip.header.camera)
+    this.zoomBounds(this.home.distance)
     this.controls.autoRotate = !still()
     this.look(this.home)
     this.draw()
@@ -429,6 +436,12 @@ export class ExercisePlayer {
     else this.last = 0
   }
 
+  /** Pinch-zoom range around the framed distance: in to 5x, out a bit. */
+  private zoomBounds(distance: number) {
+    this.controls.minDistance = distance * 0.2
+    this.controls.maxDistance = distance * 1.8
+  }
+
   private view({ center, from, height, width }: Framing): View {
     const tall = Math.max(height, width / this.camera.aspect)
     return {
@@ -460,6 +473,7 @@ export class ExercisePlayer {
     const header = this.loaded?.skin.clip.header
     if (header) {
       this.home = this.view(header.camera)
+      this.zoomBounds(this.home.distance)
       const guide = this.mistake && header.guides?.[this.mistake.id]
       this.move = null
       this.look(guide ? this.view(guide) : this.home)

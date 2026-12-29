@@ -86,14 +86,57 @@ describe("内置常规动作", () => {
 });
 
 describe("播放器本地改造", () => {
-  it("无绿色、DPR 封顶、旋转不缩放、注入式加载", () => {
+  it("正误语义色：正确绿、错误红（用户明确，仅 3D 姿势）", () => {
     const player = readFileSync(
       join(process.cwd(), "src/player3d/index.ts"), "utf8");
-    expect(player).not.toContain("0x03d173");
+    expect(player).toContain("const GOOD = 0x2fa84f");
+    expect(player).toContain("const BAD = 0xe23b2e");
+    expect(player).toContain("this.wrong ? BAD : GOOD");
+    const comp = readFileSync(
+      join(process.cwd(), "src/components/Exercise3D.tsx"), "utf8");
+    expect(comp).toContain("ex3d-good");
+    expect(comp).toContain("ex3d-bad");
+    expect(comp).toContain("setColors(next ? BAD : GOOD");
+    const tokens = readFileSync(
+      join(process.cwd(), "src/styles/01-tokens-base.css"), "utf8");
+    expect(tokens).toContain("--ex3d-good:#2fa84f");
+    expect(tokens).toContain("--ex3d-bad:#e23b2e");
+    const css = readFileSync(
+      join(process.cwd(), "src/styles/09-library-detail.css"), "utf8");
+    expect(css).toContain(".ex3d-poses .ex3d-good.on");
+    expect(css).toContain(".ex3d-poses .ex3d-bad.on");
+  });
+
+  it("DPR 封顶、双指缩放看细节、注入式加载", () => {
+    const player = readFileSync(
+      join(process.cwd(), "src/player3d/index.ts"), "utf8");
     expect(player).toContain("Math.min(1.5, devicePixelRatio)");
-    expect(player).toContain("enableZoom = false");
+    expect(player).toContain("enableZoom = true");
+    expect(player).toContain("minDistance = distance * 0.2");
+    expect(player).toContain("maxDistance = distance * 1.8");
+    expect(player).toContain("enablePan = false");
     expect(player).toContain("loadBytes");
     expect(player).toContain("forceContextLoss");
+  });
+
+  it("全屏放大：液态玻璃圆钮开关、返回键先关全屏、整屏舞台", () => {
+    const comp = readFileSync(
+      join(process.cwd(), "src/components/Exercise3D.tsx"), "utf8");
+    expect(comp).toContain("ex3d-full");
+    expect(comp).toContain("ex3d-glassbtn");
+    expect(comp).toContain("关闭全屏");
+    expect(comp).toContain("全屏放大看细节");
+    expect(comp).toContain("useBackHandler(full");
+    const css = readFileSync(
+      join(process.cwd(), "src/styles/09-library-detail.css"), "utf8");
+    expect(css).toContain(".ex3d-full{position:fixed;inset:0");
+    expect(css).toContain(".ex3d-glassbtn{position:absolute;top:10px;right:10px");
+    expect(css).toContain("border-radius:50%");
+    expect(css).toContain("backdrop-filter:blur(18px) saturate(1.8)");
+    expect(css).toContain(".ex3d-full .ex3d-stage{position:absolute;inset:0");
+    expect(css).toContain(".ex3d-full .ex3d-float{position:absolute");
+    expect(comp).not.toContain("ex3d-note");
+    expect(css).toContain(".ex3d-full .ex3d-canvas{height:100%}");
   });
 
   it("three 锁死版本（不跟上游漂）", () => {

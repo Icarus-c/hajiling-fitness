@@ -1,12 +1,15 @@
 /** 附录入口按使用频率排序：次数降序，同次数保持默认频率顺序。 */
 
 export type MoreEntryId =
-  | "library" | "stats" | "muscle" | "tools"
+  | "library" | "tools"
   | "photos" | "superset" | "utility" | "web";
 
-/** 默认顺序（按预估使用频率/重要性） */
+/**
+ * 默认顺序（按预估使用频率/重要性）。
+ * 数据分析/肌肉量统计已挪到快捷记录弹层底部，附录不再重复放。
+ */
 export const MORE_DEFAULT_ORDER: MoreEntryId[] = [
-  "library", "stats", "muscle", "tools",
+  "library", "tools",
   "photos", "superset", "utility", "web",
 ];
 

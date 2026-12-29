@@ -7,7 +7,7 @@ html[data-theme="dark"]{
   --field:#382a1a; --tile:rgba(56,42,26,.55); --dots:#6b5636;
   --card-border:#57452e; --shadow-ink:#000;
   --paper-dot:rgba(240,230,210,.05); --paper-line:rgba(179,161,132,.06);
-  --glass:rgba(43,36,27,.92); --glass-border:rgba(240,230,210,.24);
+  --glass:rgba(43,36,27,.92); --glass-soft:rgba(43,36,27,.55); --glass-border:rgba(240,230,210,.24);
   --lens:rgba(255,255,255,.16); --lens-border:rgba(255,255,255,.4);
   --dim-bg:#3a3122; --dim-ink:#8d7d61;
 }

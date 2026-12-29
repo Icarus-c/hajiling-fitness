@@ -8,7 +8,8 @@ import { useApp } from "../store";
 /**
  * 附录页入口：默认按预估使用频率/重要性排序，
  * 开「按使用频率排序」后按本机点击次数实时降序（同次数保持默认顺序）。
- * 教练入口在首页，不重复；教程/历史/数据同步在设置页。
+ * 教练入口在首页，不重复；教程/历史/数据同步在设置页；
+ * 数据分析/肌肉量统计在快捷记录弹层底部，附录不重复放。
  */
 export function MorePage() {
   const { state, latestWeight, openSheet, go, toast } = useApp();
@@ -26,24 +27,6 @@ export function MorePage() {
         <h3 className="serif">动作库</h3>
         <button className="menuitem" onClick={hit("library", () => go("library"))}>
           <span>查动作要点与替代动作<small>按肌群筛选、搜索，点开就能加入计划</small></span>
-          <span>→</span>
-        </button>
-      </div>
-    ),
-    stats: (
-      <div className="card" key="stats">
-        <h3 className="serif">数据分析</h3>
-        <button className="menuitem" onClick={hit("stats", () => go("stats"))}>
-          <span>容量趋势、进步曲线与 PR<small>周容量、频率热力、每动作最大重量</small></span>
-          <span>→</span>
-        </button>
-      </div>
-    ),
-    muscle: (
-      <div className="card" key="muscle">
-        <h3 className="serif">肌肉量统计</h3>
-        <button className="menuitem" onClick={hit("muscle", () => go("muscle"))}>
-          <span>肌肉图与周组数<small>正反人体图按本周组数着色，每肌群对照目标范围</small></span>
           <span>→</span>
         </button>
       </div>

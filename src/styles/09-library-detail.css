@@ -76,7 +76,9 @@ html[data-simple="1"] .libtips li::before{transform:none}
   .libmeta{grid-template-columns:repeat(2,1fr)}
 }
 
-/* 3D 演示（TalktoFit 播放器）：纸面舞台 + 朱砂高亮，拖动旋转 */
+/* 3D 演示（TalktoFit 播放器）：纸面舞台，拖动旋转。
+   正误语义色为用户明确要求的例外（仅 3D 姿势）：正确绿、错误红，
+   与 player3d GOOD/BAD 同值；其余界面仍朱砂唯一强调。 */
 .ex3d-open{width:100%;display:flex;flex-direction:column;gap:2px;align-items:center;
   padding:12px;margin:6px 0 10px}
 .ex3d-open small{font-size:11.5px;color:var(--muted);letter-spacing:.08em}
@@ -88,9 +90,92 @@ html[data-simple="1"] .libtips li::before{transform:none}
 .ex3d-overlay{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;
   align-items:center;justify-content:center;margin:0;padding:16px;text-align:center;
   color:var(--muted);font-size:13.5px;background:rgb(var(--rgb-red) / .04)}
-.ex3d-controls{margin-top:8px}
-.ex3d-compare{border-color:var(--red);color:var(--red)}
-.ex3d-note{font-size:11.5px;color:var(--muted);letter-spacing:.06em;margin:8px 0 0}
 @media (max-width:380px){
   .ex3d-canvas{height:300px}
+}
+
+/* 3D 全屏：一整层浮在详情页上，模型满屏为底，按钮浮在上面一层。
+   按钮质感取 LeiBox liquid-glass-button（玻璃按钮）：半透明折射感
+   靠 backdrop blur+saturate、高光内阴影、弹性按压；原版每钮一个
+   WebGL 上下文且需 Tailwind v4，与 3D 舞台叠加太重，故 CSS 实现。 */
+.ex3d-glassbtn{position:absolute;top:10px;right:10px;z-index:3;appearance:none;
+  width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  border:1.5px solid var(--glass-border);color:var(--ink);
+  background:var(--glass-soft);font-size:24px;font-weight:900;line-height:1;
+  cursor:pointer;backdrop-filter:blur(18px) saturate(1.8);
+  -webkit-backdrop-filter:blur(18px) saturate(1.8);
+  box-shadow:0 10px 24px rgb(var(--rgb-ink) / .22);
+  transition:transform .18s cubic-bezier(.34,1.56,.64,1)}
+.ex3d-glassbtn:active{transform:scale(.92)}
+.ex3d-full{position:fixed;inset:0;z-index:90;margin:0;padding:0;
+  background:linear-gradient(180deg,var(--paper),var(--paper2));
+  animation:fade .25s ease both}
+.ex3d-full .ex3d-stage{position:absolute;inset:0;border:none;border-radius:0;
+  background:transparent}
+.ex3d-full .ex3d-canvas{height:100%}
+.ex3d-full .ex3d-glassbtn{top:calc(12px + env(safe-area-inset-top,0px));right:14px}
+html.native .ex3d-full .ex3d-glassbtn,
+html.native .ex3d-full .ex3d-fullname{
+  top:calc(12px + max(env(safe-area-inset-top,0px),34px))}
+.ex3d-fullname{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));
+  left:14px;z-index:3;height:42px;padding:0 16px;border-radius:999px;
+  display:flex;align-items:center;line-height:1;
+  font-size:15px;font-weight:900;color:var(--ink);
+  background:var(--glass-soft);
+  border:1.5px solid var(--glass-border);
+  backdrop-filter:blur(18px) saturate(1.8);
+  -webkit-backdrop-filter:blur(18px) saturate(1.8);
+  box-shadow:0 10px 24px rgb(var(--rgb-ink) / .22)}
+/* 底部控制坞：一块玻璃托盘收齐全部按钮，分组对齐不散排。
+   第一行 播放圆钮 + 速度分段 + 男女分段；第二行姿势等宽平分。 */
+.ex3d-float{display:flex;flex-direction:column;gap:6px;margin-top:8px;
+  padding:7px;border-radius:18px;border:1.5px solid var(--line);
+  background:var(--tile)}
+.ex3d-row{display:flex;gap:6px;align-items:stretch}
+.ex3d-btn,.ex3d-seg button{appearance:none;border:none;cursor:pointer;
+  height:36px;padding:0 10px;border-radius:12px;background:transparent;
+  color:var(--ink);font-size:13px;font-weight:700;letter-spacing:.04em;
+  white-space:nowrap;transition:transform .18s cubic-bezier(.34,1.56,.64,1)}
+.ex3d-btn:active,.ex3d-seg button:active{transform:scale(.94)}
+.ex3d-btn:disabled{opacity:.45;cursor:default}
+.ex3d-play{flex:0 0 36px;width:36px;padding:0;border-radius:50%;font-size:13px;
+  background:var(--ink);color:var(--paper)}
+.ex3d-seg{flex:1;display:flex;gap:2px;padding:3px;border-radius:13px;
+  background:rgb(var(--rgb-ink) / .08)}
+.ex3d-seg button{flex:1;height:30px;border-radius:10px;color:var(--muted)}
+.ex3d-seg button.on{background:var(--paper);color:var(--ink);
+  box-shadow:0 2px 8px rgb(var(--rgb-ink) / .18)}
+.ex3d-poses .ex3d-btn{flex:1 1 0;min-width:0;padding:0 4px;font-size:12.5px;
+  background:rgb(var(--rgb-ink) / .08);overflow:hidden;text-overflow:ellipsis}
+.ex3d-poses .ex3d-good{color:var(--ex3d-good);
+  background:rgb(var(--rgb-ex3d-good) / .14)}
+.ex3d-poses .ex3d-bad{color:var(--ex3d-bad);
+  background:rgb(var(--rgb-ex3d-bad) / .12)}
+.ex3d-poses .ex3d-good.on{background:var(--ex3d-good);color:var(--cream)}
+.ex3d-poses .ex3d-bad.on{background:var(--ex3d-bad);color:var(--cream)}
+.ex3d-poses .ex3d-compare{flex:0 0 auto;background:transparent}
+.ex3d-poses .ex3d-compare.ex3d-good{color:var(--ex3d-good);
+  border:1.5px solid var(--ex3d-good)}
+.ex3d-poses .ex3d-compare.ex3d-bad{color:var(--ex3d-bad);
+  border:1.5px solid var(--ex3d-bad)}
+.ex3d-full .ex3d-float{position:absolute;left:14px;right:14px;z-index:3;
+  bottom:calc(14px + env(safe-area-inset-bottom,0px));margin-top:0;
+  pointer-events:auto;border-color:var(--glass-border);
+  background:var(--glass-soft);
+  backdrop-filter:blur(18px) saturate(1.8);
+  -webkit-backdrop-filter:blur(18px) saturate(1.8);
+  box-shadow:inset 0 1px 0 rgb(var(--rgb-white) / .7),
+    0 14px 32px rgb(var(--rgb-ink) / .28)}
+.ex3d-full .ex3d-seg{background:rgb(var(--rgb-white) / .1)}
+.ex3d-full .ex3d-poses .ex3d-good{background:rgb(var(--rgb-ex3d-good) / .22)}
+.ex3d-full .ex3d-poses .ex3d-bad{background:rgb(var(--rgb-ex3d-bad) / .2)}
+.ex3d-full .ex3d-seg button.on{background:rgb(var(--rgb-white) / .92);
+  color:var(--dark)}
+.ex3d-full .ex3d-poses .ex3d-good.on{background:rgb(var(--rgb-ex3d-good) / .92);
+  color:var(--cream)}
+.ex3d-full .ex3d-poses .ex3d-bad.on{background:rgb(var(--rgb-ex3d-bad) / .92);
+  color:var(--cream)}
+.ex3d-full .ex3d-poses .ex3d-compare{background:transparent}
+@media (prefers-reduced-motion:reduce){
+  .ex3d-full{animation:none}
 }

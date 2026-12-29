@@ -226,7 +226,7 @@ describe("09-library-detail.css", () => {
     new URL("../src/pages/Library.tsx", import.meta.url), "utf8",
   );
 
-  it("无绿色、朱砂唯一强调、走现有 CSS 变量", () => {
+  it("朱砂唯一强调（3D 正误色走 token 例外）、走现有 CSS 变量", () => {
     expect(css).not.toMatch(/green|lime|#0f0\b/i);
     expect(css).toContain("var(--red)");
     expect(css).toContain("var(--ink)");
