@@ -75,3 +75,22 @@ html[data-simple="1"] .libtips li::before{transform:none}
   .libdetail-hero{grid-template-columns:minmax(150px,50%) 1fr}
   .libmeta{grid-template-columns:repeat(2,1fr)}
 }
+
+/* 3D 演示（TalktoFit 播放器）：纸面舞台 + 朱砂高亮，拖动旋转 */
+.ex3d-open{width:100%;display:flex;flex-direction:column;gap:2px;align-items:center;
+  padding:12px;margin:6px 0 10px}
+.ex3d-open small{font-size:11.5px;color:var(--muted);letter-spacing:.08em}
+.ex3d{margin:6px 0 10px}
+.ex3d-stage{position:relative;border:1.5px dotted var(--line);border-radius:3px;
+  background:var(--tile);overflow:hidden}
+.ex3d-canvas{display:block;width:100%;height:340px;touch-action:none;cursor:grab}
+.ex3d-canvas:active{cursor:grabbing}
+.ex3d-overlay{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;
+  align-items:center;justify-content:center;margin:0;padding:16px;text-align:center;
+  color:var(--muted);font-size:13.5px;background:rgb(var(--rgb-red) / .04)}
+.ex3d-controls{margin-top:8px}
+.ex3d-compare{border-color:var(--red);color:var(--red)}
+.ex3d-note{font-size:11.5px;color:var(--muted);letter-spacing:.06em;margin:8px 0 0}
+@media (max-width:380px){
+  .ex3d-canvas{height:300px}
+}

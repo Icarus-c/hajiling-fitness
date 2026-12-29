@@ -28,6 +28,10 @@ src/
     planImport.ts  简易计划格式容错解析（任意 AI 可生成）
     opengym.ts     openGym 备份/计划格式互转
     exercises.ts   动作库（113 动作：肌群/要点/常见错误/替代/进阶退阶）
+    exercise3d.ts  TalktoFit 3D 映射（113 全覆盖，93 精确/20 近似明示）+
+                   内置常规 16 清单；talktofit-manifest.json 内置资产哈希清单
+  player3d/        TalktoFit Web 播放器 vendored（MIT，锁定 commit；注入式
+                   加载/无绿/DPR 封顶/只旋转），three 懒加载 chunk
     muscle.ts      肌肉量周统计（动作→肌群映射）
     superset.ts    超级组绑定清洗与打卡后决策
     stats.ts       数据分析（容量/1RM/热力图/PR）
@@ -54,6 +58,8 @@ src/
   native/
     island.ts      灵动岛 JS 桥：内容生成（iconState 三姿势）+ 动作队列消费
     feedback.ts    震动、休息到点本地通知
+    exercise3dAssets.ts 3D 数据加载：内置直读，其余 CDN gzip 按需下载+
+                   Filesystem Cache 缓存（之后离线）
   pages/         页面：Home/Plan/Train/Food/More/Coach/Settings/Onboarding/
                  Muscle/Library/Superset/Stats/Tutorial/Profile（数字档案，入口固定首页最开头）
   components/    sheets（弹层）/ bits / planTools / warmup / Tour /

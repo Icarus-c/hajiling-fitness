@@ -1,0 +1,535 @@
+{
+ "commit": "61230a8e997d0199d31db7978fc77ba22f13c1dd",
+ "files": [
+  {
+   "path": "clips/barbell-bench-press-female.bin",
+   "bytes": 156904,
+   "sha256": "7635a86019757106c2b2c421be7b9b2dce9aee141635cc43f7d5f9d3611a3367"
+  },
+  {
+   "path": "clips/barbell-bench-press-male.bin",
+   "bytes": 153968,
+   "sha256": "71918f5f40df95f52213b95d4414570338abc1ae616984f4dca64a1b5dc1a9d8"
+  },
+  {
+   "path": "clips/barbell-bent-over-row-female.bin",
+   "bytes": 145828,
+   "sha256": "64ae0eb40208bf2bed12b87e662f96bca708c7a747605b3c8f408bb469571cd5"
+  },
+  {
+   "path": "clips/barbell-bent-over-row-male.bin",
+   "bytes": 142384,
+   "sha256": "0704c07cdab1c61ab5fed482676d3d2c5fa4fa1d69cd269eb20262c11d691964"
+  },
+  {
+   "path": "clips/barbell-curl-female.bin",
+   "bytes": 140396,
+   "sha256": "ad2e66b0bdf07d872765b50d8fb180193c97489a1dbb2846c21c78e704e1cf97"
+  },
+  {
+   "path": "clips/barbell-curl-male.bin",
+   "bytes": 139860,
+   "sha256": "f8509295648b9485c2fb234015e4b5a3993150ce815799ed429772afe9e7114e"
+  },
+  {
+   "path": "clips/barbell-deadlift-female.bin",
+   "bytes": 194284,
+   "sha256": "9057e69fabb52489666436b7e5f9144a4e62c163834e176907fa0f7ff5214faf"
+  },
+  {
+   "path": "clips/barbell-deadlift-male.bin",
+   "bytes": 189128,
+   "sha256": "a09d117c44fa00db3c3f11dc0389622a2aa87997da0914be5d6e0720f993ed83"
+  },
+  {
+   "path": "clips/barbell-incline-bench-press-female.bin",
+   "bytes": 123956,
+   "sha256": "c7b0efdc96ceeedf287e62872b3d92e88ca18a6b3745ad0bd5a195492fb202dc"
+  },
+  {
+   "path": "clips/barbell-incline-bench-press-male.bin",
+   "bytes": 122772,
+   "sha256": "29ea2e0eebc40ebeccc829f5bc76848e247c5df55e5be48b5a480658b18f6aee"
+  },
+  {
+   "path": "clips/barbell-romanian-deadlift-female.bin",
+   "bytes": 181464,
+   "sha256": "fda253d7edbb2284ae503a25d6f2f56e96b5f5dee828438fc1169120c6b4c766"
+  },
+  {
+   "path": "clips/barbell-romanian-deadlift-male.bin",
+   "bytes": 177400,
+   "sha256": "6237ae8d9085cfc9689362ffcdb9f3a2140d040ae4a2a0b322af603d3cd78577"
+  },
+  {
+   "path": "clips/barbell-squat-female.bin",
+   "bytes": 184296,
+   "sha256": "667a02bff1c6094d34ac8108a69c928f41a6950ae8cf6700f2a7b0df57d61dac"
+  },
+  {
+   "path": "clips/barbell-squat-male.bin",
+   "bytes": 175120,
+   "sha256": "ed99758c0f4d773e21793ce5dc48188d433e6fd4c8c370327c936d7e2f9f84f5"
+  },
+  {
+   "path": "clips/cable-rope-pushdown-female.bin",
+   "bytes": 182924,
+   "sha256": "97074d0032aef0355256049776e058e3cc4d2da93b3b5eb00de88b1a22c6fd2e"
+  },
+  {
+   "path": "clips/cable-rope-pushdown-male.bin",
+   "bytes": 179164,
+   "sha256": "5bb5187014ad2be84e800301355571477c096aafb6d4f2dba47a65cbf7cafdc6"
+  },
+  {
+   "path": "clips/dumbbell-lateral-raise-female.bin",
+   "bytes": 139984,
+   "sha256": "c0a5b1270c4f18edf16b4a85b56d0db4ea9a10951bc8e19a51b4c2669894beca"
+  },
+  {
+   "path": "clips/dumbbell-lateral-raise-male.bin",
+   "bytes": 135784,
+   "sha256": "8836b71dd94ac911235143134d4b32ea152c6e1ddf82763a5774f1b8f9d9385c"
+  },
+  {
+   "path": "clips/lat-pulldown-female.bin",
+   "bytes": 194612,
+   "sha256": "fc24fdcff04eca1dbc642a4d28b4158e4631e0e2c641ea6aa8f73d1a6fe3d0ce"
+  },
+  {
+   "path": "clips/lat-pulldown-male.bin",
+   "bytes": 190440,
+   "sha256": "e668d019674c78370755ba45acbbfc92d11783a0467e6bf2b81438eb5a7ed06a"
+  },
+  {
+   "path": "clips/lying-leg-curl-female.bin",
+   "bytes": 177796,
+   "sha256": "3e306e4d68ccb7aad6aaca51997ef270f254746e43da2d4e1826bb7e49e0c6c5"
+  },
+  {
+   "path": "clips/lying-leg-curl-male.bin",
+   "bytes": 169100,
+   "sha256": "25a2667c8416dddd0389cd2ba0ba9b075b0b8b43c68fdacc6d3e8f7ea7f22fa5"
+  },
+  {
+   "path": "clips/machine-leg-press-female.bin",
+   "bytes": 135140,
+   "sha256": "dd168988fa7718c23d5bc78157c2c4cae4d3e1c0afa76f96b70d9efaf08182ef"
+  },
+  {
+   "path": "clips/machine-leg-press-male.bin",
+   "bytes": 133788,
+   "sha256": "94b8323606dc9f128c59584d692d32b24e7d268b33a86a8f447584f66040b8ae"
+  },
+  {
+   "path": "clips/machine-seated-cable-row-female.bin",
+   "bytes": 191392,
+   "sha256": "6603fbb3ef89a3cfe6f1e534348af0e6bb4b3b1aaa4d64e4a54ad787b69293b3"
+  },
+  {
+   "path": "clips/machine-seated-cable-row-male.bin",
+   "bytes": 186336,
+   "sha256": "a88019ecef4162c58c16112b5bd065c9ef4532c1109f6bb0060bd6a735a3dca7"
+  },
+  {
+   "path": "clips/pull-ups-female.bin",
+   "bytes": 154652,
+   "sha256": "20c1e15d8289e7593e1f0ade03f18ac4cb2ef7f8b850cdba09c5121fc63938f2"
+  },
+  {
+   "path": "clips/pull-ups-male.bin",
+   "bytes": 151780,
+   "sha256": "22b12efce64bcb2edc783edc1c6f4c46753171a4a0c1719a84ea9e93e5c9004d"
+  },
+  {
+   "path": "clips/push-up-female.bin",
+   "bytes": 134672,
+   "sha256": "ee065d5577e833868af3cda66d0fa3f19abf500803056caf378b3274b8cda007"
+  },
+  {
+   "path": "clips/push-up-male.bin",
+   "bytes": 132304,
+   "sha256": "585a2089fddf4e8152d9626707d25e3e4ce81fb56393f230a6a965f324b97340"
+  },
+  {
+   "path": "clips/standing-dumbbell-overhead-press-female.bin",
+   "bytes": 141468,
+   "sha256": "baeb60c86cee26da80a4c492f938f2355b3bbbc0f63244e59094d21e8bc4739a"
+  },
+  {
+   "path": "clips/standing-dumbbell-overhead-press-male.bin",
+   "bytes": 140152,
+   "sha256": "1c8ba37ce9c9538bc606b46971206cb48116fea6e1291a1b467530e94440f8cc"
+  },
+  {
+   "path": "equipment/bar-heavy.bin",
+   "bytes": 454676,
+   "sha256": "79929aa6d3540de7351da171f4cdc22b5a1dd2fa0b6e027a640dbbd1f110f2ef"
+  },
+  {
+   "path": "equipment/bar-heavy.json",
+   "bytes": 151,
+   "sha256": "efdebbddaf5bd76e2b6c7ad1a615c0ec9479ebb7eb41204d8259fc3a6ad496ea"
+  },
+  {
+   "path": "equipment/bar-light.bin",
+   "bytes": 268304,
+   "sha256": "eb8de43737fdf9bbc1650fb117bd2c3c74e42e911f81fe3cd68acd5d71764a1d"
+  },
+  {
+   "path": "equipment/bar-light.json",
+   "bytes": 150,
+   "sha256": "8f8284db8398954ba681c35512e64395ee7a5083af9b3ebb678f4b3f58ee671f"
+  },
+  {
+   "path": "equipment/bar.bin",
+   "bytes": 277200,
+   "sha256": "628b6736ed8035434bc33c2fc9b7bcbd3fcbd1db074f9b75eb17e65c073a9549"
+  },
+  {
+   "path": "equipment/bar.json",
+   "bytes": 150,
+   "sha256": "0301f967424d260087997ffb9e3dc9036db5d16a42b6ed860144907635ec0bf9"
+  },
+  {
+   "path": "equipment/dumbbell.bin",
+   "bytes": 65880,
+   "sha256": "8ac89fb9748dccf5da4ccc8198e0ae6242f4f0cd9ca98111a41e3922592bdfd9"
+  },
+  {
+   "path": "equipment/dumbbell.json",
+   "bytes": 144,
+   "sha256": "ad28a239d12b5168d017017243af26e891845dcca659684569c7f920c0909807"
+  },
+  {
+   "path": "equipment/gym-cable-column-1.bin",
+   "bytes": 91052,
+   "sha256": "3147eb9b10eae620ed645e5be3c6b5dad10f5e13b8cdb18435534f2ea72eab84"
+  },
+  {
+   "path": "equipment/gym-cable-column-1.json",
+   "bytes": 182,
+   "sha256": "192e09879b59423f4e2779459ebd140d728a4af345eed502f1b3d23dbb506525"
+  },
+  {
+   "path": "equipment/gym-cable-column-2.bin",
+   "bytes": 72360,
+   "sha256": "c570e0c688b1b818c80d49f3bebc3df8127540712b72ed7cf5a8b679dd10c42f"
+  },
+  {
+   "path": "equipment/gym-cable-column-2.json",
+   "bytes": 143,
+   "sha256": "11c4581aae5d3be88c0285f2f9e7e6d9f59cf364f0b8bcc98b884c0b493fd875"
+  },
+  {
+   "path": "equipment/gym-cable-column-3.bin",
+   "bytes": 32360,
+   "sha256": "38eabdef74f58ce4683526f2ca63bc00c9882d34dbf538dbbcfc00156fc121b4"
+  },
+  {
+   "path": "equipment/gym-cable-column-3.json",
+   "bytes": 141,
+   "sha256": "8096b8a4ed04aa536f8275d69bc6ae18de08265bdba3d15c469306279557a5be"
+  },
+  {
+   "path": "equipment/gym-cable-column.bin",
+   "bytes": 850716,
+   "sha256": "75d66c503050c4d04f7b64cc5601f4146812e696c9391367707362d42024b33f"
+  },
+  {
+   "path": "equipment/gym-cable-column.json",
+   "bytes": 202,
+   "sha256": "5e07b54b91b5d2f6ac22f2ee12fa38bfd0c7e11c44cd34f7e591281fd68b257a"
+  },
+  {
+   "path": "equipment/gym-lat-pulldown-1.bin",
+   "bytes": 40332,
+   "sha256": "160a9c83d6e96edf4cfd2e78b485d5c1de0da58ad9e0edcf3521d2e71cc6bf77"
+  },
+  {
+   "path": "equipment/gym-lat-pulldown-1.json",
+   "bytes": 153,
+   "sha256": "73ae85db06015203ec24436c9dc459e5fda3a7edb387eb74842381f28266267b"
+  },
+  {
+   "path": "equipment/gym-lat-pulldown-2.bin",
+   "bytes": 53768,
+   "sha256": "061bf394c28a7cf2c32192d3d7c52bd36058018ab2e40836fa55c3618917afac"
+  },
+  {
+   "path": "equipment/gym-lat-pulldown-2.json",
+   "bytes": 130,
+   "sha256": "6b3599ba06daf3c834606e48e54d6c68fe4dde1657ffbeadab1bb9eb40ca1535"
+  },
+  {
+   "path": "equipment/gym-lat-pulldown.bin",
+   "bytes": 741720,
+   "sha256": "40efe29bbf2ac43ca4076706edf89323ef11200e727d25ac0a419753d01abbc2"
+  },
+  {
+   "path": "equipment/gym-lat-pulldown.json",
+   "bytes": 205,
+   "sha256": "54066280ff4cda43d3623c0801d5b7d21dd2701136693534ed6ea4c5cc58863b"
+  },
+  {
+   "path": "equipment/gym-leg-press-45-1.bin",
+   "bytes": 333488,
+   "sha256": "8a6dab7d9490760be4fa161ae0624f14f2140abf816aec4e5a2d41e06aeca101"
+  },
+  {
+   "path": "equipment/gym-leg-press-45-1.json",
+   "bytes": 188,
+   "sha256": "a93aeeedb9c18f87cd343f30193766250496790fd781fb80996240669f597227"
+  },
+  {
+   "path": "equipment/gym-leg-press-45.bin",
+   "bytes": 622256,
+   "sha256": "ec4756d279382a69e9ab2b88bd993153554f14544dd6779d02628c610d69c4d1"
+  },
+  {
+   "path": "equipment/gym-leg-press-45.json",
+   "bytes": 164,
+   "sha256": "2ba7894167c3aafc3e0407c925439d9a61722796d63cfbda902aec08bf6d7d7f"
+  },
+  {
+   "path": "equipment/gym-lying-leg-curl-1.bin",
+   "bytes": 80912,
+   "sha256": "7a311b8f5124d3e54c4bdaf8dc6922f604814f823276c6c8b2efefe4d6ce7813"
+  },
+  {
+   "path": "equipment/gym-lying-leg-curl-1.json",
+   "bytes": 168,
+   "sha256": "64fd2aaa32de174c49d2013325c3e41563b51ce042876db90eb6fbb21da1c015"
+  },
+  {
+   "path": "equipment/gym-lying-leg-curl-2.bin",
+   "bytes": 168476,
+   "sha256": "487421844086c3c6e81bda96603504f00a12d445d18dbf26321aac76fcd4ebf8"
+  },
+  {
+   "path": "equipment/gym-lying-leg-curl-2.json",
+   "bytes": 158,
+   "sha256": "e5ae83a67c09cbdc8cecbc5f6a039bbcac0d543fa0b443d9f8e752d1cdb9d7b5"
+  },
+  {
+   "path": "equipment/gym-lying-leg-curl.bin",
+   "bytes": 560912,
+   "sha256": "d26e50b98e61927012a325c01765ff052842dcb8a5fce30d70da3b9865f9f2a6"
+  },
+  {
+   "path": "equipment/gym-lying-leg-curl.json",
+   "bytes": 215,
+   "sha256": "77a3de0d8c196eb69f824a85b103339f78083456efa4859b8a20d9d4d1c722da"
+  },
+  {
+   "path": "equipment/gym-olympic-flat-bench.bin",
+   "bytes": 348212,
+   "sha256": "fdcb6160b07f0edf622c9499ab77b30ecd0136d0791ec0fee9c6aa21060706ea"
+  },
+  {
+   "path": "equipment/gym-olympic-flat-bench.json",
+   "bytes": 163,
+   "sha256": "d96ce06889ecc420e49239f771a095142ca85c43a70faa37b9dec89a63f17c03"
+  },
+  {
+   "path": "equipment/gym-olympic-incline-bench.bin",
+   "bytes": 499728,
+   "sha256": "b60688d0c72c3cd89a4329e7e408f44d0edc77780d571da8ff9d5134c3b8571e"
+  },
+  {
+   "path": "equipment/gym-olympic-incline-bench.json",
+   "bytes": 176,
+   "sha256": "08067fa37d1eaa9254b4734b7f051568efe7595ea6ab24e814cea0117178e7e7"
+  },
+  {
+   "path": "equipment/set-141a082f98d3.bin",
+   "bytes": 26784,
+   "sha256": "141a082f98d3fa2a2602a41378fae338126f2041534a38613f0843eb094791ca"
+  },
+  {
+   "path": "equipment/set-141a082f98d3.json",
+   "bytes": 129,
+   "sha256": "6afc341e6f624006f42fc63ecc5439f24749eb8c2287ecf1e2d1e636326dd1ae"
+  },
+  {
+   "path": "equipment/set-1c046ab3abea.bin",
+   "bytes": 24336,
+   "sha256": "1c046ab3abea90155eb1a2defb36030f800ef8fada4a59bd5c813c920c7458a1"
+  },
+  {
+   "path": "equipment/set-1c046ab3abea.json",
+   "bytes": 127,
+   "sha256": "fad4d1f71a72c9c6ec5b801bcda6f7c115d12d2aeb732cc646d4b565fdf646b7"
+  },
+  {
+   "path": "equipment/set-1e16d10dc7b5.bin",
+   "bytes": 107136,
+   "sha256": "1e16d10dc7b5260e42abcc69e4d5abebb8200f7242aeface8d9cf0eca680ade4"
+  },
+  {
+   "path": "equipment/set-1e16d10dc7b5.json",
+   "bytes": 118,
+   "sha256": "e0b402aa7fdfc1eef8093d855b42286606b6405c04dca70dd86b63be260573cb"
+  },
+  {
+   "path": "equipment/set-554fcab90ec6.bin",
+   "bytes": 62496,
+   "sha256": "554fcab90ec68f0b2c3f018f5aedb3c5846789053960b46258c6f861f65607d3"
+  },
+  {
+   "path": "equipment/set-554fcab90ec6.json",
+   "bytes": 117,
+   "sha256": "9dfb7ceb3f91f87c2bb9c9dcec6bda980479a22a214f48d1a4f3da49ece964fe"
+  },
+  {
+   "path": "equipment/set-772a6cbdab0c.bin",
+   "bytes": 62496,
+   "sha256": "772a6cbdab0ce3a4ce47151dbc7a5a4af1f1a4d67ae0174d2528f6a54f108e36"
+  },
+  {
+   "path": "equipment/set-772a6cbdab0c.json",
+   "bytes": 117,
+   "sha256": "9dfb7ceb3f91f87c2bb9c9dcec6bda980479a22a214f48d1a4f3da49ece964fe"
+  },
+  {
+   "path": "equipment/set-821b5e8d69bf.bin",
+   "bytes": 107136,
+   "sha256": "821b5e8d69bf582ffa15159d6e332800729fd5321abec21afd2469b942a88410"
+  },
+  {
+   "path": "equipment/set-821b5e8d69bf.json",
+   "bytes": 118,
+   "sha256": "e0b402aa7fdfc1eef8093d855b42286606b6405c04dca70dd86b63be260573cb"
+  },
+  {
+   "path": "equipment/set-8b38d9c629a6.bin",
+   "bytes": 22320,
+   "sha256": "8b38d9c629a690a20ce5e703e4f6ac05a43c3b1e85b994a852abb076e43116f3"
+  },
+  {
+   "path": "equipment/set-8b38d9c629a6.json",
+   "bytes": 113,
+   "sha256": "1aa58eca6b11db1aa101ff200bda65288856fafed3fbcc0044db7ca3315b25fc"
+  },
+  {
+   "path": "equipment/set-b0fad978d747.bin",
+   "bytes": 26784,
+   "sha256": "b0fad978d747df8d42566d55d8e891696d6bbac490a5009f2bd7703aeb35acb8"
+  },
+  {
+   "path": "equipment/set-b0fad978d747.json",
+   "bytes": 129,
+   "sha256": "6afc341e6f624006f42fc63ecc5439f24749eb8c2287ecf1e2d1e636326dd1ae"
+  },
+  {
+   "path": "equipment/set-b1de100f4718.bin",
+   "bytes": 224208,
+   "sha256": "b1de100f4718a18391131fe676d2155aebc7087a984ba27b63de757afd1a56a7"
+  },
+  {
+   "path": "equipment/set-b1de100f4718.json",
+   "bytes": 146,
+   "sha256": "f7f1035f3cf35fe9a688d5250178f3b88ad2f97ec6d97bebfbf66f1fe8862b74"
+  },
+  {
+   "path": "equipment/set-ba75372099a1.bin",
+   "bytes": 224208,
+   "sha256": "ba75372099a1e2b8d9137510fd08d535cf3fecd87929f2379188ca01a47d8b2f"
+  },
+  {
+   "path": "equipment/set-ba75372099a1.json",
+   "bytes": 146,
+   "sha256": "f7f1035f3cf35fe9a688d5250178f3b88ad2f97ec6d97bebfbf66f1fe8862b74"
+  },
+  {
+   "path": "equipment/set-ce6957b09d12.bin",
+   "bytes": 22320,
+   "sha256": "ce6957b09d128197b933e4d3858893963edcd31f987c394c141524455e431432"
+  },
+  {
+   "path": "equipment/set-ce6957b09d12.json",
+   "bytes": 113,
+   "sha256": "1aa58eca6b11db1aa101ff200bda65288856fafed3fbcc0044db7ca3315b25fc"
+  },
+  {
+   "path": "equipment/set-f331f18d1313.bin",
+   "bytes": 24336,
+   "sha256": "f331f18d131318e0a8a5b3d98038fd974071e34d7f492ff138e4d81277d5aa93"
+  },
+  {
+   "path": "equipment/set-f331f18d1313.json",
+   "bytes": 127,
+   "sha256": "fad4d1f71a72c9c6ec5b801bcda6f7c115d12d2aeb732cc646d4b565fdf646b7"
+  },
+  {
+   "path": "rigs/body-grip-female.bin",
+   "bytes": 1287848,
+   "sha256": "ba7188195840bf5cd486909ed18b3517bd2914e02df32527e61e0a70a5891397"
+  },
+  {
+   "path": "rigs/body-grip-female.json",
+   "bytes": 355,
+   "sha256": "56052e73ab1112528536d20ef717b9deab227cae038ea1d46271a11b470a9a5f"
+  },
+  {
+   "path": "rigs/body-grip-male.bin",
+   "bytes": 1230912,
+   "sha256": "74dbf25e5123e25fbd6178ea344805875edd8fe1729af413f0da38d81c71ab24"
+  },
+  {
+   "path": "rigs/body-grip-male.json",
+   "bytes": 355,
+   "sha256": "1362de709f17f1cbe4adf7c3f5b656d5b4e6c8eb760c13bcaa530e547248e9f5"
+  },
+  {
+   "path": "rigs/body-overhead-female.bin",
+   "bytes": 1283464,
+   "sha256": "9d02ffe14e20d05ce73648dabfb81547c38503edee51424f6e8d7dd1a4d7fa89"
+  },
+  {
+   "path": "rigs/body-overhead-female.json",
+   "bytes": 355,
+   "sha256": "4ef417237167de71cd3e6e9b7478fde1cf0328e5bcc7dcae8df88410013a5cac"
+  },
+  {
+   "path": "rigs/body-overhead-male.bin",
+   "bytes": 1230844,
+   "sha256": "ce81c665b36525af34d1d79460a08906a819d80b660dbe6350bfed0438d506c5"
+  },
+  {
+   "path": "rigs/body-overhead-male.json",
+   "bytes": 355,
+   "sha256": "22aa7a096cc8b433016a1a75cf7f38fe3b6e53a75856026c72b5506ea80fa885"
+  },
+  {
+   "path": "rigs/body-palm-flat-female.bin",
+   "bytes": 1287848,
+   "sha256": "9b6b9837fc0f2822bbec3a147c76f16b87f1454bda577530c0f8226245b26aa4"
+  },
+  {
+   "path": "rigs/body-palm-flat-female.json",
+   "bytes": 355,
+   "sha256": "56052e73ab1112528536d20ef717b9deab227cae038ea1d46271a11b470a9a5f"
+  },
+  {
+   "path": "rigs/body-palm-flat-male.bin",
+   "bytes": 1230912,
+   "sha256": "34f277e901d78aecb02a2ff893e1ed429a9430a2c6d88999c85f1874ff984663"
+  },
+  {
+   "path": "rigs/body-palm-flat-male.json",
+   "bytes": 355,
+   "sha256": "1362de709f17f1cbe4adf7c3f5b656d5b4e6c8eb760c13bcaa530e547248e9f5"
+  },
+  {
+   "path": "skins/female.jpg",
+   "bytes": 675474,
+   "sha256": "d4a1d72cd64d730c74aa86f71579958d43dc536bac6d3684098e4a3d8dfa86d9"
+  },
+  {
+   "path": "skins/male.jpg",
+   "bytes": 752393,
+   "sha256": "69a9465992434333a81b7bb52f1b449f0ac1d00bdc8b016fdad604293d936af3"
+  }
+ ]
+}

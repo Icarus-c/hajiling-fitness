@@ -936,6 +936,10 @@ export function SettingsPage() {
           sub="Muscle map: Humanome (humanome.co), from Z-Anatomy and BodyParts3D, CC BY-SA 4.0">
           <span />
         </Row>
+        <Row label="3D 动作演示"
+          sub="TalktoFit 3D Exercises © 2026 Mustafa Cihat Aykaş, MIT License；器械模型 gym3d © 2026 devteamdrew, MIT License">
+          <span />
+        </Row>
         <Row label="分享图字体"
           sub="马善政体 Ma Shan Zheng © 2018 The Ma Shan Zheng Project Authors, SIL OFL 1.1">
           <span />

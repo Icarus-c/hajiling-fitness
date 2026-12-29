@@ -236,13 +236,16 @@ describe("09-library-detail.css", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it("CSS 里每个类都在 Library.tsx 用到（无死类）", () => {
+  it("CSS 里每个类都在 Library.tsx / Exercise3D.tsx 用到（无死类）", () => {
+    const exercise3d = readFileSync(
+      new URL("../src/components/Exercise3D.tsx", import.meta.url), "utf8",
+    );
     const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const classes = new Set(
       [...noComments.matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]),
     );
     expect(classes.size).toBeGreaterThan(15);
-    for (const c of classes) expect(library, c).toContain(c);
+    for (const c of classes) expect(library + exercise3d, c).toContain(c);
   });
 
   it("详情页包含肌群小图/小人动画/B站链接/个人历史入口", () => {

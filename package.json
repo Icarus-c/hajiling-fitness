@@ -8,7 +8,8 @@
     "@capacitor/local-notifications": "^9.0.1",
     "muscle-map": "1.2.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@babel/core": "^8.1.9",
@@ -20,6 +21,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -32,7 +34,7 @@
   "name": "hajiling-fitness",
   "private": true,
   "scripts": {
-    "build": "node scripts/decode-logo.mjs && tsc -b && vite build",
+    "build": "node scripts/decode-logo.mjs && node scripts/fetch-talktofit.mjs && tsc -b && vite build",
     "cap:sync": "cap sync android",
     "dev": "vite",
     "preview": "vite preview",
@@ -41,5 +43,5 @@
     "lint": "eslint src tests scripts eslint.config.js vite.config.ts capacitor.config.ts"
   },
   "type": "module",
-  "version": "0.7.7"
+  "version": "0.7.8"
 }

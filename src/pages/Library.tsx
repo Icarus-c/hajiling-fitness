@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState,
+} from "react";
 import { front, back } from "muscle-map";
 import { MuscleMap as MuscleMapView } from "muscle-map/react";
 import {
@@ -17,6 +19,11 @@ import { currentResolvedTheme, subscribeTheme } from "../core/theme";
 import type { Session } from "../core/types";
 import { useApp } from "../store";
 import { useBackHandler } from "../components/useBackHandler";
+import { exercise3DOf, isBuiltin3D } from "../core/exercise3d";
+
+// 3D 演示懒加载：three 只在点开时进包，不拖慢动作库首屏。
+const Exercise3D = lazy(() =>
+  import("../components/Exercise3D").then((m) => ({ default: m.Exercise3D })));
 
 function AddToPlanSheet({ exercise }: { exercise: CatalogExercise }) {
   const { state, applyRoutines, toast, closeSheet, go } = useApp();
@@ -239,6 +246,8 @@ function ExerciseDetail({ exercise: e, sessions, onJump, onAdd }: {
   onAdd: () => void;
 }) {
   const related = useMemo(() => relatedExercises(e), [e]);
+  const entry3d = exercise3DOf(e.name);
+  const [show3d, setShow3d] = useState(false);
   const tips = useMemo(() => equipmentSetupTips(e), [e]);
   const unit = e.name.includes("平板") ? "秒" : e.name.includes("农夫行走") ? "米" : "次";
   const dots = "●".repeat(LEVEL_ORDER[e.level] + 1) + "○".repeat(2 - LEVEL_ORDER[e.level]);
@@ -272,6 +281,27 @@ function ExerciseDetail({ exercise: e, sessions, onJump, onAdd }: {
         <SectionHead seal="错" title="常见错误" />
         <p>{e.mistake}</p>
       </section>
+
+      {entry3d && (
+        <section className="libsec">
+          <SectionHead seal="三" title="3D 演示" />
+          {show3d ? (
+            <Suspense fallback={<p className="libempty">加载 3D 播放器中…</p>}>
+              <Exercise3D entry={entry3d} name={e.name} />
+            </Suspense>
+          ) : (
+            <button className="btn ghost ex3d-open" onClick={() => setShow3d(true)}>
+              打开 3D 演示（可旋转 · 慢放 · 错误姿势对照）
+              <small>
+                {isBuiltin3D(entry3d)
+                  ? "内置模型，离线可看"
+                  : "首次打开下载约 60KB，之后缓存离线可看"}
+                {!entry3d.exact && " · 近似演示"}
+              </small>
+            </button>
+          )}
+        </section>
+      )}
 
       <section className="libsec">
         <SectionHead seal="调" title={`器械设置 · ${e.equipment}`} />
