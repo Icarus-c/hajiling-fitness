@@ -1,0 +1,41 @@
+{
+  "opengym_plan": 1,
+  "exported": "2027-01-01",
+  "name": "synthetic-fixture",
+  "unit": "kg",
+  "week": { "1": ["syn-a"], "3": ["syn-b"], "5": ["syn-c"] },
+  "routines": [
+    {
+      "id": "syn-a", "name": "全身 A（样本）", "emoji": "",
+      "ex": [
+        { "id": "0043", "sets": 3, "reps": 8, "prog": "double", "inc": 2.5, "repsMin": 6, "repsMax": 10, "note": "样本备注" },
+        { "id": "0025", "sets": 3, "reps": 8, "prog": "double", "inc": 2.5, "repsMin": 6, "repsMax": 10, "note": "" },
+        { "id": "0027", "sets": 3, "reps": 10, "prog": "double", "inc": 2.5, "repsMin": 8, "repsMax": 12, "note": "" },
+        { "id": "0426", "sets": 3, "reps": 10, "prog": "double", "inc": 1, "repsMin": 8, "repsMax": 12, "note": "" },
+        { "id": "0586", "sets": 2, "reps": 12, "prog": "double", "inc": 2.5, "repsMin": 10, "repsMax": 15, "note": "" },
+        { "id": "0334", "sets": 2, "reps": 15, "prog": "double", "inc": 1, "repsMin": 12, "repsMax": 20, "note": "" }
+      ]
+    },
+    {
+      "id": "syn-b", "name": "全身 B（样本）", "emoji": "",
+      "ex": [
+        { "id": "0085", "sets": 3, "reps": 8, "prog": "double", "inc": 2.5, "repsMin": 6, "repsMax": 10, "note": "" },
+        { "id": "2330", "sets": 3, "reps": 10, "prog": "double", "inc": 2.5, "repsMin": 8, "repsMax": 12, "note": "" },
+        { "id": "0047", "sets": 3, "reps": 10, "prog": "double", "inc": 2.5, "repsMin": 8, "repsMax": 12, "note": "" },
+        { "id": "1323", "sets": 3, "reps": 10, "prog": "double", "inc": 2.5, "repsMin": 8, "repsMax": 12, "note": "" },
+        { "id": "0241", "sets": 2, "reps": 12, "prog": "double", "inc": 2.5, "repsMin": 10, "repsMax": 15, "note": "" }
+      ]
+    },
+    {
+      "id": "syn-c", "name": "全身 C（样本）", "emoji": "",
+      "ex": [
+        { "id": "0739", "sets": 3, "reps": 10, "prog": "double", "inc": 5, "repsMin": 8, "repsMax": 12, "note": "" },
+        { "id": "0031", "sets": 2, "reps": 12, "prog": "double", "inc": 1, "repsMin": 10, "repsMax": 15, "note": "" },
+        { "id": "imp-自定义样本动作", "name": "自定义样本动作", "sets": 2, "reps": 10, "prog": "double", "inc": 1, "repsMin": 8, "repsMax": 12, "note": "", "muscle": "chest", "equipment": "哑铃", "startWeight": 7.5 },
+        { "id": "0043", "sets": 2, "reps": 6, "prog": "double", "inc": 2.5, "repsMin": 5, "repsMax": 8, "note": "" },
+        { "id": "0025", "sets": 2, "reps": 6, "prog": "double", "inc": 2.5, "repsMin": 5, "repsMax": 8, "note": "" }
+      ]
+    }
+  ],
+  "customEx": []
+}

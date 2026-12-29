@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useRef, useState, type ReactNode, type RefObject } from "react";
 import { decideAfterSet, supersetLabel } from "../core/superset";
 import { loadPrefs } from "../core/prefs";
 import { cooldownPlan } from "../core/warmup";
@@ -6,8 +6,8 @@ import { resolveRest } from "../core/rest";
 import { todayStr } from "../core/seed";
 import {
   applyToggleSet, buildActiveWorkout, collectPRs, doneSetCount,
-  incompleteEntries, insertAddedSet, moveEntryToEnd, nextUntrainedIndex,
-  recomputeSetPR, sessionFromActive, trainedExerciseNames,
+  incompleteEntries, insertAddedSet, moveEntryToEnd, nextUntrainedWrap,
+  recomputeSetPR, sessionFromActive,
 } from "../core/workoutMachine";
 import type { AppState } from "../core/types";
 import { vibrateTap } from "../native/feedback";
@@ -28,6 +28,8 @@ interface WorkoutDeps {
   flushSaver: () => void;
 }
 
+const TRAIN_CURSOR_KEY = "hajiling-train-cursor";
+
 /**
  * 训练编排：开练、打卡、加组、推进、完成/放弃。
  * 状态变换走 core/workoutMachine 纯函数，这里只管副作用
@@ -38,12 +40,33 @@ export function useWorkout(deps: WorkoutDeps) {
     stateRef, update, toast, go, openSheet, closeSheet,
     latestWeight, startTimer, stopTimer, flushSaver,
   } = deps;
-  const [trainIndex, setTrainIndex] = useState(0);
+  // 当前动作游标持久化（按场次 startedAt 绑定）：杀进程/重开 App 后
+  // 卡片与岛「记录本组」仍对准上次练的动作，不回落到第 1 个误打。
+  const [trainIndex, setTrainIndexState] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem(TRAIN_CURSOR_KEY);
+      const active = stateRef.current.active;
+      if (!raw || !active) return 0;
+      const c = JSON.parse(raw) as { startedAt?: number; index?: number };
+      if (c.startedAt === active.startedAt && typeof c.index === "number"
+        && c.index >= 0 && c.index < active.entries.length) return c.index;
+    } catch { /* 坏存档回落 0 */ }
+    return 0;
+  });
+  const trainIndexRef = useRef(trainIndex);
+  const setTrainIndex = useCallback((i: number) => {
+    trainIndexRef.current = i; // 同步推进：岛连发 next+complete 不读旧下标
+    setTrainIndexState(i);
+    try {
+      localStorage.setItem(TRAIN_CURSOR_KEY, JSON.stringify({
+        startedAt: stateRef.current.active?.startedAt ?? 0, index: i,
+      }));
+    } catch { /* 存不下不挡训练 */ }
+  }, [stateRef]);
   const [warmupDoneFor, setWarmupDoneFor] = useState<number | null>(null);
 
   const startWorkout = useCallback((routineId: string) => {
     const cur = stateRef.current;
-    setTrainIndex(0);
     if (cur.active && cur.active.routineId !== routineId) {
       if (!window.confirm("已有一场训练进行中，放弃它改练这个？")) {
         go("train");
@@ -53,15 +76,17 @@ export function useWorkout(deps: WorkoutDeps) {
     if (!cur.active || cur.active.routineId !== routineId) {
       const r = cur.routines.find((x) => x.id === routineId);
       if (!r) return;
+      if (!r.exercises.length) { toast("这个训练日还没有动作，先加动作再开练"); return; }
       const bw = latestWeight;
       update((draft) => {
         draft.active = buildActiveWorkout(
           r, draft.sessions, bw, todayStr(), Date.now(),
         );
       });
+      setTrainIndex(0); // 新场次从第一个动作开始（续练同场次保留游标）
     }
     go("train");
-  }, [stateRef, go, update, latestWeight]);
+  }, [stateRef, go, update, latestWeight, setTrainIndex, toast]);
 
   const toggleSet = useCallback((ei: number, si: number) => {
     const cur = stateRef.current;
@@ -96,9 +121,14 @@ export function useWorkout(deps: WorkoutDeps) {
           ? `超级组一轮完成，休息后做 ${label ?? "下一动作"}`
           : `不休息，直接做 ${label ?? "下一动作"}`);
       } else if (prMsg) toast(prMsg);
-      else if (exerciseDoneMsg) window.setTimeout(() => toast(exerciseDoneMsg!), 350);
+      else if (exerciseDoneMsg) {
+        // 延迟提示只在用户还停在本动作时弹，已切走就不误导
+        window.setTimeout(() => {
+          if (trainIndexRef.current === ei) toast(exerciseDoneMsg!);
+        }, 350);
+      }
     }
-  }, [stateRef, update, toast, startTimer, stopTimer]);
+  }, [stateRef, update, toast, startTimer, stopTimer, setTrainIndex]);
 
   const setField = useCallback(
     (ei: number, si: number, field: "weight" | "reps" | "rir" | "painLevel", val: number) => {
@@ -109,6 +139,14 @@ export function useWorkout(deps: WorkoutDeps) {
         // 已打卡组改重量/次数后 PR 跟着重算，不留幽灵徽章
         if ((field === "weight" || field === "reps") && entry.sets[si].done) {
           entry.sets[si].pr = recomputeSetPR(entry, entry.sets[si], draft.sessions);
+          // 同动作已有不低于本组的 PR 时不重复标（与打卡去重口径一致）
+          const pr = entry.sets[si].pr;
+          if (pr) {
+            const val = parseFloat(pr.value) || 0;
+            const beaten = entry.sets.some((x, xi) => xi !== si && x.done && x.pr
+              && x.pr.type === pr.type && (parseFloat(x.pr.value) || 0) >= val);
+            if (beaten) entry.sets[si].pr = null;
+          }
         }
       });
     },
@@ -122,23 +160,42 @@ export function useWorkout(deps: WorkoutDeps) {
     });
   }, [update]);
 
-  /** 卡片飞走动画结束后调用：skip=器械被占挪到最后；否则进下一个未练动作。 */
+  /**
+   * 卡片飞走动画结束后调用：skip=器械被占挪到最后；否则进下一个未练
+   * 动作（后面没有就绕回前面漏练的，超级组 A1 不会被锁死回不去）。
+   * 下标读同步 ref，岛按钮连发时不读渲染前的旧值。
+   */
   const advanceAfterFly = useCallback((skip: boolean) => {
     const cur = stateRef.current;
     if (!cur.active) return;
+    const entries = cur.active.entries;
+    const idx = Math.min(Math.max(trainIndexRef.current, 0), entries.length - 1);
     if (skip) {
-      const movedName = cur.active.entries[trainIndex]?.name;
+      if (idx >= entries.length - 1) {
+        toast("已经是最后一个动作了");
+        return;
+      }
+      const movedName = entries[idx]?.name;
+      const reordered = moveEntryToEnd(entries, idx);
       update((draft) => {
         if (!draft.active) return;
-        draft.active.entries = moveEntryToEnd(draft.active.entries, trainIndex);
+        draft.active.entries = moveEntryToEnd(draft.active.entries, idx);
       });
+      // 焦点落到挪走后当前位置起第一个未练动作（没有就绕回前面）
+      const target = reordered.findIndex(
+        (x, i) => i >= idx && x.sets.some((y) => !y.warmup && !y.done),
+      );
+      const wrap = target >= 0 ? target : nextUntrainedWrap(reordered, idx);
+      setTrainIndex(wrap >= 0 ? wrap : idx);
       toast(`「${movedName}」器械被占，挪到最后`);
       return;
     }
-    const nextIdx = nextUntrainedIndex(cur.active.entries, trainIndex);
+    const nextIdx = nextUntrainedWrap(entries, idx);
     if (nextIdx >= 0) setTrainIndex(nextIdx);
-    else toast("全部动作练完了，点完成训练记账");
-  }, [stateRef, trainIndex, update, toast]);
+    else if (entries[idx]?.sets.some((y) => !y.warmup && !y.done)) {
+      toast("只剩这个动作没练完了");
+    } else toast("全部动作练完了，点完成训练记账");
+  }, [stateRef, update, toast, setTrainIndex]);
 
   const finishWorkout = useCallback((confirmed = false) => {
     const cur = stateRef.current;
@@ -185,7 +242,7 @@ export function useWorkout(deps: WorkoutDeps) {
     });
     stopTimer();
     flushSaver(); // 记账完成立即落盘，不等防抖窗口
-    const cooldown = cooldownPlan(trainedExerciseNames(a));
+    const cooldown = cooldownPlan(a.entries.filter((e) => e.sets.some((x) => x.done && !x.warmup)).map((e) => ({ name: e.name, muscle: e.muscle })));
     openSheet(
       <>
         <h2 className="serif">练完了，记上了</h2>

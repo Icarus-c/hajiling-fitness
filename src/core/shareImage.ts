@@ -185,14 +185,15 @@ export function pickAchievementBgIndex(rand = Math.random): number {
 export function monthShareBgIndex(month: number): number {
   return SHARE_MONTH_BG[Math.min(12, Math.max(1, Math.floor(month))) - 1];
 }
+const SHARE_BASE = import.meta.env.BASE_URL || "./";
 export function shareBgPath(kind: ShareKind, state: AppState, now = new Date(), rand = Math.random): string {
-  if (kind === "weekly") return `share-week-${String(weekShareBgIndex(weeklyShareData(state, now).weekNo)).padStart(2, "0")}.jpg`;
-  if (kind === "monthly") return `share-month-${String(monthShareBgIndex(monthlyShareData(state, now).month)).padStart(2, "0")}.jpg`;
-  if (kind === "achievement") return `share-ach-${String(pickAchievementBgIndex(rand)).padStart(2, "0")}.jpg`;
-  return `share-bg-${pickShareBgIndex(rand)}.jpg`;
+  if (kind === "weekly") return `${SHARE_BASE}share-week-${String(weekShareBgIndex(weeklyShareData(state, now).weekNo)).padStart(2, "0")}.jpg`;
+  if (kind === "monthly") return `${SHARE_BASE}share-month-${String(monthShareBgIndex(monthlyShareData(state, now).month)).padStart(2, "0")}.jpg`;
+  if (kind === "achievement") return `${SHARE_BASE}share-ach-${String(pickAchievementBgIndex(rand)).padStart(2, "0")}.jpg`;
+  return `${SHARE_BASE}share-bg-${pickShareBgIndex(rand)}.jpg`;
 }
 /** 加载一张 zine 底图（每日随机/周按序号/月按月/成就随机），失败返回 null 回退纯纸面。 */
-export function loadShareBg(path = `share-bg-${pickShareBgIndex()}.jpg`): Promise<HTMLImageElement | null> {
+export function loadShareBg(path = `${SHARE_BASE}share-bg-${pickShareBgIndex()}.jpg`): Promise<HTMLImageElement | null> {
   if (typeof Image === "undefined") return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();

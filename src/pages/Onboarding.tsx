@@ -5,6 +5,7 @@ import {
   recommendNovice, type Gender, type PlanTemplate,
 } from "../core/templates";
 import { loadPrefs, updatePrefs } from "../core/prefs";
+import { PROTEIN_PER_KG } from "../core/goal";
 import type { Routine } from "../core/types";
 import { useApp } from "../store";
 import { PlanImportBox, TemplateCard, TemplateLibrary } from "../components/planTools";
@@ -21,7 +22,8 @@ type Step =
   | "vet-hasplan" | "vet-import" | "vet-templates" | "vet-body" | "import";
 
 type Goal = "gain" | "lose" | "keep";
-const PROTEIN_PER_KG: Record<Goal, number> = { gain: 1.8, lose: 2.0, keep: 1.6 };
+const proteinFactor = (g: Goal) =>
+  PROTEIN_PER_KG[g === "keep" ? "maintain" : g];
 
 export function Onboarding() {
   const { completeOnboarding, setShowOnboarding, toast } = useApp();
@@ -46,31 +48,68 @@ export function Onboarding() {
     const prev = history[history.length - 1];
     if (prev) { setHistory(history.slice(0, -1)); setStep(prev); }
   };
-  // 系统返回：向导内退一步；第一步也消费（不退桌面，跳过按钮在右上角）
-  useBackHandler(true, () => { back(); return true; });
   const skip = () => {
     updatePrefs({ onboarded: true });
     setShowOnboarding(false);
     toast("已跳过，之后在计划页选计划就行");
   };
-  const bodyData = () => ({
-    heightCm: Number(height) || undefined,
-    weight: Number(weight) || undefined,
-    targetWeight: Number(target) || undefined,
+  // 系统返回：向导内退一步；第一步给跳过确认，不死吞无反馈
+  useBackHandler(true, () => {
+    if (history.length === 0) {
+      if (window.confirm("暂时跳过新手设置？之后可在设置里重新进入向导或选计划。")) {
+        skip();
+      }
+      return true;
+    }
+    back();
+    return true;
   });
+  // 身体数据范围校验：填了但越界返回 null 拦截，不悄悄丢弃也不写坏账本
+  const bodyData = (): {
+    heightCm?: number; weight?: number; targetWeight?: number;
+  } | null => {
+    const parse = (s: string, min: number, max: number) => {
+      if (!s.trim()) return undefined;
+      const n = Number(s);
+      return Number.isFinite(n) && n >= min && n <= max
+        ? Math.round(n * 100) / 100 : NaN;
+    };
+    const h = parse(height, 80, 240);
+    const w = parse(weight, 20, 300);
+    const t = parse(target, 20, 300);
+    if ([h, w, t].some((x) => typeof x === "number" && Number.isNaN(x))) {
+      return null;
+    }
+    return {
+      ...(h !== undefined ? { heightCm: h } : {}),
+      ...(w !== undefined ? { weight: w } : {}),
+      ...(t !== undefined ? { targetWeight: t } : {}),
+    };
+  };
+  const bodyOrToast = () => {
+    const body = bodyData();
+    if (!body) {
+      toast("请检查身高体重范围（身高 80–240cm，体重 20–300kg）");
+    }
+    return body;
+  };
   const finishNovice = (t: PlanTemplate, routines: Routine[]) => {
-    const w = Number(weight) || 0;
+    const body = bodyOrToast();
+    if (!body) return;
     completeOnboarding({
-      ...bodyData(),
+      ...body,
       routines,
-      proteinTarget: w > 0 ? Math.round(w * PROTEIN_PER_KG[goal]) : undefined,
+      // 不把自动系数算出的目标写死成手动值：proteinTarget 保持 0=自动，
+      // 之后体重变化按新体重与目标系数自动算（设置里填 0 也可恢复自动）。
       goal: goal === "keep" ? "maintain" : goal,
     });
     toast(`计划定好了：${t.name}`);
   };
   const finishVet = () => {
+    const body = bodyOrToast();
+    if (!body) return;
     completeOnboarding({
-      ...bodyData(),
+      ...body,
       routines: pickedRoutines ?? undefined,
     });
     toast(picked ? `计划定好了：${picked.name}` : "欢迎回来，开练吧");
@@ -78,11 +117,13 @@ export function Onboarding() {
 
   const numField = (
     label: string, value: string, set: (v: string) => void, unit: string,
+    min: number, max: number,
   ) => (
     <label className="onboard-field">
       <span>{label}</span>
       <span className="onboard-input">
         <input type="number" inputMode="decimal" value={value}
+          min={min} max={max}
           onChange={(e) => set(e.target.value)} placeholder="—" />
         <small>{unit}</small>
       </span>
@@ -141,11 +182,13 @@ export function Onboarding() {
       {step === "novice-body" && (
         <div className="onboard-body">
           <h1 className="serif onboard-title">你的身体数据</h1>
-          <p className="muted">用来算蛋白质目标和起始重量，之后都能改。</p>
-          {numField("身高", height, setHeight, "cm")}
-          {numField("当前体重", weight, setWeight, "kg")}
-          {numField("目标体重", target, setTarget, "kg")}
-          <button className="btn" onClick={() => go("novice-days")}>下一步</button>
+          <p className="muted">用来算蛋白质目标和记录体重趋势，之后都能在设置里改。</p>
+          {numField("身高", height, setHeight, "cm", 80, 240)}
+          {numField("当前体重", weight, setWeight, "kg", 20, 300)}
+          {numField("目标体重", target, setTarget, "kg", 20, 300)}
+          <button className="btn" onClick={() => {
+            if (bodyOrToast()) go("novice-days");
+          }}>下一步</button>
         </div>
       )}
 
@@ -195,7 +238,7 @@ export function Onboarding() {
           <p className="muted">
             每周 {days} 天 · {goal === "gain" ? "增肌" : goal === "lose" ? "减脂" : "保持"}
             {Number(weight) > 0
-              ? ` · 蛋白质目标 ${Math.round(Number(weight) * PROTEIN_PER_KG[goal])}g/天`
+              ? ` · 蛋白质目标 ${Math.round(Number(weight) * proteinFactor(goal))}g/天`
               : ""}
           </p>
           <TemplateCard template={recommendNovice(days)} gender={gender} onUse={finishNovice} />
@@ -237,9 +280,9 @@ export function Onboarding() {
         <div className="onboard-body">
           <h1 className="serif onboard-title">补一下身体数据</h1>
           <p className="muted">可跳过，之后在设置里填。</p>
-          {numField("身高", height, setHeight, "cm")}
-          {numField("当前体重", weight, setWeight, "kg")}
-          {numField("目标体重", target, setTarget, "kg")}
+          {numField("身高", height, setHeight, "cm", 80, 240)}
+          {numField("当前体重", weight, setWeight, "kg", 20, 300)}
+          {numField("目标体重", target, setTarget, "kg", 20, 300)}
           <button className="btn redbtn" onClick={finishVet}>完成，开练</button>
         </div>
       )}

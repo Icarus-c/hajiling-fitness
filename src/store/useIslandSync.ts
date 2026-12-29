@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { loadPrefs } from "../core/prefs";
-import { firstUndoneWorkSet } from "../core/workoutMachine";
+import { firstUndoneWorkSet, nextUntrainedWrap } from "../core/workoutMachine";
 import type { AppState } from "../core/types";
 import {
   drainIslandActions, hideIsland, islandContentForWorkout, onIslandAction,
@@ -55,10 +55,15 @@ export function useIslandSync(deps: IslandDeps) {
     void showTrainingIsland(content);
   }, [state.active, trainIndex, timer, warmupDoneFor]);
 
-  const trainIndexRef = useRef(trainIndex);
-  trainIndexRef.current = trainIndex;
+  // 同步游标：一次 drain 里连消费 nextExercise 再 completeSet 时，
+  // completeSet 必须落在新动作上，不能读 React 渲染前的旧 trainIndex。
+  const cursorRef = useRef(trainIndex);
+  cursorRef.current = trainIndex;
   const timerRef = useRef(timer);
   timerRef.current = timer;
+  // 岛按钮防手抖连点：同类动作 500ms 内只执行一次（明确节流，不吞队列）
+  const lastCompleteAtRef = useRef(0);
+  const lastNextAtRef = useRef(0);
 
   const handleIslandAction = useCallback((action: QueuedIslandAction) => {
     const cur = stateRef.current;
@@ -66,14 +71,24 @@ export function useIslandSync(deps: IslandDeps) {
     // 点击对应的场次与当前训练不一致（旧通知/已换场次）：丢弃
     if (action.workoutStartedAt && action.workoutStartedAt !== cur.active.startedAt) return;
     if (action.kind === "completeSet") {
+      const now = Date.now();
+      if (now - lastCompleteAtRef.current < 500) return;
+      lastCompleteAtRef.current = now;
       const entries = cur.active.entries;
-      const ei = Math.min(Math.max(trainIndexRef.current, 0), entries.length - 1);
+      const ei = Math.min(Math.max(cursorRef.current, 0), entries.length - 1);
       const entry = entries[ei];
       if (!entry) return;
       const si = firstUndoneWorkSet(entry);
       if (si < 0) return; // 当前动作已全打完，不误打下一动作
       toggleSet(ei, si);
     } else if (action.kind === "nextExercise") {
+      const now = Date.now();
+      if (now - lastNextAtRef.current < 500) return;
+      lastNextAtRef.current = now;
+      // 先同步推进游标（与 advanceAfterFly 的回绕目标一致），
+      // 紧随其后的 completeSet 才打在新动作上
+      const target = nextUntrainedWrap(cur.active.entries, cursorRef.current);
+      if (target >= 0) cursorRef.current = target;
       // 语义同 App 内「做完了，下一个」：未打卡组保留未打，进下一个未练动作
       advanceAfterFly(false);
     } else if (action.kind === "skipRest") {

@@ -48,7 +48,7 @@ export const MUSCLE_BY_ID: Record<MuscleId, MuscleDef> = Object.fromEntries(
  */
 const RULES: [RegExp, MuscleId][] = [
   // 腿部器械先于「弯举」等通用词
-  [/腿弯举|俯卧.*弯举|坐姿.*弯举/, "hamstrings"],
+  [/腿弯举|俯卧(腿|器械)弯举|坐姿腿弯举|坐姿器械弯举/, "hamstrings"], // 坐姿哑铃弯举是二头，不误判腿后侧
   [/腿屈伸|腿伸展/, "quads"],
   [/臀推|臀桥|髋外展|后踢|蚌式/, "glutes"],
   [/提踵|踮脚/, "calves"],
@@ -110,10 +110,15 @@ export function weekRange(offsetWeeks: number, today = new Date()): { start: str
 }
 
 /** 某周已完成组数（只数 done 且非热身组），按主肌群汇总。 */
-export function doneCounts(sessions: Session[], range: { start: string; end: string }): MuscleCounts {
+export function doneCounts(
+  sessions: Session[],
+  range: { start: string; end: string },
+  today = new Date(),
+): MuscleCounts {
   const counts = emptyCounts();
+  const todayKey = ymd(today);
   for (const s of sessions) {
-    if (s.date < range.start || s.date > range.end) continue;
+    if (s.date < range.start || s.date > range.end || s.date > todayKey) continue;
     for (const e of s.entries) {
       const done = e.sets.filter((x) => x.done && !x.warmup).length;
       if (done > 0) counts[resolveMuscle(e)] += done;

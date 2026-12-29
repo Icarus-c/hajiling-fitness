@@ -4,9 +4,10 @@ import { EXERCISE_CATALOG } from "../core/exercises";
 import { MUSCLES } from "../core/muscle";
 import {
   coachMemoryAdvice, customToExerciseDef, deloadAdvice, MEASUREMENT_LABELS,
-  measurementTrend, milestones, moveExercise,
+  measurementTrend, milestones,
   type MeasurementKey,
 } from "../core/p2";
+import { moveExercise, sanitizeSupersets } from "../core/superset";
 import { todayStr } from "../core/seed";
 import { ensureArtFont } from "../core/artFont";
 import { drawShare, loadShareBg, shareBgPath, SHARE_H, SHARE_W, type ShareKind } from "../core/shareImage";
@@ -25,6 +26,18 @@ import { recomputeSetPR } from "../core/workoutMachine";
 function num(v: string): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+/** 与备份校验同源的写入约束：UI 写进账本的数值重启后必须读得回来。 */
+function clampInt(v: number, min: number, max: number, def: number): number {
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : def;
+}
+
+function isValidDateStr(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
 function CustomExerciseCard() {
@@ -65,9 +78,12 @@ function CustomExerciseCard() {
             <li key={e.id}>
               <span>{e.name}<small className="muted"> {MUSCLES.find((m) => m.id === e.muscle)?.name ?? e.muscle} · {e.equipment}</small></span>
               <span className="dots" />
-              <button className="chip" onClick={() => updateState((draft) => {
-                draft.customExercises = (draft.customExercises ?? []).filter((x) => x.id !== e.id);
-              })}>删除</button>
+              <button className="chip" onClick={() => {
+                if (!window.confirm(`删掉自定义动作「${e.name}」？计划里已加入的同名动作不受影响。`)) return;
+                updateState((draft) => {
+                  draft.customExercises = (draft.customExercises ?? []).filter((x) => x.id !== e.id);
+                });
+              }}>删除</button>
             </li>
           ))}
         </ul>
@@ -91,7 +107,18 @@ function PlanEditorCard() {
     if (!routine) return;
     updateState((draft) => {
       const r = draft.routines.find((x) => x.id === routine.id);
-      if (r?.exercises[idx]) Object.assign(r.exercises[idx], patch);
+      const ex = r?.exercises[idx];
+      if (!ex) return;
+      Object.assign(ex, patch);
+      // 不变量兜底：任何入口都写不出越界值或 repsMin > repsMax，
+      // 与备份校验范围一致（组数 1–50、次数 1–999、起始 0–9999）。
+      ex.sets = clampInt(ex.sets, 1, 50, 3);
+      ex.repsMin = clampInt(ex.repsMin, 1, 999, 8);
+      ex.repsMax = clampInt(ex.repsMax, 1, 999, 12);
+      if (ex.repsMin > ex.repsMax) ex.repsMax = ex.repsMin;
+      ex.startWeight = Number.isFinite(ex.startWeight)
+        ? Math.min(9999, Math.max(0, Math.round(ex.startWeight * 100) / 100)) : 20;
+      ex.inc = Number.isFinite(ex.inc) ? Math.min(50, Math.max(0, ex.inc)) : 2.5;
     });
   };
   const addExercise = () => {
@@ -104,8 +131,12 @@ function PlanEditorCard() {
       startWeight: cat.startWeight, note: cat.cue, muscle: cat.muscle, equipment: cat.equipment,
     } : custom ? customToExerciseDef(custom) : null;
     if (!def) return;
+    if (routine.exercises.some((x) => x.name === def.name)) {
+      toast("这个训练日已经有这个动作了"); return;
+    }
     updateState((draft) => {
-      draft.routines.find((x) => x.id === routine.id)?.exercises.push(def);
+      const r = draft.routines.find((x) => x.id === routine.id);
+      if (r) r.exercises = sanitizeSupersets([...r.exercises, def]);
     });
     setAddName("");
     toast(`「${def.name}」已加入 ${routine.name}`);
@@ -141,20 +172,30 @@ function PlanEditorCard() {
                     if (!window.confirm(`从计划删掉「${e.name}」？`)) return;
                     updateState((draft) => {
                       const r = draft.routines.find((x) => x.id === routine.id);
-                      if (r) r.exercises = r.exercises.filter((_, j) => j !== i);
+                      // 删后 sanitize：被删动作的搭档不能与新邻居误绑/留末尾标记
+                      if (r) r.exercises = sanitizeSupersets(
+                        r.exercises.filter((_, j) => j !== i));
                     });
                   }}>删</button>
                 </span>
               </div>
               <div className="toolgrid4">
-                <label>组数<input type="number" value={e.sets} min={1} max={20}
-                  onChange={(ev) => patchExercise(i, { sets: Math.max(1, num(ev.target.value)) })} /></label>
-                <label>次数下限<input type="number" value={e.repsMin} min={1}
-                  onChange={(ev) => patchExercise(i, { repsMin: Math.max(1, num(ev.target.value)) })} /></label>
-                <label>次数上限<input type="number" value={e.repsMax} min={1}
-                  onChange={(ev) => patchExercise(i, { repsMax: Math.max(1, num(ev.target.value)) })} /></label>
-                <label>起始 kg<input type="number" value={e.startWeight} min={0}
-                  onChange={(ev) => patchExercise(i, { startWeight: Math.max(0, num(ev.target.value)) })} /></label>
+                <label>组数<input type="number" value={e.sets} min={1} max={50}
+                  onChange={(ev) => patchExercise(i, { sets: clampInt(num(ev.target.value), 1, 50, e.sets) })} /></label>
+                <label>次数下限<input type="number" value={e.repsMin} min={1} max={999}
+                  onChange={(ev) => {
+                    const lo = clampInt(num(ev.target.value), 1, 999, e.repsMin);
+                    patchExercise(i, { repsMin: lo, repsMax: Math.max(lo, e.repsMax) });
+                  }} /></label>
+                <label>次数上限<input type="number" value={e.repsMax} min={1} max={999}
+                  onChange={(ev) => {
+                    const hi = clampInt(num(ev.target.value), 1, 999, e.repsMax);
+                    patchExercise(i, { repsMin: Math.min(e.repsMin, hi), repsMax: hi });
+                  }} /></label>
+                <label>起始 kg<input type="number" value={e.startWeight} min={0} max={9999} step={0.5}
+                  onChange={(ev) => patchExercise(i, {
+                    startWeight: Math.min(9999, Math.max(0, num(ev.target.value))),
+                  })} /></label>
               </div>
             </div>
           ))}
@@ -183,11 +224,17 @@ function MeasurementCard() {
   const [key, setKey] = useState<MeasurementKey>("waist");
   const trend = measurementTrend(state.measurements ?? [], key);
   const save = () => {
+    if (!isValidDateStr(date)) { toast("先选一个有效日期（不能清空日期）"); return; }
     const entry = { id: Date.now(), date } as { id: number; date: string } & Partial<Record<MeasurementKey, number>>;
-    (Object.keys(vals) as MeasurementKey[]).forEach((k) => {
-      const v = num(vals[k]);
-      if (v > 0) entry[k] = v;
-    });
+    for (const k of Object.keys(vals) as MeasurementKey[]) {
+      if (!vals[k].trim()) continue;
+      const v = Number(vals[k]);
+      if (!Number.isFinite(v) || v < 20 || v > 250) {
+        toast(`${MEASUREMENT_LABELS[k]}请填 20–250 cm 之间的合理数值`);
+        return;
+      }
+      entry[k] = Math.round(v * 10) / 10;
+    }
     if (Object.keys(entry).length <= 2) { toast("至少填一项围度"); return; }
     updateState((draft) => {
       draft.measurements = [...(draft.measurements ?? []).filter((m) => m.date !== date), entry];
@@ -248,9 +295,12 @@ function MeasurementCard() {
                     {(Object.keys(MEASUREMENT_LABELS) as MeasurementKey[])
                       .filter((k) => m[k]).map((k) => `${MEASUREMENT_LABELS[k]}${m[k]}`).join(" · ")}
                   </span>
-                  <button className="chip" onClick={() => updateState((draft) => {
-                    draft.measurements = (draft.measurements ?? []).filter((x) => x.id !== m.id);
-                  })}>删</button>
+                  <button className="chip" onClick={() => {
+                    if (!window.confirm(`删掉 ${m.date} 的围度记录？`)) return;
+                    updateState((draft) => {
+                      draft.measurements = (draft.measurements ?? []).filter((x) => x.id !== m.id);
+                    });
+                  }}>删</button>
                 </li>
               ))}
             </ul>
@@ -282,10 +332,13 @@ function HistoryCard() {
           </select>
           <div className="toolrow" style={{ marginTop: 8 }}>
             <input type="date" value={session.date} aria-label="训练日期"
-              onChange={(e) => updateState((draft) => {
-                const s = draft.sessions.find((x) => x.id === session.id);
-                if (s && e.target.value) s.date = e.target.value;
-              })} />
+              onChange={(e) => {
+                if (!isValidDateStr(e.target.value)) return;
+                updateState((draft) => {
+                  const s = draft.sessions.find((x) => x.id === session.id);
+                  if (s) s.date = e.target.value;
+                });
+              }} />
             <button className="btn small ghost" onClick={() => {
               if (!window.confirm(`删掉 ${session.date} 这场训练？`)) return;
               updateState((draft) => {
@@ -299,29 +352,35 @@ function HistoryCard() {
             <div className="planeditrow" key={`${entry.exId}-${ei}`}>
               <div className="row between">
                 <b>{entry.name}</b>
-                <button className="chip" onClick={() => updateState((draft) => {
-                  const s = draft.sessions.find((x) => x.id === session.id);
-                  if (s) s.entries = s.entries.filter((_, j) => j !== ei);
-                })}>删动作</button>
+                <button className="chip" onClick={() => {
+                  if (!window.confirm(
+                    `从这场历史记录里删掉「${entry.name}」的全部 ${entry.sets.length} 组？不可撤销。`,
+                  )) return;
+                  updateState((draft) => {
+                    const s = draft.sessions.find((x) => x.id === session.id);
+                    if (s) s.entries = s.entries.filter((_, j) => j !== ei);
+                  });
+                  toast(`已删「${entry.name}」`);
+                }}>删动作</button>
               </div>
               {entry.sets.map((set, si) => (
                 <div className="toolgrid4" key={si}>
-                  <label>第{si + 1}组 kg<input type="number" value={set.weight}
+                  <label>{set.warmup ? "热身组" : `第${entry.sets.slice(0, si + 1).filter((x) => !x.warmup).length}组`} kg<input type="number" value={set.weight} min={0} max={9999}
                     onChange={(e) => updateState((draft) => {
                       const s = draft.sessions.find((x) => x.id === session.id);
                       if (s) {
                         const st = s.entries[ei].sets[si];
-                        st.weight = Math.max(0, num(e.target.value));
+                        st.weight = Math.min(9999, Math.max(0, num(e.target.value)));
                         st.pr = recomputeSetPR(s.entries[ei], st,
                           draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
                       }
                     })} /></label>
-                  <label>次数<input type="number" value={set.reps}
+                  <label>次数<input type="number" value={set.reps} min={0} max={999}
                     onChange={(e) => updateState((draft) => {
                       const s = draft.sessions.find((x) => x.id === session.id);
                       if (s) {
                         const st = s.entries[ei].sets[si];
-                        st.reps = Math.max(0, Math.round(num(e.target.value)));
+                        st.reps = clampInt(num(e.target.value), 0, 999, 0);
                         st.pr = recomputeSetPR(s.entries[ei], st,
                           draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
                       }
@@ -338,10 +397,17 @@ function HistoryCard() {
                     })}>
                     <option value="1">已打卡</option><option value="0">未打卡</option>
                   </select></label>
-                  <button className="chip" onClick={() => updateState((draft) => {
-                    const s = draft.sessions.find((x) => x.id === session.id);
-                    if (s) s.entries[ei].sets = s.entries[ei].sets.filter((_, j) => j !== si);
-                  })}>删组</button>
+                  <button className="chip" onClick={() => {
+                    const label = set.warmup ? "热身组"
+                      : `第${entry.sets.slice(0, si + 1).filter((x) => !x.warmup).length}组`;
+                    if (!window.confirm(
+                      `删掉「${entry.name}」${label}（${set.weight}kg × ${set.reps}）？不可撤销。`,
+                    )) return;
+                    updateState((draft) => {
+                      const s = draft.sessions.find((x) => x.id === session.id);
+                      if (s) s.entries[ei].sets = s.entries[ei].sets.filter((_, j) => j !== si);
+                    });
+                  }}>删组</button>
                 </div>
               ))}
             </div>
@@ -355,10 +421,14 @@ function HistoryCard() {
         <input type="number" inputMode="decimal" value={bw} onChange={(e) => setBw(e.target.value)}
           placeholder="体重 kg" aria-label="补记体重" />
         <button className="btn small" onClick={() => {
-          if (!(num(bw) > 0)) { toast("填体重"); return; }
+          if (!isValidDateStr(bwDate)) { toast("请选有效的体重日期，不能清空"); return; }
+          const weightKg = num(bw);
+          if (!(weightKg >= 20 && weightKg <= 300)) {
+            toast("体重请填 20–300 kg 之间的数值"); return;
+          }
           updateState((draft) => {
             draft.weighIns = [...draft.weighIns.filter((w) => w.date !== bwDate),
-              { id: Date.now(), date: bwDate, weight: num(bw) }];
+              { id: Date.now(), date: bwDate, weight: Math.round(weightKg * 100) / 100 }];
           });
           toast("体重补记上了");
         }}>补体重</button>
@@ -371,11 +441,18 @@ function HistoryCard() {
       </div>
       <div style={{ height: 8 }} />
       <button className="btn ghost" onClick={() => {
-        if (!foodName.trim() || !(num(protein) > 0)) { toast("填餐名和蛋白质"); return; }
+        if (!isValidDateStr(foodDate)) { toast("请选有效的饮食日期，不能清空"); return; }
+        if (!foodName.trim()) { toast("填餐名"); return; }
+        const p = num(protein);
+        if (!(p > 0 && p <= 500)) { toast("蛋白质填 0–500 克之间的数字"); return; }
+        if (kcal.trim() && !(num(kcal) > 0 && num(kcal) <= 10000)) {
+          toast("热量填 0–10000 之间的数字，或留空"); return;
+        }
         updateState((draft) => {
           draft.food.push({
-            id: Date.now(), date: foodDate, name: foodName.trim(), protein: num(protein),
-            ...(num(kcal) > 0 ? { kcal: Math.round(num(kcal)) } : {}),
+            id: Date.now(), date: foodDate, name: foodName.trim(),
+            protein: Math.round(p),
+            ...(kcal.trim() ? { kcal: Math.round(num(kcal)) } : {}),
           });
         });
         toast("饮食补记上了");
@@ -408,7 +485,9 @@ function ShareCard() {
       if (!blob) { toast("生成图片失败"); return; }
       try {
         const how = await sharePng(blob, `ershijin-${kind}-${todayStr()}.png`);
-        toast(how === "shared" ? "已打开系统分享" : "图片已下载保存");
+        toast(how === "shared"
+          ? "已打开系统保存/分享面板，选「保存图片」或发送给文件助手"
+          : "已触发浏览器下载，请确认图片已保存");
       } catch {
         toast("分享取消或失败，可长按预览图保存");
       }

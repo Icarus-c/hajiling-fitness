@@ -17,6 +17,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.File;
+
 /**
  * 应用内更新下载：系统 DownloadManager 后台下载 APK（关弹层/切后台都继续，
  * 通知栏自带进度），JS 轮询 getStatus 显示应用内进度，下载完成广播发
@@ -75,6 +77,10 @@ public class UpdateDownloadPlugin extends Plugin {
         // 文件名只留安全字符，防路径穿越
         fileName = fileName.replaceAll("[^A-Za-z0-9._-]", "_");
         if (!fileName.endsWith(".apk")) fileName += ".apk";
+        // 入队前清掉上一版残留安装包：已安装的旧 APK 从不清理会逐版堆积，
+        // 同名残留还会让 DownloadManager 改名/覆盖异常。当前这次要下的
+        // 文件名也在清理范围内（重新下载即覆盖旧文件，符合预期）。
+        cleanOldApks();
         try {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
             request.setTitle("二十斤更新");
@@ -91,6 +97,27 @@ public class UpdateDownloadPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("enqueue failed: " + e.getMessage());
         }
+    }
+
+    /** 删除外部 files/Download 下所有 ershijin-*.apk 残留（尽力而为）。 */
+    private void cleanOldApks() {
+        try {
+            File dir = getContext().getExternalFilesDir(
+                Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null || !dir.isDirectory()) return;
+            File[] olds = dir.listFiles((d, name) ->
+                name.startsWith("ershijin-") && name.endsWith(".apk"));
+            if (olds == null) return;
+            for (File f : olds) {
+                try { if (f.exists()) f.delete(); } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    @PluginMethod
+    public void cleanOldApks(PluginCall call) {
+        cleanOldApks();
+        call.resolve(new JSObject().put("ok", true));
     }
 
     @PluginMethod

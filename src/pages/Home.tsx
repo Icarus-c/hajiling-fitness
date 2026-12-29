@@ -107,7 +107,10 @@ function WeekCalendar({ next, isDay }: { next: Routine | null; isDay: boolean })
   const now = new Date();
   const monday = new Date(now);
   monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  const trainWeekdays = new Set(state.routines.map((r) => r.weekday));
+  const isRotation = state.settings.planMode === "rotation";
+  // 轮换制不绑星期：不画星期训练日点，只标已练
+  const trainWeekdays = new Set(
+    isRotation ? [] : state.routines.map((r) => r.weekday));
   const doneDates = new Set(state.sessions.map((x) => String(x.date).slice(0, 10)));
   const cells = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(monday);
@@ -128,14 +131,18 @@ function WeekCalendar({ next, isDay }: { next: Routine | null; isDay: boolean })
     ? "训练进行中，接着练完这一场"
     : !next
       ? "还没选计划，去计划页挑一套模板"
-      : isDay
-        ? `今天是训练日 · ${next.name}`
-        : `今天休息日 · 下次训练 ${WEEK[next.weekday]}，${next.name}`;
+      : isRotation
+        ? `轮换制 · 下一次：${next.name}`
+        : isDay
+          ? `今天是训练日 · ${next.name}`
+          : `今天休息日 · 下次训练 ${WEEK[next.weekday]}，${next.name}`;
   return (
     <ExpandableCard label="本周" dataTour="calendar" expandedContent={<MonthCalendar />}>
       <div className="row between">
         <span className="mono muted" style={{ fontSize: 11 }}>本周 · WEEK</span>
-        <span className="mono muted" style={{ fontSize: 11 }}>● 训练日 ✓ 已练</span>
+        <span className="mono muted" style={{ fontSize: 11 }}>
+          {isRotation ? "轮换制 ✓ 已练" : "● 训练日 ✓ 已练"}
+        </span>
       </div>
       <div className="weekcal">{cells}</div>
       <p className="muted" style={{ margin: "8px 0 0", textAlign: "center" }}>{line}</p>
@@ -155,7 +162,9 @@ function MonthCalendar() {
   const [dir, setDir] = useState<0 | 1 | -1>(0); // 翻月方向，驱动滑入动画
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const view = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-  const trainWeekdays = new Set(state.routines.map((r) => r.weekday));
+  const isRotation = state.settings.planMode === "rotation";
+  const trainWeekdays = new Set(
+    isRotation ? [] : state.routines.map((r) => r.weekday));
   const doneDates = new Set(state.sessions.map((x) => String(x.date).slice(0, 10)));
   const cells = monthCells(view.getFullYear(), view.getMonth(), trainWeekdays, doneDates, now);
   const prefix = ym(view);
@@ -194,7 +203,9 @@ function MonthCalendar() {
             <button className="monthnav-today" data-keep-open onClick={() => { setDir(0); setOffset(0); }}>回本月</button>
           )}
         </span>
-        <span className="mono muted" style={{ fontSize: 11 }}>● 计划训练 ✓ 已练</span>
+        <span className="mono muted" style={{ fontSize: 11 }}>
+          {isRotation ? "轮换制 ✓ 已练" : "● 计划训练 ✓ 已练"}
+        </span>
       </div>
       <div
         className="monthcal-body"
@@ -240,7 +251,9 @@ function MonthCalendar() {
       </div>
       {festival && <p className="festival-greeting">{festival.greeting}</p>}
       <p className="muted monthcal-sum">
-        {offset === 0 ? "本月" : "该月"}已练 {doneCount} 次 / 计划 {plannedInMonth(cells)} 次
+        {isRotation
+          ? `${offset === 0 ? "本月" : "该月"}已练 ${doneCount} 次 · 轮换制不按固定星期排`
+          : `${offset === 0 ? "本月" : "该月"}已练 ${doneCount} 次 / 计划 ${plannedInMonth(cells)} 次`}
       </p>
     </div>
   );
@@ -310,7 +323,7 @@ function TrainingExpanded({ routine, isDay, onStart }: {
         : "教练：按建议重量走，每组留 RIR 2–3，次数先往上限爬。";
   return (
     <div>
-      <ExpandHead kicker={`${isDay ? "今日训练" : "下一次训练"} · ${WEEK[routine.weekday]}`}
+      <ExpandHead kicker={`${isDay ? "今日训练" : "下一次训练"} · ${state.settings.planMode === "rotation" ? "轮换制" : WEEK[routine.weekday]}`}
         title={routine.name} right={`${rows.length} 个动作`} />
       <ul className="ledger expand-ledger">
         {rows.map((r, i) => (
@@ -506,8 +519,17 @@ function ProteinExpanded({ onLog }: { onLog: () => void }) {
 /** 4. 本周训练展开：逐日行 + 连续周数/本月小结。 */
 function WeekExpanded({ onPlan }: { onPlan: () => void }) {
   const { state } = useApp();
+  const isRotation = state.settings.planMode === "rotation";
   const rows = weekDayRows(state.routines, state.sessions);
-  const doneThisWeek = rows.filter((r) => r.done).length;
+  // 与首页「本周训练」同口径：本周场次数（字符串日期比较，排除未来补记），
+  // 不用有训练的天数，避免折叠/展开数字跳变。
+  const now = new Date();
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const weekStartKey = dateKey(monday);
+  const todayKey = dateKey(now);
+  const doneThisWeek = state.sessions.filter(
+    (x) => x.date >= weekStartKey && x.date <= todayKey).length;
   const streak = trainingStreakWeeks(state.sessions);
   const monthCount = sessionsInMonth(state.sessions);
   return (
@@ -519,10 +541,13 @@ function WeekExpanded({ onPlan }: { onPlan: () => void }) {
           <li key={r.date} className={r.isToday ? "expand-today" : ""}>
             <span className="no" style={{ minWidth: 34 }}>{WEEK[r.weekday]}</span>
             <span className="mono muted">{r.date.slice(5)}</span>
-            <span className="grow">{r.planName ?? "休息日"}</span>
+            <span className="grow">
+              {isRotation ? (r.done ? "已练" : "—") : r.planName ?? "休息日"}
+            </span>
             <span className="dots" />
             <span className="val mono">
               {r.done ? <span className="red">✓ 已练</span>
+                : isRotation ? "—"
                 : r.planName && r.isPast ? "未练"
                 : r.planName && r.isToday ? "● 今天练"
                 : r.planName ? "● 计划"
@@ -571,7 +596,7 @@ function LatestSessionExpanded({ session, onHistory }: {
           <ul className="ledger expand-ledger compact">
             {e.sets.map((s, j) => (
               <li key={j} className={s.done ? "" : "expand-undone"}>
-                <span className="mono muted">{s.warmup ? "热身" : `第 ${j + 1} 组`}</span>
+                <span className="mono muted">{s.warmup ? "热身" : `第 ${e.sets.slice(0, j + 1).filter((x) => !x.warmup).length} 组`}</span>
                 <span className="dots" />
                 <span className="val mono">
                   {s.done ? `${s.weight}kg × ${s.reps}` : "未完成"}
@@ -648,7 +673,9 @@ export function HomePage() {
   const { state, latestWeight: w, proteinToday: p, go, startWorkout, openSheet } = useApp();
   const now = new Date();
   const next = nextRoutineForState(state, now);
-  const isDay = state.settings.planMode === "rotation" ? true : isTrainingDay(state.routines, now);
+  // 轮换制没有「今天是训练日」：统一按「下一次训练」展示
+  const isDay = state.settings.planMode === "rotation"
+    ? false : isTrainingDay(state.routines, now);
   const target = effectiveProteinTarget(state);
   const pct = target > 0 ? Math.min(100, Math.round((p / target) * 100)) : 0;
   const tw = state.settings.targetWeight;
@@ -660,10 +687,12 @@ export function HomePage() {
   const wpct = wp.pct;
   const weekStart = new Date(now);
   weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  weekStart.setHours(0, 0, 0, 0);
-  const weekSessions = state.sessions.filter((x) => new Date(x.date) >= weekStart).length;
+  // 字符串日期比较（避开 new Date("YYYY-MM-DD") 的 UTC 解析陷阱），排除未来补记
+  const weekSessions = state.sessions.filter(
+    (x) => x.date >= dateKey(weekStart) && x.date <= dateKey(now)).length;
   const latestSession = state.sessions.length
-    ? state.sessions.slice().sort((a, b) => b.date.localeCompare(a.date))[0]
+    ? state.sessions.slice()
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0]
     : null;
   const activeDone = state.active
     ? state.active.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)

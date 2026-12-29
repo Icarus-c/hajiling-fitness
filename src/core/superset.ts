@@ -25,6 +25,29 @@ export function sanitizeSupersets<T extends { supersetWith?: boolean }>(list: T[
   });
 }
 
+/**
+ * 重排后按「搭档身份」保留超级组：原配对的两个动作在新顺序里仍相邻
+ * （且顺序不变）才继续绑；搭档被挪走/拆开的标记清掉，绝不误绑新邻居。
+ * moveEntryToEnd（器械被占挪末尾）等重排场景共用。
+ */
+export function preserveSupersetPairs<T extends { supersetWith?: boolean }>(
+  original: T[], reordered: T[],
+): T[] {
+  const partnerOf = new Map<T, T>();
+  original.forEach((e, i) => {
+    if (e.supersetWith && i < original.length - 1) partnerOf.set(e, original[i + 1]);
+  });
+  return sanitizeSupersets(reordered.map((e, i) => {
+    const partner = partnerOf.get(e);
+    const keep = !!partner && reordered[i + 1] === partner;
+    if (!!e.supersetWith === keep) return e;
+    const copy = { ...e };
+    if (keep) copy.supersetWith = true;
+    else delete copy.supersetWith;
+    return copy;
+  }));
+}
+
 /** 某位置在超级组中的角色：first=A1、second=A2、null=不在超级组。 */
 export function supersetRole(
   list: { supersetWith?: boolean }[], index: number,

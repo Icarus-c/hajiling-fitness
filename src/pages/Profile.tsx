@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { buildProfile, type BigLift } from "../core/profile";
-import { formatWeight, loadPrefs } from "../core/prefs";
+import { convertWeight, formatWeight, loadPrefs, unitLabel } from "../core/prefs";
 import { useApp } from "../store";
 
 /**
@@ -77,7 +77,7 @@ export function ProfilePage() {
               {body.weightKg > 0 ? formatWeight(body.weightKg, unit) : "未记"}
               {body.weightDeltaKg !== null && body.startWeightKg !== null
                 && body.weightDeltaKg !== 0
-                ? `（起始 ${formatWeight(body.startWeightKg, unit)}${deltaText(body.weightDeltaKg, "kg")}）`
+                ? `（起始 ${formatWeight(body.startWeightKg, unit)}${deltaText(convertWeight(body.weightDeltaKg, unit), unitLabel(unit))}）`
                 : ""}
             </span></li>
           {body.bmi !== null && (
@@ -175,7 +175,7 @@ export function ProfilePage() {
                     ? `${m.sessions} 场 · ${m.sets} 组 · 容量 ${m.volume.toLocaleString()}kg`
                     : "没练"}
                   {m.weightKg !== null
-                    ? ` · 体重 ${formatWeight(m.weightKg, unit)}${deltaText(m.weightDeltaKg, "kg")}`
+                    ? ` · 体重 ${formatWeight(m.weightKg, unit)}${deltaText(m.weightDeltaKg === null ? null : convertWeight(m.weightDeltaKg, unit), unitLabel(unit))}`
                     : ""}
                 </small>
                 <small className="muted">
@@ -183,7 +183,7 @@ export function ProfilePage() {
                     ["卧推", m.lifts.bench, m.liftDeltas.bench, "kg"],
                     ["深蹲", m.lifts.squat, m.liftDeltas.squat, "kg"],
                     ["硬拉", m.lifts.deadlift, m.liftDeltas.deadlift, "kg"],
-                    ["引体", m.lifts.pullup, m.liftDeltas.pullup, ""],
+                    ["引体", m.lifts.pullup, m.liftDeltas.pullup, m.pullupUnit ?? ""],
                   ] as const)
                     .filter(([, v]) => v !== null)
                     .map(([label, v, d, u]) => `${label} ${v}${u}${deltaText(d, u)}`)
@@ -193,7 +193,7 @@ export function ProfilePage() {
             </li>
           ))}
         </ul>
-        <p className="muted">力量是本月最好一组估算 e1RM（引体为单组次数），变化与上月比。</p>
+        <p className="muted">力量是本月最好一组估算 e1RM；引体自重按单组次数、负重按外挂重量，两种口径不混算，变化只与同口径上月比。</p>
       </section>
 
       <section className="card">

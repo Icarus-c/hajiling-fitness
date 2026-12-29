@@ -147,7 +147,8 @@ export function SupersetPage() {
             <div className="row between">
               <div>
                 <div className="mono muted" style={{ fontSize: 11 }}>
-                  {WEEK[r.weekday]} · {r.exercises.length} 个动作
+                  {state.settings.planMode === "rotation"
+                    ? `轮换 ${r.letter}` : WEEK[r.weekday]} · {r.exercises.length} 个动作
                 </div>
                 <div className="serif" style={{ fontSize: 19, fontWeight: 900 }}>{r.name}</div>
               </div>

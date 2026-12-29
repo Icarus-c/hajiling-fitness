@@ -1,6 +1,6 @@
 import { detectPR, suggest } from "./logic";
 import { carryForwardSets } from "./setInput";
-import { sanitizeSupersets } from "./superset";
+import { preserveSupersetPairs, sanitizeSupersets } from "./superset";
 import type {
   ActiveEntry, ActiveWorkout, Routine, Session, SetEntry,
 } from "./types";
@@ -103,6 +103,20 @@ export function applyToggleSet(
     }
   } else {
     s.pr = null;
+    // 取消高组后恢复被去重压掉的低组 PR：重算其余已打卡组并重新去重
+    const routine = routines.find((r) => r.id === active.routineId);
+    const exDef = routine?.exercises.find((x) => x.exId === e.exId);
+    for (const x of e.sets) {
+      if (!x.done || x.warmup) { if (!x.done) x.pr = null; continue; }
+      x.pr = exDef ? detectPR(exDef, x, sessions) : recomputeSetPR(e, x, sessions);
+    }
+    for (const x of e.sets) {
+      if (!x.pr) continue;
+      const val = parseFloat(x.pr.value) || 0;
+      const beaten = e.sets.some((y) => y !== x && y.done && y.pr
+        && y.pr.type === x.pr!.type && (parseFloat(y.pr.value) || 0) > val);
+      if (beaten) x.pr = null;
+    }
   }
   return { nowDone, prMsg, exerciseDoneMsg };
 }
@@ -132,12 +146,18 @@ export function insertAddedSet(entry: ActiveEntry, warmup: boolean): void {
   }
 }
 
-/** 器械被占：把第 index 个动作挪到最后，超级组相邻失效标记清掉。返回新数组。 */
+/**
+ * 器械被占：把第 index 个动作挪到最后。超级组只在原搭档仍相邻时保留，
+ * 跳过 A2 不会把 A1 误绑给后面的无关动作；末尾/越界原样返回副本。
+ */
 export function moveEntryToEnd(entries: ActiveEntry[], index: number): ActiveEntry[] {
+  if (index < 0 || index >= entries.length || index === entries.length - 1) {
+    return entries.slice();
+  }
   const next = entries.slice();
   const [moved] = next.splice(index, 1);
   next.push(moved);
-  return sanitizeSupersets(next);
+  return preserveSupersetPairs(entries, next);
 }
 
 /** from 之后第一个还有未打卡正式组的动作下标，无则 -1。 */
@@ -145,6 +165,47 @@ export function nextUntrainedIndex(entries: ActiveEntry[], from: number): number
   return entries.findIndex(
     (x, i) => i > from && x.sets.some((y) => !y.warmup && !y.done),
   );
+}
+
+/**
+ * 下一个还有未打卡正式组的动作（不含 from 本身）：先找 from 之后，
+ * 后面全练完了再绕回前面找漏练的（如超级组 A1 还剩组、当前在 A2），
+ * 全练完返回 -1。卡片叠靠它 + 动作跳转条保证任何动作都回得去。
+ */
+export function nextUntrainedWrap(entries: ActiveEntry[], from: number): number {
+  const undone = (i: number) =>
+    entries[i].sets.some((y) => !y.warmup && !y.done);
+  for (let i = from + 1; i < entries.length; i++) if (undone(i)) return i;
+  for (let i = 0; i < Math.min(from, entries.length); i++) if (undone(i)) return i;
+  return -1;
+}
+
+export interface BatchCompleteOutcome {
+  completedCount: number;
+  /** 本次批量打卡新增的 PR 文案（按组序） */
+  prs: string[];
+}
+
+/**
+ * 把某动作剩余未打卡正式组一次性全部标记完成（纯状态变换，不开休息
+ * 计时、不连震、不弹延迟提示；副作用由调用方统一处理一次）。
+ * 复用 applyToggleSet，PR 判定与预填带入与逐组打卡一致。
+ */
+export function applyCompleteRemainingSets(
+  active: ActiveWorkout, routines: Routine[], sessions: Session[], ei: number,
+): BatchCompleteOutcome {
+  const e = active.entries[ei];
+  if (!e) return { completedCount: 0, prs: [] };
+  let completedCount = 0;
+  const prs: string[] = [];
+  e.sets.forEach((set, si) => {
+    if (!set.warmup && !set.done) {
+      const out = applyToggleSet(active, routines, sessions, ei, si);
+      if (out.nowDone) completedCount++;
+      if (out.prMsg) prs.push(out.prMsg);
+    }
+  });
+  return { completedCount, prs };
 }
 
 /** 动作内第一个未打卡正式组下标（岛「记录本组」用），无则 -1。 */
@@ -229,27 +290,42 @@ export function replaceActiveEntry(
 ): { entries: ActiveEntry[]; focusIndex: number } {
   const old = entries[index];
   if (!old) return { entries, focusIndex: index };
+  // 换动作 = 搭档身份变了：新动作不继承旧标记；旧动作若是 A2，
+  // 前一个 A1 的绑定也失效，绝不误绑到保留段/新动作上。
+  const cleanReplacement: ActiveEntry = { ...replacement };
+  delete cleanReplacement.supersetWith;
+  const unbindPrev = (list: ActiveEntry[]): ActiveEntry[] => {
+    if (index <= 0 || !list[index - 1]?.supersetWith) return list;
+    const copy = list.slice();
+    const prev = { ...copy[index - 1] };
+    delete prev.supersetWith;
+    copy[index - 1] = prev;
+    return copy;
+  };
   const doneSets = old.sets.filter((s) => s.done);
   const doneWork = doneSets.filter((s) => !s.warmup).length;
   if (!doneSets.length) {
     const next = entries.slice();
-    next[index] = replacement;
-    return { entries: sanitizeSupersets(next), focusIndex: index };
+    next[index] = cleanReplacement;
+    return { entries: sanitizeSupersets(unbindPrev(next)), focusIndex: index };
   }
   const plannedWork = old.sets.filter((s) => !s.warmup).length;
+  // 已全做完时 remaining=1 是「换个动作加练一组」，调用方须先向用户确认
   const remaining = Math.max(1, plannedWork - doneWork);
   const kept: ActiveEntry = { ...old, sets: doneSets };
+  delete kept.supersetWith; // 保留段后面插的是新动作，原搭档关系已断
   const fresh: ActiveEntry = {
-    ...replacement,
-    sets: replacement.sets.slice(0, remaining).length >= remaining
-      ? replacement.sets.slice(0, remaining)
+    ...cleanReplacement,
+    sets: cleanReplacement.sets.slice(0, remaining).length >= remaining
+      ? cleanReplacement.sets.slice(0, remaining)
       : Array.from({ length: remaining }, (_, i) =>
-          replacement.sets[i] ?? {
-            weight: replacement.suggestion.weight, reps: replacement.suggestion.reps,
+          cleanReplacement.sets[i] ?? {
+            weight: cleanReplacement.suggestion.weight,
+            reps: cleanReplacement.suggestion.reps,
             rir: 3, warmup: false, done: false, pr: null,
           }),
   };
   const next = entries.slice();
   next.splice(index, 1, kept, fresh);
-  return { entries: sanitizeSupersets(next), focusIndex: index + 1 };
+  return { entries: sanitizeSupersets(unbindPrev(next)), focusIndex: index + 1 };
 }

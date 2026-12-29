@@ -4,7 +4,6 @@ import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
-import android.security.keystore.StrongBoxUnavailableException;
 import android.util.Base64;
 
 import com.getcapacitor.JSObject;
@@ -195,13 +194,19 @@ public class SecureSecretsPlugin extends Plugin {
 
     private SecretKey generateKey(KeyStore keyStore) throws Exception {
         // 有 StrongBox（独立安全芯片）的机型优先用，没有就普通 Keystore。
+        // 部分厂商 ROM 把 StrongBox 不支持包装成 ProviderException /
+        // KeyStoreException / IllegalArgumentException 而非
+        // StrongBoxUnavailableException：StrongBox 尝试阶段任何异常都
+        // 清理残留别名后回退普通 Keystore，只要非 StrongBox 能成就不阻塞。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 return generateKeyInternal(true);
-            } catch (StrongBoxUnavailableException e) {
-                if (keyStore.containsAlias(KEY_ALIAS)) {
-                    keyStore.deleteEntry(KEY_ALIAS);
-                }
+            } catch (Exception e) {
+                try {
+                    if (keyStore.containsAlias(KEY_ALIAS)) {
+                        keyStore.deleteEntry(KEY_ALIAS);
+                    }
+                } catch (Exception ignored) { }
             }
         }
         return generateKeyInternal(false);

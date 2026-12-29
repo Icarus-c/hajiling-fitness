@@ -1,4 +1,4 @@
-import { epley1RM } from "./logic";
+import { entryMatchesAliases, epley1RM, exerciseAliases } from "./logic";
 import { MUSCLES, resolveMuscle, weekRange, type MuscleId } from "./muscle";
 import type { Session } from "./types";
 import { ymd } from "./format";
@@ -51,12 +51,15 @@ export interface WeekVolume {
   sessions: number;
 }
 
-/** 最近 weeks 周（含本周）的每周总容量，旧→新。 */
+/** 最近 weeks 周（含本周至今）的每周总容量，旧→新；未来日期不计（与 muscleShare 同口径）。 */
 export function weeklyVolume(sessions: Session[], weeks = 12, today = new Date()): WeekVolume[] {
+  const todayKey = ymd(today);
   const out: WeekVolume[] = [];
   for (let i = weeks - 1; i >= 0; i--) {
     const { start, end } = weekRange(-i, today);
-    const inWeek = sessions.filter((s) => s.date >= start && s.date <= end);
+    const inWeek = sessions.filter(
+      (s) => s.date >= start && s.date <= end && s.date <= todayKey,
+    );
     out.push({
       start,
       label: `${Number(start.slice(5, 7))}/${Number(start.slice(8, 10))}`,
@@ -307,12 +310,21 @@ export interface ProgressPoint {
   volume: number;
 }
 
-/** 单动作进步曲线数据点（按日期合并，旧→新）。 */
-export function exerciseProgress(sessions: Session[], name: string): ProgressPoint[] {
+/**
+ * 单动作进步曲线数据点（按日期合并，旧→新）。
+ * 身份口径与 PR 榜/historyFor 一致：同名不同 exId、改名同 exId 都合并，
+ * 改名不断曲线。name 可传动作名，也可传 {exId,name} 精确锚定。
+ */
+export function exerciseProgress(
+  sessions: Session[],
+  name: string | { exId?: string; name: string },
+): ProgressPoint[] {
+  const seed = typeof name === "string" ? { name } : name;
+  const aliases = exerciseAliases(seed, sessions);
   const byDate = new Map<string, ProgressPoint>();
   for (const s of sessions) {
     for (const e of s.entries) {
-      if (e.name !== name) continue;
+      if (!entryMatchesAliases(e, aliases)) continue;
       for (const x of e.sets) {
         if (!x.done || x.warmup) continue;
         const p = byDate.get(s.date) ?? { date: s.date, maxWeight: 0, bestE1RM: 0, volume: 0 };
@@ -401,7 +413,12 @@ export function isRecentDate(date: string, today = new Date(), days = 30): boole
 
 /** 每动作 PR：历史最大重量与估算 1RM（及达成日期），按最近达成排序。 */
 export function prList(sessions: Session[], today = new Date()): PRRecord[] {
-  const map = new Map<string, PRRecord>();
+  interface Group {
+    rec: PRRecord;
+    names: Set<string>;
+    exIds: Set<string>;
+  }
+  const groups: Group[] = [];
   const sorted = sessions.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   for (const s of sorted) {
     for (const e of s.entries) {
@@ -411,16 +428,41 @@ export function prList(sessions: Session[], today = new Date()): PRRecord[] {
         const reps = +x.reps || 0;
         if (w <= 0 && reps <= 0) continue;
         const muscle = resolveMuscle(e);
-        // 身份键用 exId：改名不分裂 PR 榜；旧记录无 exId 才回退名称
-        const key = e.exId || e.name;
-        const cur = map.get(key) ?? {
-          name: e.name, maxWeight: 0, maxWeightDate: s.date,
-          bestE1RM: 0, bestE1RMDate: s.date,
-          maxReps: 0, maxRepsDate: s.date, bodyweight: true,
-          muscle,
-          muscleName: MUSCLES.find((m) => m.id === muscle)?.name ?? "其他",
-          recent: false,
-        };
+        // 身份合并：同名不同 exId（tpl-/lib-/imp-）与同 exId 改名都归一行，
+        // 与进步曲线/historyFor 同口径，不再同名裂两行、改名断榜。
+        const hits = groups.filter(
+          (g) => g.names.has(e.name.trim()) || (!!e.exId && g.exIds.has(e.exId)),
+        );
+        let group = hits[0];
+        if (!group) {
+          group = {
+            rec: {
+              name: e.name, maxWeight: 0, maxWeightDate: s.date,
+              bestE1RM: 0, bestE1RMDate: s.date,
+              maxReps: 0, maxRepsDate: s.date, bodyweight: true,
+              muscle,
+              muscleName: MUSCLES.find((m) => m.id === muscle)?.name ?? "其他",
+              recent: false,
+            },
+            names: new Set(), exIds: new Set(),
+          };
+          groups.push(group);
+        }
+        // 一条记录同时桥接两个旧组（名对上一组、exId 对上另一组）时合并
+        for (const other of hits.slice(1)) {
+          const a = group.rec;
+          const b = other.rec;
+          if (b.maxWeight > a.maxWeight) { a.maxWeight = b.maxWeight; a.maxWeightDate = b.maxWeightDate; }
+          if (b.bestE1RM > a.bestE1RM) { a.bestE1RM = b.bestE1RM; a.bestE1RMDate = b.bestE1RMDate; }
+          if (b.maxReps > a.maxReps) { a.maxReps = b.maxReps; a.maxRepsDate = b.maxRepsDate; }
+          a.bodyweight = a.bodyweight && b.bodyweight;
+          other.names.forEach((n) => group.names.add(n));
+          other.exIds.forEach((id) => group.exIds.add(id));
+          groups.splice(groups.indexOf(other), 1);
+        }
+        group.names.add(e.name.trim());
+        if (e.exId) group.exIds.add(e.exId);
+        const cur = group.rec;
         cur.name = e.name; // 显示名跟最新一次记录走
         cur.muscle = muscle;
         cur.muscleName = MUSCLES.find((m) => m.id === muscle)?.name ?? "其他";
@@ -429,16 +471,16 @@ export function prList(sessions: Session[], today = new Date()): PRRecord[] {
         const e1 = epley1RM(w, reps);
         if (e1 > cur.bestE1RM) { cur.bestE1RM = e1; cur.bestE1RMDate = s.date; }
         if (reps > cur.maxReps) { cur.maxReps = reps; cur.maxRepsDate = s.date; }
-        map.set(key, cur);
       }
     }
   }
-  for (const p of map.values()) {
+  const map = groups.map((g) => g.rec);
+  for (const p of map) {
     p.recent = isRecentDate(p.maxWeightDate, today) || isRecentDate(p.bestE1RMDate, today)
       || (p.bodyweight && isRecentDate(p.maxRepsDate, today));
   }
   const latestOf = (p: PRRecord) => p.bodyweight ? p.maxRepsDate : p.maxWeightDate;
-  return [...map.values()].sort((a, b) =>
+  return map.sort((a, b) =>
     latestOf(b).localeCompare(latestOf(a)) || b.maxWeight - a.maxWeight || b.maxReps - a.maxReps);
 }
 

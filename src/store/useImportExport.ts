@@ -1,7 +1,12 @@
 import { useCallback, useRef, type RefObject } from "react";
-import { parseOpenGym, toOpenGymPlan, type OpenGymFile } from "../core/opengym";
+import {
+  looksLikeOpenGym, parseOpenGym, toOpenGymPlan, type OpenGymFile,
+} from "../core/opengym";
 import { parsePlanImport } from "../core/planImport";
-import { looksLikeBackup, validateBackup } from "../core/backup";
+import {
+  looksLikeBackup, sanitizeRoutines, sanitizeStateForWrite, validateBackup,
+} from "../core/backup";
+import { PROTEIN_PER_KG } from "../core/logic";
 import {
   decryptBackupText, encryptBackupText, isEncryptedBackup,
 } from "../core/backupCrypto";
@@ -47,17 +52,30 @@ export function useImportExport(deps: ImportExportDeps) {
     setShowOnboarding, stopTimer, cancelSaver,
   } = deps;
 
+  // 关键写入立即落盘，不等 300ms 防抖窗口（导入后立刻杀进程也不丢）；
+  // 防抖 saver 之后写的是同一份或更新的状态，不会覆盖回旧账本。
+  const persistNow = useCallback(() => {
+    repository.save(stateRef.current);
+  }, [stateRef]);
+
   const applyRoutines = useCallback(
     (routines: Routine[], opts?: { snapshotBefore?: boolean }) => {
+      // 统一清洗门禁：凡进 state.routines 必能过 validateBackup
+      const cleaned = sanitizeRoutines(routines);
+      if (!cleaned || !cleaned.length) {
+        toast("计划是空的或格式不对，现有计划没动");
+        return false;
+      }
       if (opts?.snapshotBefore && !saveImportSnapshot(stateRef.current)) {
         toast("快照没存上（存储可能已满），先导出备份再导入，现有数据没动");
         return false;
       }
-      update((draft) => { draft.routines = routines; });
+      update((draft) => { draft.routines = cleaned; });
+      persistNow();
       setSelectedRoutine(null);
       return true;
     },
-    [stateRef, update, setSelectedRoutine, toast],
+    [stateRef, update, setSelectedRoutine, toast, persistNow],
   );
 
   const resetLedger = useCallback(() => {
@@ -119,49 +137,71 @@ export function useImportExport(deps: ImportExportDeps) {
     }
     setSelectedRoutine(null);
     setTrainIndex(0);
+    stopTimer();
+    setWarmupDoneFor(null);
     closeSheet();
     toast("已恢复到导入前的数据");
     return true;
-  }, [stateRef, setState, cancelSaver, setSelectedRoutine, setTrainIndex, closeSheet, toast]);
+  }, [
+    stateRef, setState, cancelSaver, setSelectedRoutine, setTrainIndex,
+    stopTimer, setWarmupDoneFor, closeSheet, toast,
+  ]);
 
   const completeOnboarding = useCallback((data: {
     routines?: Routine[]; heightCm?: number; weight?: number;
     targetWeight?: number; proteinTarget?: number; goal?: import("../core/types").GoalType;
   }) => {
+    // 向导数值先过范围门禁：越界/负数不写进账本（防重启整本判坏）
+    const inRange = (v: number | undefined, min: number, max: number) =>
+      v !== undefined && Number.isFinite(v) && v >= min && v <= max ? v : undefined;
+    const heightCm = inRange(data.heightCm, 50, 250);
+    const weight = inRange(data.weight, 20, 500);
+    const targetWeight = inRange(data.targetWeight, 20, 300);
+    let proteinTarget = inRange(data.proteinTarget, 1, 500);
+    // 向导传来的若正是「体重×目标系数」的自动值，不落成手动固定值：
+    // 保持 0=自动，之后体重/目标变了目标跟着变
+    if (proteinTarget !== undefined && weight && data.goal
+      && proteinTarget === Math.round(weight * PROTEIN_PER_KG[data.goal])) {
+      proteinTarget = undefined;
+    }
+    const routines = data.routines?.length ? sanitizeRoutines(data.routines) : null;
     update((draft) => {
-      if (data.routines?.length) draft.routines = data.routines;
-      if (data.heightCm) draft.settings.heightCm = data.heightCm;
-      if (data.targetWeight) draft.settings.targetWeight = data.targetWeight;
-      if (data.proteinTarget) draft.settings.proteinTarget = data.proteinTarget;
+      if (routines?.length) draft.routines = routines;
+      if (heightCm) draft.settings.heightCm = heightCm;
+      if (targetWeight) draft.settings.targetWeight = targetWeight;
+      if (proteinTarget) draft.settings.proteinTarget = proteinTarget;
       if (data.goal) draft.settings.goal = data.goal;
-      if (data.weight) {
+      if (weight) {
         draft.weighIns = draft.weighIns.filter((x) => x.date !== todayStr());
-        draft.weighIns.push({ id: Date.now(), date: todayStr(), weight: data.weight });
+        draft.weighIns.push({ id: Date.now(), date: todayStr(), weight });
       }
     });
+    persistNow();
     updatePrefs({ onboarded: true });
     setSelectedRoutine(null);
     setShowOnboarding(false);
-  }, [update, setSelectedRoutine, setShowOnboarding]);
+  }, [update, persistNow, setSelectedRoutine, setShowOnboarding]);
 
-  const importAnyTextRef = useRef<(text: string) => boolean>(() => false);
+  const importAnyTextRef = useRef<(text: string) => Promise<boolean>>(async () => false);
 
   /**
    * 统一导入识别：加密备份 / 自家备份 / openGym / 简单计划格式。
    * 备份先完整校验，坏了明确报错且不写盘。
    */
-  const importAnyText = useCallback((text: string): boolean => {
-    // 加密备份信封：要密码解密后，明文递归走统一导入（仍完整校验+快照）
+  const importAnyText = useCallback(async (text: string): Promise<boolean> => {
+    // 加密备份信封：等解密+导入真完成才返回结果，上游（向导）不会提前推进
     try {
       const parsed0: unknown = JSON.parse(text);
       if (isEncryptedBackup(parsed0)) {
         const password = window.prompt("这是加密备份，输入导出时设的密码");
         if (!password) { toast("已取消导入，现有数据没动"); return false; }
-        void decryptBackupText(parsed0, password)
-          .then((plain) => { importAnyTextRef.current(plain); })
-          .catch((e: unknown) => toast(
-            `导入失败：${e instanceof Error ? e.message : "密码不对或文件损坏"}`));
-        return true;
+        try {
+          const plain = await decryptBackupText(parsed0, password);
+          return await importAnyTextRef.current(plain);
+        } catch (e) {
+          toast(`导入失败：${e instanceof Error ? e.message : "密码不对或文件损坏"}`);
+          return false;
+        }
       }
     } catch { /* 非 JSON 落到下面宽容解析 */ }
     let json: Record<string, unknown> | null = null;
@@ -191,12 +231,14 @@ export function useImportExport(deps: ImportExportDeps) {
       setState(checked.state);
       setSelectedRoutine(null);
       setTrainIndex(0);
+      stopTimer();
+      setWarmupDoneFor(null);
       closeSheet();
       toast("导入成功：完整备份已恢复（设置里可恢复导入前数据）");
       return true;
     }
 
-    if (json && Array.isArray(json.routines) && json.week) {
+    if (json && looksLikeOpenGym(json)) {
       try {
         const parsed = parseOpenGym(json as unknown as OpenGymFile);
         const checked = validateBackup({
@@ -214,12 +256,22 @@ export function useImportExport(deps: ImportExportDeps) {
         }
         update((draft) => {
           draft.routines = parsed.routines;
-          if (parsed.weighIns.length) draft.weighIns = parsed.weighIns;
+          // 体重按日期合并（同日以导入为准），不整锅覆盖现有体重账本
+          if (parsed.weighIns.length) {
+            const byDate = new Map(parsed.weighIns.map((w) => [w.date, w]));
+            draft.weighIns = [
+              ...draft.weighIns.filter((w) => !byDate.has(w.date)),
+              ...byDate.values(),
+            ].sort((a, b) => a.date.localeCompare(b.date));
+          }
+          // settings 字段已在 parseOpenGym 过范围清洗，异常值不会进账本
           if (parsed.targetWeight) draft.settings.targetWeight = parsed.targetWeight;
           if (parsed.restSec) draft.settings.restSec = parsed.restSec;
           if (parsed.heightCm) draft.settings.heightCm = parsed.heightCm;
         });
+        persistNow();
         setSelectedRoutine(null);
+        setTrainIndex(0);
         closeSheet();
         toast(`导入成功：${parsed.routines.length} 个训练日`);
         return true;
@@ -241,14 +293,17 @@ export function useImportExport(deps: ImportExportDeps) {
     }
   }, [
     stateRef, setState, cancelSaver, setSelectedRoutine, setTrainIndex,
+    stopTimer, setWarmupDoneFor, persistNow,
     closeSheet, toast, update, applyRoutines,
   ]);
 
   importAnyTextRef.current = importAnyText;
 
   const importOpenGym = useCallback((file: File) => {
-    file.text().then((t) => { importAnyText(t); });
-  }, [importAnyText]);
+    file.text()
+      .then((t) => importAnyText(t))
+      .catch(() => toast("读取文件失败，现有数据没动"));
+  }, [importAnyText, toast]);
 
   const exportOpenGym = useCallback(() => {
     void download(`opengym-plan-${todayStr()}.json`, toOpenGymPlan(stateRef.current))
@@ -263,7 +318,7 @@ export function useImportExport(deps: ImportExportDeps) {
       ? `；进度照片 ${photos} 张文件不随 JSON，换机不会恢复`
       : "";
     if (password) {
-      void encryptBackupText(JSON.stringify(stateRef.current), password)
+      return encryptBackupText(JSON.stringify(sanitizeStateForWrite(stateRef.current)), password)
         .then((envelope) => download(`fitness-backup-encrypted-${todayStr()}.json`, envelope))
         .then((r) => {
           if (r.confirmed) {
@@ -275,9 +330,8 @@ export function useImportExport(deps: ImportExportDeps) {
         })
         .catch((e: unknown) => toast(
           `加密导出失败：${e instanceof Error ? e.message : "文件没写出去"}，现有数据没动`));
-      return;
     }
-    void download(`fitness-backup-${todayStr()}.json`, stateRef.current)
+    return download(`fitness-backup-${todayStr()}.json`, sanitizeStateForWrite(stateRef.current))
       .then((r) => {
         if (r.confirmed) {
           // 真落盘才清备份提醒
@@ -295,7 +349,7 @@ export function useImportExport(deps: ImportExportDeps) {
     const snapped = saveImportSnapshot(stateRef.current);
     void download(
       `fitness-backup-before-v${targetVersion}-${todayStr()}.json`,
-      stateRef.current,
+      sanitizeStateForWrite(stateRef.current),
     ).then((r) => {
       if (r.confirmed) {
         updatePrefs({ lastBackupExportAt: todayStr(), backupSnoozeUntil: "" });

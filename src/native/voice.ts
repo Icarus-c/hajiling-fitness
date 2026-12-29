@@ -320,13 +320,26 @@ export async function speakWait(text: string): Promise<boolean> {
 
 export type MediaKeyAction = "play" | "pause";
 
-/** 注册耳机/媒体键处理，返回注销函数；不支持时返回空操作。 */
+/**
+ * 注册耳机/媒体键处理，返回注销函数；不支持时返回空操作。
+ * 只认双击（400ms 内两次播放/暂停键）：单击不触发语音，
+ * 避免把日常暂停/恢复音乐误当成唤醒指令。
+ */
 export function onMediaKey(handler: (a: MediaKeyAction) => void): () => void {
   if (!("mediaSession" in navigator)) return () => undefined;
   const actions: MediaKeyAction[] = ["play", "pause"];
+  let lastTapAt = 0;
   try {
     for (const a of actions) {
-      navigator.mediaSession.setActionHandler(a, () => handler(a));
+      navigator.mediaSession.setActionHandler(a, () => {
+        const now = Date.now();
+        if (now - lastTapAt <= 400) {
+          lastTapAt = 0;
+          handler(a);
+        } else {
+          lastTapAt = now;
+        }
+      });
     }
   } catch {
     return () => undefined;
@@ -347,8 +360,49 @@ export async function speakNative(text: string): Promise<void> {
   if (!speak(text)) throw new Error("这台设备不支持语音播报。");
 }
 
-/** 分享 PNG：优先系统分享（Web Share files），不支持则下载保存。 */
+interface ExternalLinkSharePlugin {
+  shareBase64File(options: {
+    fileName: string; base64: string; mimeType: string;
+  }): Promise<{ shared: boolean }>;
+}
+
+const ExternalLinkShare = registerPlugin<ExternalLinkSharePlugin>("ExternalLink");
+
+/**
+ * 原生环境把 base64（不带 data: 前缀）经 FileProvider 调系统分享/保存
+ * 面板。resolve 只表示面板已打开，用户是否真保存无法确认，调用方文案
+ * 须如实（不许报「已下载保存」）。非原生或旧包无此方法时抛错。
+ */
+export async function shareBase64Native(
+  fileName: string, base64: string, mimeType: string,
+): Promise<void> {
+  if (!isNative()) throw new Error("非原生环境无系统分享面板");
+  await ExternalLinkShare.shareBase64File({ fileName, base64, mimeType });
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const b64 = String(r.result).split(",")[1] ?? "";
+      if (b64) resolve(b64);
+      else reject(new Error("文件数据为空"));
+    };
+    r.onerror = () => reject(new Error("文件读取失败"));
+    r.readAsDataURL(blob);
+  });
+}
+
+/**
+ * 分享 PNG：原生走系统分享/保存面板（WebView 里 blob: 下载静默失败、
+ * Web Share files 不可用，旧实现假报 downloaded）；网页优先 Web Share
+ * files，不支持才浏览器下载。原生分享失败抛错由上层如实提示。
+ */
 export async function sharePng(blob: Blob, filename: string): Promise<"shared" | "downloaded"> {
+  if (isNative()) {
+    await shareBase64Native(filename, await blobToBase64(blob), "image/png");
+    return "shared";
+  }
   const file = new File([blob], filename, { type: "image/png" });
   const nav = navigator as Navigator & {
     canShare?: (d: { files: File[] }) => boolean;

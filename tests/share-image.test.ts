@@ -111,9 +111,9 @@ describe("分享图四款数据", () => {
     expect(monthShareBgIndex(10)).toBe(9);
     expect(monthShareBgIndex(12)).toBe(10);
     const st = seedState();
-    expect(shareBgPath("monthly", st, new Date(2026, 11, 27))).toBe("share-month-10.jpg");
-    expect(shareBgPath("achievement", st, new Date(), () => 0)).toBe("share-ach-01.jpg");
-    expect(shareBgPath("weekly", st, new Date(2026, 11, 27))).toMatch(/^share-week-\d\d\.jpg$/);
+    expect(shareBgPath("monthly", st, new Date(2026, 11, 27))).toMatch(/share-month-10\.jpg$/);
+    expect(shareBgPath("achievement", st, new Date(), () => 0)).toMatch(/share-ach-01\.jpg$/);
+    expect(shareBgPath("weekly", st, new Date(2026, 11, 27))).toMatch(/share-week-\d\d\.jpg$/);
   });
 
   it("无 document 环境 ensureArtFont 安全回退", async () => {

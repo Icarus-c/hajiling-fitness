@@ -20,7 +20,13 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(service).toContain("FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK");
     expect(service).toContain("FOREGROUND_SERVICE_TYPE_MICROPHONE");
     expect(service).toContain("Manifest.permission.RECORD_AUDIO");
-    expect(service).toContain("foregroundServiceType |=");
+    expect(service).toContain(
+      "mediaType | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE");
+    // microphone 被拒降级 mediaPlayback 不 stopSelf；fgsStarted 回调确认
+    expect(service).toContain("降级重试");
+    expect(service).toContain("notifyPluginFgs(true, seq)");
+    expect(plugin).toContain("onServiceFgsStarted");
+    expect(plugin).not.toContain("fgsStarted = true;");
     // 去掉 MediaStyle：HyperOS 忽略 VISIBILITY_SECRET 仍出锁屏大卡
     expect(service).not.toContain("Notification.MediaStyle");
     expect(service).not.toContain("setMediaSession");
@@ -112,10 +118,23 @@ describe("耳机语音（只接双击播放/暂停键）", () => {
     expect(apply).toContain("MODIFY_AUDIO_SETTINGS");
   });
 
-  it("识别窗口延长 extras 两条路径都带，结果码2提示授权小米语音引擎", () => {
-    expect(plugin).toContain("EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L");
-    expect(plugin).toContain("EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L");
-    expect(plugin).toContain("EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L");
+  it("只认双击：时间窗门 + HEADSETHOOK/纯 PLAY/PAUSE 不拦截", () => {
+    expect(plugin).toContain("DOUBLE_TAP_WINDOW_MS = 650L");
+    expect(plugin).toContain("registerTap()");
+    expect(plugin).toContain(
+      "keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ? \"playPause\" : null");
+    expect(receiver).toContain(
+      "event.getKeyCode() != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE");
+    expect(receiver).toContain("EXTRA_FORCE_TRIGGER");
+    // TTS destroy 逐个 reject，不悬挂 wait=true 的 call
+    expect(plugin).toContain("pending.reject(\"语音播报已取消（页面关闭）。\")");
+  });
+
+  it("识别窗口 extras 两条路径都带且不强制录满5秒，结果码2提示授权小米语音引擎", () => {
+    expect(plugin).toContain("EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L");
+    expect(plugin).toContain("EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L");
+    expect(plugin).toContain("EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L");
+    expect(plugin).not.toContain("EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L");
     expect(plugin.match(/applySpeechWindowExtras\(intent\)/g)).toHaveLength(2);
     expect(plugin).toContain("RESULT_CLIENT_ERROR");
     expect(plugin).toContain("系统识别服务自身的授权状态");

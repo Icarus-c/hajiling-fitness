@@ -18,8 +18,8 @@ export interface TimerState {
 /** 组间休息计时：倒计时 tick、+15S、暂停/继续、跳过，结束震动+toast。 */
 export function useRestTimer(
   toast: (msg: string) => void,
-  /** 休息剩 10 秒预告文案（简洁播报）；返回 null 则只报秒数。 */
-  restCue?: () => string | null,
+  /** 休息预告文案（简洁播报），入参实际剩余秒；返回 null 则只报秒数。 */
+  restCue?: (leftSec: number) => string | null,
 ) {
   const [timer, setTimer] = useState<TimerState | null>(null);
 
@@ -44,13 +44,17 @@ export function useRestTimer(
       if (left <= 0) {
         window.clearInterval(int);
         setTimer(null);
+        void cancelRestNotification(); // 清可能延迟的残留到点通知
         toast("休息结束，开始下一组");
         if (loadPrefs().restSpeech) speak("开始");
         void vibrateRestDone();
       } else {
         if (left <= 10 && warnedForRef.current !== endAt && loadPrefs().restSpeech) {
           warnedForRef.current = endAt;
-          speak(restCue?.() ?? "10秒后开始下一组");
+          // 预告报实际剩余秒：暂停后剩 7 秒继续就报「7秒后」，不写死 10 秒
+          // （restCue 文案若仍以「10秒后」开头，这里按实际秒数改写）
+          const cue = restCue?.(left);
+          speak(cue ? cue.replace(/^10秒后/, `${left}秒后`) : `${left}秒后开始下一组`);
         }
         setTimer((t) => (t ? { ...t, leftSec: left } : t));
       }

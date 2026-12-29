@@ -71,7 +71,10 @@ export function PlanPage() {
                   {next && r.id === next.id && <span className="tag">下一次</span>}
                 </div>
               </div>
-              <span className="seal serif">{WEEK[r.weekday].slice(1)}</span>
+              <span className="seal serif">
+                {state.settings.planMode === "rotation"
+                  ? r.letter : WEEK[r.weekday].slice(1)}
+              </span>
             </div>
             {expanded ? (
               <>

@@ -21,9 +21,10 @@ export function useReminders(state: AppState, stateRef: RefObject<AppState>) {
       prefs.workoutReminder, prefs.workoutReminderTime,
       plans.map((x) => [x.id, x.at.getTime(), x.body]),
     ]);
-    reminderSigRef.current = sig;
     const r = await syncWorkoutReminders(plans, prefs.workoutReminder);
+    // 失败不写签名：否则自动 effect 以为已排好，永远不再重试
     if (!r.ok) return { ok: false, message: r.message };
+    reminderSigRef.current = sig;
     return {
       ok: true,
       message: prefs.workoutReminder
@@ -34,19 +35,26 @@ export function useReminders(state: AppState, stateRef: RefObject<AppState>) {
     };
   }, [stateRef]);
 
+  // 只依赖排期相关字段：打卡改重量等无关变化不重算 21 天排期
+  const activeKey = state.active ? `${state.active.date}:${state.active.startedAt}` : "";
+  const { routines, sessions, settings } = state;
   useEffect(() => {
     const prefs = loadPrefs();
     const plans = prefs.workoutReminder
-      ? planWorkoutReminders(state, prefs.workoutReminderTime, new Date())
+      ? planWorkoutReminders(
+        { routines, sessions, settings, active: stateRef.current.active },
+        prefs.workoutReminderTime, new Date(),
+      )
       : [];
     const sig = JSON.stringify([
       prefs.workoutReminder, prefs.workoutReminderTime,
       plans.map((x) => [x.id, x.at.getTime(), x.body]),
     ]);
     if (sig === reminderSigRef.current) return;
-    reminderSigRef.current = sig;
-    void syncWorkoutReminders(plans, prefs.workoutReminder);
-  }, [state]);
+    void syncWorkoutReminders(plans, prefs.workoutReminder).then((r) => {
+      if (r.ok) reminderSigRef.current = sig;
+    });
+  }, [routines, sessions, settings, activeKey, stateRef]);
 
   return { syncReminders };
 }

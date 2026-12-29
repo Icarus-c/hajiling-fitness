@@ -11,7 +11,7 @@ import { acquireKeepAwake, releaseKeepAwake } from "../native/feedback";
 import { elapsedSec, formatDuration, restProgress } from "../core/time";
 import { supersetLabel } from "../core/superset";
 import { warmupPlan } from "../core/warmup";
-import { replaceActiveEntry } from "../core/workoutMachine";
+import { nextUntrainedWrap, replaceActiveEntry } from "../core/workoutMachine";
 import { clampPain, painKind, painLabel } from "../core/pain";
 import { WarmupCard } from "../components/warmup";
 import {
@@ -33,8 +33,16 @@ function SetNumberInput({
 }) {
   const [text, setText] = useState(() => formatSetInput(value));
   const focusedRef = useRef(false);
+  // 自己最后提交的值：聚焦中 value 变化若与它不一致，就是外部改的
+  // （岛按钮/语音同上），失焦时不能拿本地旧文本把外部新值冲掉。
+  const lastSelfCommitRef = useRef(value);
+  const externalChangedRef = useRef(false);
   useEffect(() => {
-    if (shouldSyncSetInput(focusedRef.current)) setText(formatSetInput(value));
+    if (shouldSyncSetInput(focusedRef.current)) {
+      setText(formatSetInput(value));
+    } else if (value !== lastSelfCommitRef.current) {
+      externalChangedRef.current = true;
+    }
   }, [value]);
   return (
     <input
@@ -45,17 +53,27 @@ function SetNumberInput({
       aria-label={label}
       onFocus={(e) => {
         focusedRef.current = true;
+        externalChangedRef.current = false;
+        lastSelfCommitRef.current = value;
         e.target.select();
       }}
       onChange={(e) => {
         setText(e.target.value);
         const v = parseSetInput(e.target.value, kind);
-        if (v !== null) onCommit(v);
+        if (v !== null) {
+          lastSelfCommitRef.current = v;
+          externalChangedRef.current = false; // 用户后编辑，意图优先于外部值
+          onCommit(v);
+        }
       }}
       onBlur={() => {
         focusedRef.current = false;
         const v = parseSetInput(text, kind);
-        if (v !== null) {
+        if (externalChangedRef.current) {
+          // 聚焦期间外部改过且用户没再编辑：保留外部新值
+          externalChangedRef.current = false;
+          setText(formatSetInput(value));
+        } else if (v !== null) {
           onCommit(v);
           setText(formatSetInput(v));
         } else {
@@ -129,12 +147,17 @@ function ExerciseCard({
     };
     const suggestion = suggest(def, state.sessions, latestWeightOf(state));
     const doneWork = work.filter((x) => x.done).length;
+    // 已全部做完再换动作 = 保留成果 + 新动作加练 1 组，先说清再换，
+    // 不默认偷偷补一组未完成藏到后面
+    if (allDone && !window.confirm(
+      `「${entry.name}」已全部做完。换成「${alt.name}」会保留已打卡组，`
+      + `并新增 1 组「${alt.name}」加练，继续吗？`,
+    )) return;
     let focus = index;
     updateState((draft) => {
       if (!draft.active?.entries[index]) return;
-      const old = draft.active.entries[index];
       const r = replaceActiveEntry(draft.active.entries, index, {
-        ...old,
+        // 显式构造，不展开旧项：不继承 supersetWith 等旧标记
         exId: def.exId, name: def.name, note: def.note, muscle: def.muscle,
         repsMin: def.repsMin, repsMax: def.repsMax, inc: def.inc, suggestion,
         sets: Array.from({ length: def.sets }, () => ({
@@ -148,7 +171,7 @@ function ExerciseCard({
     if (focus !== index) setTrainIndex(focus);
     closeSheet();
     toast(doneWork > 0
-      ? `已换成「${alt.name}」：${entry.name}已打卡 ${doneWork} 组保留，只补剩余组`
+      ? `已换成「${alt.name}」：${entry.name}已打卡 ${doneWork} 组保留在第 ${index + 1} 位（可点上方动作标签切回），${allDone ? "新动作加练 1 组" : "只补剩余组"}`
       : `已换成「${alt.name}」，组数保留、重量按建议预填`);
   };
   const openReplace = () => {
@@ -191,15 +214,18 @@ function ExerciseCard({
         <span>组</span><span>重量 kg</span><span>次数</span><span>RIR</span><span>打卡</span>
       </div>
       <div className="setlist">
-      {entry.sets.map((st, si) => (
+      {entry.sets.map((st, si) => {
+        // 正式组序号只数正式组，热身组不占号（与灵动岛/语音播报一致）
+        const formalNo = entry.sets.slice(0, si + 1).filter((x) => !x.warmup).length;
+        return (
         <div key={si}>
           <div className={`setrow${st.done ? " done" : ""}`}>
-            <div className={`idx${st.warmup ? " warm" : ""}`}>{st.warmup ? "热身" : si + 1}</div>
+            <div className={`idx${st.warmup ? " warm" : ""}`}>{st.warmup ? "热身" : formalNo}</div>
             <div>
               <SetNumberInput
                 value={st.weight}
                 kind="weight"
-                label={`第 ${si + 1} 组重量 kg`}
+                label={`${st.warmup ? "热身组" : `第 ${formalNo} 组`}重量 kg`}
                 onCommit={(v) => setField(index, si, "weight", v)}
               />
             </div>
@@ -207,7 +233,7 @@ function ExerciseCard({
               <SetNumberInput
                 value={st.reps}
                 kind="reps"
-                label={`第 ${si + 1} 组次数`}
+                label={`${st.warmup ? "热身组" : `第 ${formalNo} 组`}次数`}
                 onCommit={(v) => setField(index, si, "reps", v)}
               />
             </div>
@@ -240,7 +266,7 @@ function ExerciseCard({
                 疼痛 {clampPain(st.painLevel ?? 0) > 0 ? `${clampPain(st.painLevel ?? 0)}/10 ${painLabel(clampPain(st.painLevel ?? 0))}` : "记一下"}
               </button>
               {openPain === si && (
-                <span className="painpick" role="radiogroup" aria-label={`第 ${si + 1} 组疼痛 0 到 10`}>
+                <span className="painpick" role="radiogroup" aria-label={`第 ${formalNo} 组疼痛 0 到 10`}>
                   {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => (
                     <button key={v} type="button" role="radio"
                       aria-checked={clampPain(st.painLevel ?? 0) === v}
@@ -259,7 +285,8 @@ function ExerciseCard({
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
       </div>
       <div className="chiprow">
         <button className="chip" onClick={() => addSet(index, true)}>+ 热身组</button>
@@ -294,18 +321,40 @@ function ExerciseCard({
 }
 
 export function TrainPage() {
-  const { state, go, goBack, startWorkout, trainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday, timer, warmupDoneFor, setWarmupDoneFor } =
+  const { state, go, goBack, startWorkout, trainIndex, setTrainIndex, advanceAfterFly, finishWorkout, discardWorkout, proteinToday, timer, warmupDoneFor, setWarmupDoneFor } =
     useApp();
   const [flying, setFlying] = useState<{ dir: 1 | -1 } | null>(null);
   const flyTimer = useRef<number | undefined>(undefined);
   const a = state.active;
   const activeKey = a ? a.startedAt : null;
+  // 常亮开关响应式读取：训练中去设置页改开关，回来立即生效/释放
+  const [keepAwake, setKeepAwake] = useState(() => loadPrefs().keepAwake);
+  useEffect(() => {
+    const sync = () => setKeepAwake(loadPrefs().keepAwake);
+    window.addEventListener("app-prefs-changed", sync);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("app-prefs-changed", sync);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
   // 训练进行中且开了常亮偏好时申请 WakeLock，结束/离开训练页释放
   useEffect(() => {
-    if (activeKey === null || !loadPrefs().keepAwake) return;
+    if (activeKey === null || !keepAwake) return;
     acquireKeepAwake();
     return () => releaseKeepAwake();
-  }, [activeKey]);
+  }, [activeKey, keepAwake]);
+  // 飞走动画中途离开训练页：取消延迟推进，不在后台偷偷翻卡
+  useEffect(() => () => window.clearTimeout(flyTimer.current), []);
+  // 游标越界（导入/换场次后动作变少）钳回有效范围，卡片叠不空
+  const entryCount = a?.entries.length ?? 0;
+  const curIndex = entryCount
+    ? Math.min(Math.max(trainIndex, 0), entryCount - 1) : 0;
+  useEffect(() => {
+    if (entryCount && trainIndex !== curIndex) setTrainIndex(curIndex);
+  }, [entryCount, trainIndex, curIndex, setTrainIndex]);
 
   if (!a) {
     const next = nextRoutineForState(state, new Date());
@@ -363,8 +412,9 @@ export function TrainPage() {
   const doneSets = a.entries.reduce(
     (n, e) => n + e.sets.filter((x) => x.done && !x.warmup).length, 0,
   );
-  const nextEntry = a.entries[trainIndex + 1];
-  const layers = [trainIndex + 2, trainIndex + 1, trainIndex].filter(
+  const nextIdx = nextUntrainedWrap(a.entries, curIndex);
+  const nextEntry = nextIdx >= 0 ? a.entries[nextIdx] : undefined;
+  const layers = [curIndex + 2, curIndex + 1, curIndex].filter(
     (i) => i < a.entries.length,
   );
 
@@ -391,7 +441,7 @@ export function TrainPage() {
           <ElapsedClock startedAt={a.startedAt} />
         </div>
         <WarmupCard
-          items={warmupPlan(a.entries.map((e) => e.name),
+          items={warmupPlan(a.entries.map((e) => ({ name: e.name, muscle: e.muscle })),
             first ? { name: first.name, suggestedWeight: first.suggestion.weight } : null)}
           onSkip={() => setWarmupDoneFor(a.startedAt)}
           onDone={() => setWarmupDoneFor(a.startedAt)}
@@ -418,14 +468,32 @@ export function TrainPage() {
       <div className="bar trainbar">
         <i style={{ width: `${totalSets ? Math.round((doneSets / totalSets) * 100) : 0}%` }} />
       </div>
+      {/* 动作快速跳转：卡片叠只往前翻时也能一键回 A1/任意动作，不锁死 */}
+      <div className="chiprow" style={{ overflowX: "auto", flexWrap: "nowrap", marginBottom: 6 }}>
+        {a.entries.map((e, i) => {
+          const undoneCnt = e.sets.filter((x) => !x.warmup && !x.done).length;
+          return (
+            <button
+              key={`${e.exId}-${i}`}
+              type="button"
+              className={`chip${i === curIndex ? " on" : ""}`}
+              style={{ flexShrink: 0, fontSize: 12 }}
+              aria-current={i === curIndex ? "true" : undefined}
+              onClick={() => setTrainIndex(i)}
+            >
+              {i + 1}.{e.name.slice(0, 4)}{undoneCnt === 0 ? " ✓" : ` ·剩${undoneCnt}`}
+            </button>
+          );
+        })}
+      </div>
       {timer ? <RestBanner /> : (
       <div className="nextbar">
         <span className="lab">下一个</span>
         {nextEntry ? (
           <>
             <span className="nm serif">{nextEntry.name}
-              {supersetLabel(a.entries, trainIndex + 1) && (
-                <> <span className="tag">{supersetLabel(a.entries, trainIndex + 1)}</span></>
+              {supersetLabel(a.entries, nextIdx) && (
+                <> <span className="tag">{supersetLabel(a.entries, nextIdx)}</span></>
               )}
             </span>
             <span className="meta">
@@ -440,7 +508,7 @@ export function TrainPage() {
       <div className="stack">
         {layers.map((i) => {
           const e = a.entries[i];
-          const depth = i - trainIndex;
+          const depth = i - curIndex;
           if (depth === 0) {
             return (
               <div

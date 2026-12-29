@@ -1,15 +1,13 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseOpenGym, toOpenGymPlan, type OpenGymFile } from "../src/core/opengym";
 import { seedState } from "../src/core/seed";
 
-// 用户真实 openGym 导出文件（在本机 workspace 里；推到 GitHub 后不存在则跳过这组）
-const PLAN_PATH = resolve(process.cwd(), "../../../../../user/files/opengym-plan-2026-12-23_1_l856.json");
-const BACKUP_PATH = resolve(process.cwd(), "../../../../../user/files/opengym-backup-2026-12-23_0_yxw6.json");
-const hasRealFiles = existsSync(PLAN_PATH) && existsSync(BACKUP_PATH);
+// 脱敏合成样本（不含任何真实用户数据），固定跑往返，CI 不再跳过
+const PLAN_PATH = new URL("./fixtures/opengym-plan.json", import.meta.url);
+const BACKUP_PATH = new URL("./fixtures/opengym-backup.json", import.meta.url);
 
-describe.skipIf(!hasRealFiles)("openGym 真实文件往返", () => {
+describe("openGym 脱敏样本往返", () => {
   it("计划文件：3 个训练日、周一三五、16 个动作", () => {
     const json = JSON.parse(readFileSync(PLAN_PATH, "utf8")) as OpenGymFile;
     const parsed = parseOpenGym(json);
@@ -21,13 +19,13 @@ describe.skipIf(!hasRealFiles)("openGym 真实文件往返", () => {
     expect(parsed.routines[0].exercises[0].name).toBe("杠铃深蹲");
   });
 
-  it("备份文件：目标65.2、休息150、体重55.2", () => {
+  it("备份文件：目标70、休息120、体重60.5", () => {
     const json = JSON.parse(readFileSync(BACKUP_PATH, "utf8")) as OpenGymFile;
     const parsed = parseOpenGym(json);
-    expect(parsed.targetWeight).toBe(65.2);
-    expect(parsed.restSec).toBe(150);
+    expect(parsed.targetWeight).toBe(70);
+    expect(parsed.restSec).toBe(120);
     expect(parsed.weighIns.length).toBeGreaterThan(0);
-    expect(parsed.weighIns[parsed.weighIns.length - 1].weight).toBe(55.2);
+    expect(parsed.weighIns[parsed.weighIns.length - 1].weight).toBe(60.5);
   });
 
   it("导入 → 导出 → 再导入，计划不丢", () => {

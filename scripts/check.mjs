@@ -5,7 +5,8 @@
  * 只报告不改文件；发现问题退出码 1，全过退出码 0。
  * 粗查有误报可能（动态拼接类名、类型导出等），报告标注「疑似」，人工确认后再删。
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +33,10 @@ const corpus = new Map([...srcFiles, ...testFiles].map((p) => [p, read(p)]));
 const allText = [...corpus.values()].join("\n");
 const countWord = (word) =>
   (allText.match(new RegExp(`\\b${word}\\b`, "g")) || []).length;
+// 生产语料单独统计：只被测试引用的导出仍是生产死代码，不能算「已使用」
+const srcText = srcFiles.map(read).join("\n");
+const countInSrc = (word) =>
+  (srcText.match(new RegExp(`\\b${word}\\b`, "g")) || []).length;
 
 // ---- 1. prefs 死字段：Prefs 接口字段在 prefs.ts 之外无人读 ----
 {
@@ -53,7 +58,7 @@ const countWord = (word) =>
   }
 }
 
-// ---- 2. core 未用导出：导出名在全仓只出现一次（定义处） ----
+// ---- 2. core 未用导出：导出名在生产代码只出现一次（定义处） ----
 {
   const coreFiles = srcFiles.filter((p) => norm(p).includes("/core/"));
   for (const p of coreFiles) {
@@ -62,9 +67,10 @@ const countWord = (word) =>
       ...text.matchAll(/^export (?:function|const|class) (\w+)/gm),
     ].map((m) => m[1]);
     for (const n of names) {
-      if (countWord(n) <= 1) {
+      if (countInSrc(n) <= 1) {
+        const onlyTest = countWord(n) > 1;
         problems.push(
-          `core 疑似未用导出：${n}（${norm(relative(ROOT, p))}，全仓仅定义处出现）`,
+          `core 疑似未用导出：${n}（${norm(relative(ROOT, p))}，${onlyTest ? "仅测试引用，生产未用" : "生产代码仅定义处出现"}）`,
         );
       }
     }
@@ -126,9 +132,26 @@ const countWord = (word) =>
     notes.push(`版本号一致：${manifest.version}（version.json / APP_VERSION；apply 脚本读 version.json）`);
   }
   if (pkg.version !== manifest.version) {
-    notes.push(
-      `提示：package.json version=${pkg.version} 与发版版本 ${manifest.version} 不同（不影响 APK，发版时顺手同步）`,
+    problems.push(
+      `package.json version=${pkg.version} 与发版版本 ${manifest.version} 不一致（发版须同步）`,
     );
+  }
+  // 防 UI 硬编码旧版本（如页脚写死 v0.7.5）：src 里 App 版本字面量必须
+  // 与 version.json 一致。只查 0.x.y 或带「二十斤/版本」上下文的，避免
+  // 误报第三方库版本注释（如 muscle-map v1.2.2）；豁免行加 check-ignore-version。
+  for (const f of srcFiles) {
+    for (const line of read(f).split("\n")) {
+      if (line.includes("check-ignore-version")) continue;
+      for (const m of line.matchAll(/v(\d+\.\d+\.\d+)/g)) {
+        const looksLikeApp = m[1].startsWith("0.")
+          || /二十斤|版本|APP_VERSION/.test(line);
+        if (looksLikeApp && m[1] !== manifest.version) {
+          problems.push(
+            `${norm(relative(ROOT, f))} 出现硬编码旧版本 v${m[1]}（当前应为 v${manifest.version}，改用 APP_VERSION）`,
+          );
+        }
+      }
+    }
   }
   if (manifest.versionCode !== appCode) {
     problems.push(
@@ -141,6 +164,25 @@ const countWord = (word) =>
   }
   if (!manifest.apkUrl?.startsWith("https://")) {
     problems.push("version.json apkUrl 不是 https 链接");
+  }
+}
+
+// ---- 5. node_modules 不许被 git 跟踪（残缺 README 入库会坑本地 clone） ----
+{
+  if (existsSync(join(ROOT, ".git"))) {
+    try {
+      const tracked = execFileSync(
+        "git", ["ls-files", "node_modules"],
+        { cwd: ROOT, encoding: "utf8" },
+      ).trim();
+      if (tracked) {
+        problems.push(
+          `node_modules 有 ${tracked.split("\n").length} 个文件被 git 跟踪（git rm -r --cached node_modules）`,
+        );
+      }
+    } catch {
+      notes.push("git 不可用，跳过 node_modules 跟踪检查");
+    }
   }
 }
 

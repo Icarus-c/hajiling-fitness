@@ -96,7 +96,7 @@ function makeApp(entries: ActiveEntry[], startIndex: number): {
     saveWeight: noop,
     updateSettings: noop,
     importOpenGym: noop,
-    importAnyText: () => false,
+    importAnyText: async () => false,
     applyRoutines: () => false,
     resetLedger: () => false,
     importSnapshotInfo: () => null,
@@ -106,7 +106,7 @@ function makeApp(entries: ActiveEntry[], startIndex: number): {
     showOnboarding: false,
     setShowOnboarding: noop,
     exportOpenGym: noop,
-    exportBackup: noop,
+    exportBackup: () => Promise.resolve(),
     backupBeforeUpgrade: noop,
   };
   return { app, currentIndex: () => idx, advanceCalls: () => advances };

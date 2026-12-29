@@ -13,7 +13,7 @@ import { UpdateSheet } from "../components/sheets";
 import { PlanImportBox } from "../components/planTools";
 import { effectiveProteinTarget } from "../core/logic";
 import { effectiveKcalTarget, kcalDirection, kcalDirectionLabel } from "../core/calories";
-import { GOAL_LABEL, goalSourceHint, resolveGoal } from "../core/goal";
+import { GOAL_LABEL, goalSourceHint, PROTEIN_PER_KG, resolveGoal } from "../core/goal";
 import type { GoalType } from "../core/types";
 import { addDaysKey, backupReminder, BACKUP_SNOOZE_DAYS } from "../core/backupReminder";
 import { todayStr } from "../core/seed";
@@ -231,7 +231,12 @@ function ProviderConfig({
 
   return (
     <>
-      <StackRow label="服务商" sub="智谱 GLM-4.6V-Flash 免费，国内直连">
+      <StackRow label="服务商" sub={{
+        zhipu: "智谱 GLM 免费额度，国内直连",
+        qwen: "通义千问视觉模型，阿里云百炼申请",
+        gemini: "Google Gemini，需可访问 Google 的网络",
+        custom: "任意 OpenAI 兼容接口（自建/第三方中转）",
+      }[provider]}>
         <div className="glassseg setseg four" role="tablist" aria-label="AI 服务商">
           <span
             className="glassseg-lens"
@@ -476,7 +481,7 @@ function ThemeRow() {
 }
 
 function SettingField({
-  label, sub, unit, value, step, min, max, onSave,
+  label, sub, unit, value, step, min, max, allowZero, onSave,
 }: {
   label: string;
   sub?: string;
@@ -485,6 +490,8 @@ function SettingField({
   step: number;
   min: number;
   max: number;
+  /** 填 0 表示清除/恢复自动；0 与 min 之间的小数字是输入中间态，不落盘 */
+  allowZero?: boolean;
   onSave: (v: number) => void;
 }) {
   const [text, setText] = useState(String(value));
@@ -497,15 +504,17 @@ function SettingField({
           type="number"
           inputMode="decimal"
           step={step}
-          min={min}
+          min={allowZero ? 0 : min}
           max={max}
           value={shown}
           onFocus={() => { setText(String(value)); setFocused(true); }}
           onBlur={() => setFocused(false)}
           onChange={(e) => {
             setText(e.target.value);
+            if (!e.target.value.trim()) return;
             const v = Number(e.target.value);
-            if (Number.isFinite(v) && v >= min && v <= max) onSave(v);
+            if (Number.isFinite(v)
+              && ((allowZero && v === 0) || (v >= min && v <= max))) onSave(v);
           }}
           aria-label={label}
         />
@@ -734,17 +743,22 @@ export function SettingsPage() {
           </div>
         </StackRow>
         <SettingField label="目标体重"
-          sub={s.targetWeight > 0 ? "朝着这个数字吃和练" : "还没设，填一个目标"}
+          sub={s.targetWeight > 0 ? "朝着这个数字吃和练，填 0 清除目标" : "还没设，填一个目标"}
           unit={unitLabel(prefs.unit)}
           value={convertWeight(s.targetWeight, prefs.unit)}
           step={prefs.unit === "jin" ? 0.2 : 0.1}
-          min={prefs.unit === "jin" ? 80 : 40}
+          min={prefs.unit === "jin" ? 80 : 40} allowZero
           max={prefs.unit === "jin" ? 300 : 150}
-          onSave={(v) => updateSettings({ targetWeight: fromDisplayWeight(v, prefs.unit) })} />
+          onSave={(v) => updateSettings({
+            targetWeight: v === 0 ? 0 : fromDisplayWeight(v, prefs.unit),
+          })} />
         <SettingField label="蛋白质目标"
-          sub={s.proteinTarget > 0 ? "手动设定" : effectiveProteinTarget(state) > 0 ? `按体重自动算：${effectiveProteinTarget(state)}g/天，改这里就固定` : "记体重后按×1.8自动算"}
+          sub={s.proteinTarget > 0 ? "手动设定，填 0 恢复自动"
+            : effectiveProteinTarget(state) > 0
+              ? `按体重×${PROTEIN_PER_KG[resolveGoal(state) ?? "gain"]}自动算：${effectiveProteinTarget(state)}g/天，改这里就固定`
+              : `记体重后按体重×${PROTEIN_PER_KG[resolveGoal(state) ?? "gain"]}自动算`}
           unit="g/天"
-          value={effectiveProteinTarget(state)} step={5} min={40} max={300}
+          value={effectiveProteinTarget(state)} step={5} min={40} max={500} allowZero
           onSave={(v) => updateSettings({ proteinTarget: Math.round(v) })} />
         <SettingField label="目标热量"
           sub={(s.kcalTarget ?? 0) > 0 ? "手动设定，填 0 恢复自动估算"
@@ -752,7 +766,7 @@ export function SettingsPage() {
               ? `${kcalDirection(state) ? kcalDirectionLabel(kcalDirection(state)!) : ""}自动估算，改这里就固定`
               : "记体重后按增肌/减脂方向自动算"}
           unit="千卡/天"
-          value={effectiveKcalTarget(state)} step={50} min={0} max={6000}
+          value={effectiveKcalTarget(state)} step={50} min={500} max={6000} allowZero
           onSave={(v) => updateSettings({ kcalTarget: Math.round(v) })} />
         <SettingField label="身高" unit="cm"
           value={s.heightCm} step={1} min={120} max={220}
@@ -807,7 +821,11 @@ export function SettingsPage() {
         <LinkRow
           label="导出备份"
           sub={`账本 JSON，换手机或防丢时用（进度照片 ${(state.progressPhotos?.length ?? 0)} 张文件不随 JSON，换机不恢复）· ${prefs.lastBackupExportAt ? `上次确认导出 ${prefs.lastBackupExportAt}` : "还没确认导出过"}`}
-          onClick={() => { exportBackup(); setPrefs(loadPrefs()); }}
+          onClick={() => {
+            // 导出是异步落盘，完成后才刷新 prefs，否则读到旧的导出日期
+            void Promise.resolve(exportBackup() as unknown)
+              .then(() => setPrefs(loadPrefs()));
+          }}
         />
         <LinkRow
           label="加密导出备份"
@@ -818,8 +836,8 @@ export function SettingsPage() {
             if (pw.length < 6) { toast("备份密码至少 6 位"); return; }
             const again = window.prompt("再输一次确认密码");
             if (again !== pw) { toast("两次密码不一样，已取消加密导出"); return; }
-            exportBackup(pw);
-            setPrefs(loadPrefs());
+            void Promise.resolve(exportBackup(pw) as unknown)
+              .then(() => setPrefs(loadPrefs()));
           }}
         />
         {corrupt && (
@@ -833,7 +851,7 @@ export function SettingsPage() {
                 void exportTextFile(`fitness-corrupt-backup-${todayStr()}.json`, raw)
                   .then((r) => toast(r.confirmed
                     ? "损坏账本原文已导出到 Documents"
-                    : "已触发下载，请确认原文文件已保存"));
+                    : `未确认落盘：${r.path}，请确认原文文件已保存`));
               }}
             />
             <LinkRow

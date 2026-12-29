@@ -52,7 +52,8 @@ describe("suggest 双重递进", () => {
     const s = suggest(squat, [], 55.2);
     expect(s.kind).toBe("first");
     expect(s.weight).toBe(20);
-    expect(s.reason).toContain("55.2kg");
+    expect(s.reason).toContain("按计划起始重量");
+    expect(s.reason).not.toContain("按你");
   });
 
   it("全满上限 → 加重，次数回下限", () => {

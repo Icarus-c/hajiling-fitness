@@ -60,8 +60,10 @@ import java.util.Locale;
  * 可能被 ROM 当未播放）；④STATE_PLAYING 周期刷新保持「最近活跃」；
  * ⑤检测到其他 App 音乐播放或音频焦点被抢时，周期重激活会话抢回
  * 媒体键（不恢复 MediaStyle 锁屏大卡）。
- * 只接播放/暂停/耳机钩键 -> earbudKey(playPause)，JS 侧只用它
- * 触发语音识别；其他媒体键不接管。训练常驻不持有音频焦点
+ * 只认播放/暂停复合键的双击（650ms 时间窗）-> earbudKey(playPause)，
+ * JS 侧只用它触发语音识别；单击不触发，来电接听键 HEADSETHOOK 与
+ * 纯 PLAY/PAUSE 键一律放行不拦截（用户决定：耳机只双击）。
+ * 训练常驻不持有音频焦点
  * （常驻 MAY_DUCK 会让音乐整场压低且不恢复，真机已验证）；
  * 路由靠会话/微音量播放/周期抢回，识别与播报才短时独占焦点
  * 暂停音乐，结束立即 abandon，音乐自动恢复原音量。
@@ -99,6 +101,36 @@ public class EarbudVoicePlugin extends Plugin {
     private String listenProfile = "dictation"; // command/confirm 短口令，dictation 长句
     private AudioTrack silentTrack;
     private boolean fgsStarted = false;
+    // fgsStarted 只由 Service onStartCommand 成功/失败回调确认（带请求序号
+    // 防旧服务销毁回调覆盖新请求），发完 Intent 不假报 true。
+    private int fgsRequestSeq = 0;
+    // 双击门：同一物理按下可能经广播/MediaSession/onPlay 多通道重复送达，
+    // 150ms 内只算一次；两次独立按下间隔 <=650ms 才触发语音。
+    private static final long DOUBLE_TAP_WINDOW_MS = 650L;
+    private static final long TAP_DEDUPE_MS = 150L;
+    private static long lastRawTapAt = 0L;
+    private static long lastDistinctTapAt = 0L;
+
+    private static synchronized boolean registerTap() {
+        long now = SystemClock.elapsedRealtime();
+        if (lastRawTapAt > 0 && now - lastRawTapAt <= TAP_DEDUPE_MS) {
+            lastRawTapAt = now;
+            return false;
+        }
+        lastRawTapAt = now;
+        if (lastDistinctTapAt > 0
+                && now - lastDistinctTapAt <= DOUBLE_TAP_WINDOW_MS) {
+            lastDistinctTapAt = 0L;
+            return true;
+        }
+        lastDistinctTapAt = now;
+        return false;
+    }
+
+    private static synchronized void resetTapGate() {
+        lastDistinctTapAt = 0L;
+        lastRawTapAt = 0L;
+    }
     private long sessionStartedAt = 0;
     private int lastFocusResult = -1;
     private int lastFocusChange = 0;
@@ -285,15 +317,18 @@ public class EarbudVoicePlugin extends Plugin {
                         String action = mapKeyCode(event.getKeyCode());
                         recordKey(getContext(), action, event.getKeyCode(), "session");
                         if (action != null) {
-                            emitKey(action);
+                            // 单击只登记不触发；双击才派发语音
+                            if (registerTap()) emitKey(action);
                             return true;
                         }
                     }
                     return super.onMediaButtonEvent(mediaButtonIntent);
                 }
 
-                @Override public void onPlay() { recordKey(getContext(), "playPause", KeyEvent.KEYCODE_MEDIA_PLAY, "callback"); emitKey("playPause"); }
-                @Override public void onPause() { recordKey(getContext(), "playPause", KeyEvent.KEYCODE_MEDIA_PAUSE, "callback"); emitKey("playPause"); }
+                // 系统把复合键翻译成 onPlay/onPause 时同样过双击门，
+                // 与广播/session 通道的重复送达靠 150ms 去重合并为一次按下。
+                @Override public void onPlay() { recordKey(getContext(), "playPause", KeyEvent.KEYCODE_MEDIA_PLAY, "callback"); if (registerTap()) emitKey("playPause"); }
+                @Override public void onPause() { recordKey(getContext(), "playPause", KeyEvent.KEYCODE_MEDIA_PAUSE, "callback"); if (registerTap()) emitKey("playPause"); }
             }, mainHandler);
             // 绑定 Manifest 媒体按钮接收器：系统路由耳机键时认这个
             Intent buttonIntent = new Intent(Intent.ACTION_MEDIA_BUTTON);
@@ -322,7 +357,9 @@ public class EarbudVoicePlugin extends Plugin {
         mediaSession.setActive(true);
         sessionStartedAt = System.currentTimeMillis();
         startSilentPlayback();
-        startMediaService();
+        // 已授权时预带 microphone 类型（前台启动才合规），供锁屏双击后台识别；
+        // 未授权只跑 mediaPlayback 保媒体键路由，授权后再升级。
+        startMediaService(hasMicPermission());
         mainHandler.removeCallbacks(refreshState);
         mainHandler.postDelayed(refreshState, 1500);
     }
@@ -460,10 +497,18 @@ public class EarbudVoicePlugin extends Plugin {
         }
     }
 
-    /** mediaPlayback|microphone 前台服务 + 普通通知（无 MediaStyle 大卡）。 */
-    private void startMediaService() {
+    /**
+     * mediaPlayback（+可选 microphone）前台服务 + 普通通知（无 MediaStyle 大卡）。
+     * fgsStarted 不在此假报：等 Service onStartCommand 回调 onServiceFgsStarted
+     * 确认后才置 true，诊断状态与真实服务状态一致。
+     */
+    private void startMediaService(boolean withMic) {
+        int seq = ++fgsRequestSeq;
+        fgsStarted = false;
         try {
             Intent intent = new Intent(getContext(), EarbudMediaService.class);
+            intent.putExtra(EarbudMediaService.EXTRA_WITH_MIC, withMic);
+            intent.putExtra(EarbudMediaService.EXTRA_FGS_SEQ, seq);
             if (mediaSession != null) {
                 intent.putExtra(EarbudMediaService.EXTRA_TOKEN,
                     mediaSession.getSessionToken());
@@ -473,22 +518,24 @@ public class EarbudVoicePlugin extends Plugin {
             } else {
                 getContext().startService(intent);
             }
-            fgsStarted = true;
         } catch (Exception e) {
-            fgsStarted = false;
+            if (seq == fgsRequestSeq) fgsStarted = false;
         }
     }
 
+    static EarbudVoicePlugin getInstance() {
+        return instance;
+    }
+
+    /** Service 真实启动结果回调；序号过期（旧服务销毁/旧请求）不覆盖新状态。 */
+    void onServiceFgsStarted(boolean started, int seq) {
+        if (seq == fgsRequestSeq) fgsStarted = started;
+    }
+
     private static String mapKeyCode(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_MEDIA_PLAY:
-            case KeyEvent.KEYCODE_MEDIA_PAUSE:
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_HEADSETHOOK:
-                return "playPause";
-            default:
-                return null;
-        }
+        // 只接管播放/暂停复合键；来电接听键 HEADSETHOOK 与纯 PLAY/PAUSE
+        // 一律放行，保证电话接听与音乐单击控制不被抢走。
+        return keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ? "playPause" : null;
     }
 
     // ---------- 按键诊断（落盘，设置状态入口可查） ----------
@@ -517,13 +564,26 @@ public class EarbudVoicePlugin extends Plugin {
 
     /**
      * MediaButtonReceiver 入口（通知按钮/系统媒体键广播）。
-     * 插件活着直接派发 JS；进程刚被广播拉起、JS 未就绪时落队列，
-     * JS 回前台 consumePendingKey 消费，不丢键。
+     * 双击时间窗内第二次按下才触发并返回 true（接收器据此 abortBroadcast）；
+     * 单击返回 false 不拦截，透传给音乐 App。通知栏「语音识别」按钮是
+     * 显式点击，force=true 直达不走双击门。插件活着直接派发 JS；进程刚被
+     * 广播拉起、JS 未就绪时落队列，JS 回前台 consumePendingKey 消费。
      */
     public static boolean handleExternalMediaKey(Context context, KeyEvent event) {
+        return handleExternalMediaKey(context, event, false);
+    }
+
+    public static boolean handleExternalMediaKey(
+            Context context, KeyEvent event, boolean force) {
         String action = mapKeyCode(event.getKeyCode());
-        recordKey(context, action, event.getKeyCode(), "receiver");
+        recordKey(context, action, event.getKeyCode(),
+            force ? "notification" : "receiver");
         if (action == null) return false;
+        if (force) {
+            resetTapGate();
+        } else if (!registerTap()) {
+            return false;
+        }
         EarbudVoicePlugin plugin = instance;
         if (plugin != null && plugin.mediaSession != null && plugin.mediaSession.isActive()) {
             plugin.emitKey(action);
@@ -568,6 +628,8 @@ public class EarbudVoicePlugin extends Plugin {
             getContext().stopService(new Intent(getContext(), EarbudMediaService.class));
         } catch (Exception ignored) { }
         fgsStarted = false;
+        fgsRequestSeq++; // 作废在途的服务启动确认回调
+        resetTapGate();
         sessionStartedAt = 0;
         if (mediaSession != null) {
             mediaSession.setActive(false);
@@ -623,7 +685,7 @@ public class EarbudVoicePlugin extends Plugin {
             // 前台服务；授权后趁 App 可见再 start 一次，补上
             // microphone 类型，后续耳机触发的后台录音才不被拦截。
             if (mediaSession != null && mediaSession.isActive()) {
-                startMediaService();
+                startMediaService(true);
             }
             startListening(call);
             return;
@@ -656,6 +718,11 @@ public class EarbudVoicePlugin extends Plugin {
             scoErrorRetried = false;
             listenStage = onDeviceAvailable() ? 0 : 1;
             int generation = listenGeneration;
+            // 真正开麦前再升级一次 microphone 类型（会话期已预带则幂等重发）；
+            // 后台被拒时服务侧降级 mediaPlayback 不自杀，识别仍尽力走系统通道。
+            if (mediaSession != null && mediaSession.isActive()) {
+                startMediaService(true);
+            }
             // 识别前释放媒体音频焦点 + 暂停静音占路由播放，
             // 避免与识别服务的录音/焦点请求冲突；识别结束恢复。
             releaseFocusForListen();
@@ -868,9 +935,11 @@ public class EarbudVoicePlugin extends Plugin {
             intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L);
             return;
         }
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L);
+        // dictation 长句档也不强制录满 5 秒：说完停顿约 1.5 秒即结束，
+        // 短指令误走本档时不干等（耳机指令 JS 侧应走 command 档）。
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L);
     }
 
     /** 多候选结果打包：text 取首选，alternatives 全量回 JS 按语法选。 */
@@ -1229,7 +1298,16 @@ public class EarbudVoicePlugin extends Plugin {
         mainHandler.post(() -> {
             releaseSession();
             destroyRecognizer();
-            speakQueue.clear();
+            // 未回调的播报 call 逐个 reject，JS speakWait 立即结束不悬挂等超时
+            PendingSpeak queued;
+            while ((queued = speakQueue.poll()) != null) {
+                try { queued.call.reject("语音播报已取消（页面关闭）。"); }
+                catch (Exception ignored) { }
+            }
+            for (PluginCall pending : speakingCalls.values()) {
+                try { pending.reject("语音播报已取消（页面关闭）。"); }
+                catch (Exception ignored) { }
+            }
             speakingCalls.clear();
             if (tts != null) {
                 tts.stop();

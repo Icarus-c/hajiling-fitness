@@ -272,6 +272,31 @@ else:
         + _service_tag
         + _mtext[_service_match.end():]
     )
+# FileProvider：分享图 PNG / 备份兜底经 cache/shared 调系统分享面板。
+# Capacitor 模板自带 provider + file_paths（cache-path "."），这里幂等
+# 兜底：模板变化导致缺失时补齐，避免分享在真机报 authority 未找到。
+_fp_xml_dir = _res / "xml"
+_fp_xml_dir.mkdir(parents=True, exist_ok=True)
+_fp_paths = _fp_xml_dir / "file_paths.xml"
+if not _fp_paths.exists() or "cache-path" not in _fp_paths.read_text():
+    _fp_paths.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <cache-path name="shared" path="shared/" />\n'
+        '    <external-path name="my_images" path="." />\n'
+        '</paths>\n')
+if "androidx.core.content.FileProvider" not in _mtext:
+    _provider_xml = (
+        '        <provider android:name="androidx.core.content.FileProvider"\n'
+        '            android:authorities="${applicationId}.fileprovider"\n'
+        '            android:exported="false"\n'
+        '            android:grantUriPermissions="true">\n'
+        '            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"\n'
+        '                android:resource="@xml/file_paths" />\n'
+        '        </provider>\n'
+    )
+    _mtext = _mtext.replace(
+        "</application>", _provider_xml + "    </application>", 1)
 if "android.app.shortcuts" not in _mtext:
     _shortcut_meta = (
         '            <meta-data android:name="android.app.shortcuts"'

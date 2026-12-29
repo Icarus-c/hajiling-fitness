@@ -56,12 +56,23 @@ export function planWorkoutReminders(
   if (state.active) trainedDates.add(state.active.date);
   const plans: WorkoutReminderPlan[] = [];
   if (state.settings?.planMode === "rotation") {
-    // 轮换制不绑星期：隔天提醒下一练，今天已练则从后天起，顺序按轮换推进
+    // 轮换制不绑星期：练一休一隔天提醒。先找第一个可提醒的锚点日
+    // （今天已练→后天起；今天没练但提醒时刻已过→明天起，不跳过明天），
+    // 再从锚点起固定隔天排；锚点后某天已有记录只跳该次、不挪后续节奏。
     let cursor = { routines: state.routines, sessions: state.sessions, settings: state.settings! };
-    const trainedToday = trainedDates.has(ymd(now));
-    for (let offset = trainedToday ? 2 : 0;
-      offset < horizonDays && plans.length < REMINDER_ID_COUNT; offset += 2) {
-      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const startOffset = trainedDates.has(ymd(now)) ? 2 : 0;
+    let anchor: number | null = null;
+    for (let o = startOffset; o < horizonDays; o++) {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + o);
+      if (trainedDates.has(ymd(day))) continue;
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0);
+      if (at.getTime() <= now.getTime()) continue;
+      anchor = o;
+      break;
+    }
+    if (anchor === null) return plans;
+    for (let o = anchor; o < horizonDays && plans.length < REMINDER_ID_COUNT; o += 2) {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + o);
       if (trainedDates.has(ymd(day))) continue;
       const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0);
       if (at.getTime() <= now.getTime()) continue;

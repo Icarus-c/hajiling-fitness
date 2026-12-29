@@ -5,6 +5,7 @@ import {
   kcalDirectionLabel, kcalOn,
 } from "../core/calories";
 import { FoodSheet } from "../components/sheets";
+import { PROTEIN_PER_KG, resolveGoal } from "../core/goal";
 import { useApp } from "../store";
 
 const REFERENCE: [string, string][] = [
@@ -19,6 +20,7 @@ export function FoodPage() {
   const kcalToday = kcalOn(state.food, todayStr());
   const kcalTarget = effectiveKcalTarget(state);
   const dir = kcalDirection(state);
+  const factor = PROTEIN_PER_KG[resolveGoal(state) ?? "gain"];
   const kcalLeft = kcalTarget - kcalToday;
   return (
     <>
@@ -29,7 +31,9 @@ export function FoodPage() {
           {p}<small style={{ fontSize: 16 }}>{target > 0 ? ` / ${target} g` : " g"}</small>
         </div>
         <div className="bar"><i style={{ width: `${target > 0 ? Math.min(100, (p / target) * 100) : 0}%` }} /></div>
-        <p className="muted">{target > 0 ? `先吃够：蛋白质 ${target}g/天${state.settings.proteinTarget > 0 ? "" : "（按体重自动算）"}。` : "先记一次体重，蛋白质目标按体重×1.8 自动算。"}</p>
+        <p className="muted">{target > 0
+          ? `先吃够：蛋白质 ${target}g/天${state.settings.proteinTarget > 0 ? "" : `（按体重×${factor}自动算）`}。`
+          : `先记一次体重，蛋白质目标按体重×${factor} 自动算。`}</p>
         <button className="btn redbtn" onClick={() => openSheet(<FoodSheet />)}>记一餐</button>
       </div>
       <div className="card">
@@ -57,7 +61,11 @@ export function FoodPage() {
                 <span>{f.name}</span>
                 <span className="dots" />
                 <span className="val">{f.protein}g{f.kcal ? ` · ${f.kcal}千卡` : ""}</span>
-                <button className="chip" onClick={() => deleteFood(f.id)}>删</button>
+                <button className="chip" onClick={() => {
+                  if (window.confirm(`删掉「${f.name}（${f.protein}g 蛋白质）」这条记录？`)) {
+                    deleteFood(f.id);
+                  }
+                }}>删</button>
               </li>
             ))}
           </ul>

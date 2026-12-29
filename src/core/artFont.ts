@@ -224,7 +224,7 @@ export function ensureArtFont(): Promise<boolean> {
         ART_FONT_FAMILY,
         `url(data:font/woff2;base64,${ART_FONT_WOFF2_B64}) format("woff2")`,
       );
-      await face.load();
+      await (face.load as (text?: string) => Promise<FontFace>)(ART_FONT_CHARS);
       document.fonts.add(face);
       return true;
     } catch {

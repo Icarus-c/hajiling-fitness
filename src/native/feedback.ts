@@ -54,18 +54,39 @@ async function ensureNotificationPermission(): Promise<boolean> {
   }
 }
 
-/** 休息计时开始时排一条到点通知（原生才有效，Web 直接返回）。 */
+const REST_CHANNEL_ID = "rest_timer";
+
+/**
+ * 休息计时开始时排一条到点通知（原生才有效，Web 直接返回）。
+ * 专属高优先级渠道（锁屏横幅+声音）+ allowWhileIdle（Doze 省电下
+ * 也准点唤醒），否则锁屏休息听不到「休息结束」。
+ */
 export async function scheduleRestNotification(seconds: number): Promise<void> {
   if (!isNative()) return;
   if (!(await ensureNotificationPermission())) return;
   try {
+    try {
+      await LocalNotifications.createChannel({
+        id: REST_CHANNEL_ID,
+        name: "组间休息提醒",
+        description: "组间休息倒计时结束提醒",
+        importance: 4,
+        visibility: 1,
+        vibration: loadPrefs().vibration,
+      });
+    } catch { /* 渠道建不了就走默认渠道，不挡排期 */ }
     await LocalNotifications.cancel({ notifications: [{ id: REST_NOTIFICATION_ID }] });
     await LocalNotifications.schedule({
       notifications: [{
         id: REST_NOTIFICATION_ID,
         title: "休息结束，下一组",
         body: "组间休息到点了，接着练。",
-        schedule: { at: new Date(Date.now() + seconds * 1000) },
+        channelId: REST_CHANNEL_ID,
+        sound: "default",
+        schedule: {
+          at: new Date(Date.now() + seconds * 1000),
+          allowWhileIdle: true,
+        },
       }],
     });
   } catch { /* 静默：页面计时器仍在 */ }

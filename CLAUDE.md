@@ -26,7 +26,7 @@
 - **core 纯函数配单测**：新逻辑放 `src/core/`，写成纯函数，
   同步加 `tests/` 用例；页面组件只做渲染和调用，不写业务规则。
 - 全 TypeScript 严格模式：零 `any`、零 ts-ignore，别开这个口子。
-- 不加新依赖，除非先说明理由并经用户同意（现依赖只有 Capacitor + React）。
+- 不加新依赖，除非先说明理由并经用户同意（现依赖为 Capacitor 插件族 + React + muscle-map，见 package.json）。
 - 改完必跑：`npm run build`、`npm test`、`npm run check`，三样全过才交付；
   check 报的死类/死字段删前人工确认（粗查有误报，动态拼接类名除外）。
 - 底栏液态玻璃是点按切换、**不做拖拽**；训练卡片只点按、滑动只是飞走动画。
@@ -41,13 +41,19 @@
 - 注入脚本必须幂等：改完用模拟工程双跑验证（registerPlugin 1 处、
   Receiver 1 处、Manifest XML 合法、Java 括号配平）。
 - 岛/通知失败不许静默吞：测试按钮要报具体错误；训练中失败不打扰用户。
+- 耳机只认双击（用户决定）：单击不触发语音，来电接听键 HEADSETHOOK 与
+  纯 PLAY/PAUSE 绝不拦截；分享图/备份兜底走原生分享面板，WebView 里
+  不许用 blob 下载假报「已下载保存」。
 - workflow 文件连接器推不了：需要改时把粘贴内容备好给用户网页端手改，
   不要假装已推。
 
 ## 发版
 
-版本号四处同步（seed APP_VERSION / apply 脚本 versionName+versionCode 递增 /
-version.json / package.json），流程与验收清单见 ARCHITECTURE「发版流程」。
+`version.json`（version + versionCode + apkUrl）为唯一版本来源；
+`seed.ts` 的 `APP_VERSION` / `APP_VERSION_CODE` 与 `package.json` 的
+`version` 须与之同步（`scripts/check.mjs` 把关，含 UI 硬编码旧版本扫描），
+apply 脚本自动读 `version.json` 注入 Android 工程，不手改脚本里的版本。
+流程与验收清单见 ARCHITECTURE「发版流程」。
 推前删 `scripts/__pycache__`（.pyc 过不了 UTF-8 检查）。
 
 ## 协作方式

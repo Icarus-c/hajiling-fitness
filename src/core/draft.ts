@@ -22,19 +22,22 @@ export interface Draft<T> {
 }
 
 export function createDraft<T>(base: T): Draft<T> {
-  // 原对象 -> 克隆（写时产生）
   const clones = new WeakMap<object, AnyObj>();
-  // 克隆集合（finalize 时只遍历这些 + 新赋值的容器）
   const cloneSet = new Set<AnyObj>();
-  // mutate 新赋值进来的容器（可能内含草稿代理引用，finalize 要解包）
-  const assigned = new Set<AnyObj>();
-  // 代理 -> 原对象
+  // 来自状态树（被代理 get 访问过）的原对象：解包时跳过，不做无谓深遍历
+  const originals = new WeakSet<object>();
   const proxyTarget = new WeakMap<object, object>();
-  // 原对象 -> 代理（同一分支多次读到同一代理）
   const proxies = new WeakMap<object, object>();
   let modified = false;
-  // 子对象 -> 父对象与键（写时沿父链克隆并把克隆挂回父克隆）
-  const parents = new WeakMap<object, { parent: AnyObj; key: string | symbol }>();
+  // 子对象可被多个父键共享（塞进新容器时），克隆时逐个父槽位都要换成克隆
+  const parents = new WeakMap<object, { parent: AnyObj; key: string | symbol }[]>();
+  function linkParent(child: object, parent: AnyObj, key: string | symbol): void {
+    const links = parents.get(child) ?? [];
+    if (!links.some((l) => l.parent === parent && l.key === key)) {
+      links.push({ parent, key });
+      parents.set(child, links);
+    }
+  }
 
   function cloneOf(target: AnyObj): AnyObj {
     let c = clones.get(target);
@@ -42,12 +45,10 @@ export function createDraft<T>(base: T): Draft<T> {
       c = Array.isArray(target) ? [...target] as unknown as AnyObj : { ...target };
       clones.set(target, c);
       cloneSet.add(c);
-      const link = parents.get(target);
-      if (link) {
+      for (const link of parents.get(target) ?? []) {
         const parentClone = cloneOf(link.parent);
-        if (parentClone[link.key] === target) {
-          parentClone[link.key] = c;
-        } else {
+        if (parentClone[link.key] === target) parentClone[link.key] = c;
+        else {
           // 数组 splice 重排后键位已变：在父克隆里按引用找位置再挂
           for (const k of Object.keys(parentClone)) {
             if (parentClone[k] === target) { parentClone[k] = c; break; }
@@ -58,47 +59,86 @@ export function createDraft<T>(base: T): Draft<T> {
     return c;
   }
 
+  /** 草稿代理 → 独立纯 JSON 深拷贝快照（直接把 draft 子对象赋给另一字段时切断父链共享）。 */
+  function toPlainSnapshot(v: unknown, seen: Set<object>): unknown {
+    if (!isPlainTree(v)) return v;
+    const target = proxyTarget.get(v as object) ?? (v as object);
+    const src = clones.get(target) ?? target;
+    if (seen.has(src)) throw new Error("draft: circular reference");
+    seen.add(src);
+    if (Array.isArray(src)) {
+      const out = (src as unknown[]).map((item) => toPlainSnapshot(item, seen));
+      seen.delete(src);
+      return out;
+    }
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(src)) out[k] = toPlainSnapshot((src as AnyObj)[k], seen);
+    seen.delete(src);
+    return out;
+  }
+
+  /**
+   * 只遍历「新构造的容器」解包内部嵌套代理：普通中间容器（如
+   * entries: active.entries.map(e => ({...e, sets: e.sets})) 里的 entries
+   * 从未赋给 draft 属性，也必须递归进去，否则 sets 代理会进状态树。
+   * 遇原状态子对象或克隆对象即止（它们内部不可能残留代理）。
+   */
+  function unwrapNewContainers(container: AnyObj, seen: Set<object>): void {
+    if (seen.has(container)) return;
+    seen.add(container);
+    for (const key of Object.keys(container)) {
+      const v = container[key];
+      if (!isPlainTree(v)) continue;
+      const target = proxyTarget.get(v as object);
+      if (target) {
+        container[key] = clones.get(target) ?? target;
+        // 记录新父槽位：之后经新路径改它，克隆能挂回新容器而不是只挂原字段
+        linkParent(target, container, key);
+      } else if (!originals.has(v as object) && !cloneSet.has(v as AnyObj)) {
+        unwrapNewContainers(v as AnyObj, seen);
+      }
+    }
+  }
+
   function wrap(target: AnyObj): AnyObj {
+    originals.add(target);
     const hit = proxies.get(target);
     if (hit) return hit as AnyObj;
     const proxy = new Proxy(target, {
       get(t, key, receiver) {
         const src = clones.get(t) ?? t;
         const v = Reflect.get(src, key, receiver);
-        // 数组方法等函数原样返回，调用时 this 是代理，写操作走 set 陷阱
         if (isPlainTree(v)) {
-          if (!proxyTarget.has(v as object) && !parents.has(v as object)) {
-            parents.set(v as object, { parent: t, key });
-          }
+          if (!proxyTarget.has(v as object)) linkParent(v as object, t, key);
           return wrap(v as AnyObj);
         }
         return v;
       },
       set(t, key, value) {
         modified = true;
-        if (isPlainTree(value)) assigned.add(value as AnyObj);
         const c = cloneOf(t);
-        // 赋回草稿代理时先解包成其克隆/原对象，避免代理进状态
-        const raw = isPlainTree(value) && proxyTarget.has(value as object)
-          ? clones.get(proxyTarget.get(value as object)!) ?? proxyTarget.get(value as object)!
-          : value;
-        return Reflect.set(c, key, raw);
+        if (isPlainTree(value)) {
+          if (proxyTarget.has(value as object)) {
+            // 直接赋草稿代理（d.a = d.b）：深拷贝快照，之后改 d.a 不落到 d.b
+            value = toPlainSnapshot(value, new Set());
+          } else {
+            // 赋新构造对象/数组：当场递归解包嵌套代理，不留僵尸 Proxy；
+            // 记录其父槽位，之后经 draft 改它时克隆能挂回这里
+            unwrapNewContainers(value as AnyObj, new Set());
+            linkParent(value as object, t, key);
+          }
+        }
+        return Reflect.set(c, key, value);
       },
       deleteProperty(t, key) {
         modified = true;
         return Reflect.deleteProperty(cloneOf(t), key);
       },
-      has(t, key) {
-        return Reflect.has(clones.get(t) ?? t, key);
-      },
-      ownKeys(t) {
-        return Reflect.ownKeys(clones.get(t) ?? t);
-      },
+      has(t, key) { return Reflect.has(clones.get(t) ?? t, key); },
+      ownKeys(t) { return Reflect.ownKeys(clones.get(t) ?? t); },
       getOwnPropertyDescriptor(t, key) {
-        const src = clones.get(t) ?? t;
-        const d = Reflect.getOwnPropertyDescriptor(src, key);
+        const d = Reflect.getOwnPropertyDescriptor(clones.get(t) ?? t, key);
         if (!d) return d;
-        // 数组 length 等不可配置属性须与原对象一致
         return { ...d, configurable: key === "length" && Array.isArray(t) ? false : true };
       },
     });
@@ -107,34 +147,10 @@ export function createDraft<T>(base: T): Draft<T> {
     return proxy;
   }
 
-  /** 解包容器内残留的草稿代理（mutate 把 draft 子对象塞进新对象时）。 */
-  function unwrap(container: AnyObj, seen: Set<object>): void {
-    if (seen.has(container)) return;
-    seen.add(container);
-    for (const key of Object.keys(container)) {
-      const v = container[key];
-      if (!isPlainTree(v)) continue;
-      const target = proxyTarget.get(v as object);
-      if (target) {
-        const resolved = clones.get(target) ?? target;
-        container[key] = resolved;
-        if (cloneSet.has(resolved as AnyObj)) unwrap(resolved as AnyObj, seen);
-      } else if (cloneSet.has(v as AnyObj) || assigned.has(v as AnyObj)) {
-        unwrap(v as AnyObj, seen);
-      }
-      // 原状态未改分支不遍历：里面不可能有代理（写入都经过克隆容器）
-    }
-  }
-
   return {
     draft: isPlainTree(base) ? (wrap(base as AnyObj) as T) : base,
     finalize(): T {
       if (!modified || !isPlainTree(base)) return base;
-      const seen = new Set<object>();
-      for (const c of cloneSet) unwrap(c, seen);
-      for (const a of assigned) {
-        if (!proxyTarget.has(a)) unwrap(a, seen);
-      }
       return (clones.get(base as object) ?? base) as T;
     },
   };

@@ -1,4 +1,6 @@
-import { effectiveProteinTarget, epley1RM, historyFor, suggest, workingSets } from "./logic";
+import {
+  effectiveProteinTarget, epley1RM, historyFor, proteinFactorOf, suggest, workingSets,
+} from "./logic";
 import {
   effectiveKcalTarget, kcalDirection, kcalDirectionLabel, type KcalDirection,
 } from "./calories";
@@ -108,7 +110,11 @@ export function weekReview(state: AppState, now = new Date()): WeekReview {
   const endKey = dateKey(sunday);
   const prevStartKey = dateKey(prevMonday);
 
-  const weekSessions = state.sessions.filter((s) => s.date >= startKey && s.date <= endKey);
+  const todayKey0 = dateKey(now);
+  // 本周只算截至今天：未来补记不进本周场次/组数/体重周均（与统计页同口径）
+  const weekSessions = state.sessions.filter(
+    (s) => s.date >= startKey && s.date <= endKey && s.date <= todayKey0,
+  );
   const totalSets = weekSessions.reduce(
     (n, s) => n + s.entries.reduce((m, e) => m + workingSets(e).length, 0),
     0,
@@ -127,7 +133,7 @@ export function weekReview(state: AppState, now = new Date()): WeekReview {
   const proteinDaysMet = pTarget > 0 ? proteinValues.filter((v) => v >= pTarget).length : 0;
 
   const thisWeekWeights = state.weighIns
-    .filter((w) => w.date >= startKey && w.date <= endKey)
+    .filter((w) => w.date >= startKey && w.date <= endKey && w.date <= todayKey)
     .map((w) => w.weight);
   const prevWeekWeights = state.weighIns
     .filter((w) => w.date >= prevStartKey && w.date < startKey)
@@ -174,8 +180,9 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
   const bw = latestWeight(state);
   for (const routine of state.routines) {
     for (const exercise of routine.exercises) {
-      if (seen.has(exercise.exId)) continue;
+      if (seen.has(exercise.exId) || seen.has(`name:${exercise.name.trim()}`)) continue;
       seen.add(exercise.exId);
+      seen.add(`name:${exercise.name.trim()}`);
       const hist = historyFor(exercise, state.sessions);
       if (!hist.length) {
         out.push({
@@ -226,8 +233,11 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
       ? "还没选计划：去计划页挑一套模板，或导入你自己的计划，选好就能开练。"
       : "还没开练，别的先不谈：第一周只做一件事——把动作做标准，重量宁轻勿重。");
   } else if (review.doneSessions < review.plannedSessions) {
+    const rhythm = state.settings.planMode === "rotation"
+      ? "按 A/B/C 顺序把漏掉的这一练接上，不用赶进度"
+      : `按${state.routines.map((r) => WEEK[r.weekday]).join("/")}的节奏走就行`;
     advice.push(
-      `本周练了 ${review.doneSessions}/${review.plannedSessions} 次。下周先把次数补齐，漏一次不用加倍补，按${state.routines.map((r) => WEEK[r.weekday]).join("/")}的节奏走就行。`,
+      `本周练了 ${review.doneSessions}/${review.plannedSessions} 次。下周先把次数补齐，漏一次不用加倍补，${rhythm}。`,
     );
   } else {
     advice.push(`本周 ${review.plannedSessions} 次全勤，节奏对了。下周保持这个频率，别因为状态好就额外加练。`);
@@ -236,7 +246,7 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
   if (review.proteinDaysRecorded === 0) {
     advice.push(target > 0
       ? `蛋白质这周没记。先吃够 ${target}g/天，记一餐花十秒，不记我没法判断你吃没吃够。`
-      : "蛋白质这周没记。先记一次体重，目标按体重×1.8 自动算，再开始记餐。");
+      : `蛋白质这周没记。先记一次体重，目标按体重×${proteinFactorOf(state)} 自动算，再开始记餐。`);
   } else if (review.proteinDaysMet < review.proteinDaysRecorded) {
     advice.push(
       review.direction === "cut"
@@ -286,22 +296,26 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
     advice.push("体重记录太少，算不出周均变化。每周固定两三天早上称一下，我才能判断吃得够不够。");
   }
 
+  // 优先级：疼痛 > 卡住与可加重（可并存）> 常规三条；统一拼接再截断，
+  // 疼痛 unshift 不再把卡住/可加重挤出前 4 条
+  const priority: string[] = [];
   const painful = diagnoses.filter((d) => d.kind === "pain");
   if (painful.length) {
-    advice.unshift(
+    priority.push(
       `${painful.map((d) => d.name).join("、")}上次疼痛明显（≥${PAIN_HIGH}/10）：下次按建议降重或换同肌群动作，别硬顶；持续疼就停这个动作去看医生。`,
     );
   }
   const stuck = diagnoses.filter((d) => d.kind === "stuck");
   if (stuck.length) {
-    advice.push(
+    priority.push(
       `${stuck.map((d) => d.name).join("、")}卡住/停滞了，按建议减载 10% 重新爬或换同肌群动作，别硬顶。卡住多半是吃和睡没跟上，这周先保证睡够。`,
     );
-  } else if (diagnoses.some((d) => d.kind === "add")) {
-    advice.push("有动作可以加重了，下次按建议加。加重后次数掉回下限是正常的，别慌。");
+  }
+  if (diagnoses.some((d) => d.kind === "add")) {
+    priority.push("有动作可以加重了，下次按建议加。加重后次数掉回下限是正常的，别慌。");
   }
 
-  return advice.slice(0, 4);
+  return [...priority, ...advice].slice(0, 4);
 }
 
 export function coachReport(state: AppState, now = new Date()): CoachReport {
@@ -365,7 +379,9 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
     `- ${state.settings.heightCm > 0 ? `身高 ${state.settings.heightCm}cm，` : ""}体重 ${r.latestWeight > 0 ? `${r.latestWeight}kg` : "未记录"}${r.targetWeight > 0 ? `，目标 ${r.targetWeight}kg` : ""}${r.direction ? `，方向${kcalDirectionLabel(r.direction)}${effectiveKcalTarget(state) > 0 ? `，热量目标约 ${effectiveKcalTarget(state)} 大卡/天` : ""}${r.direction === "cut" ? "，不要劝我加餐增重" : ""}` : ""}；计划每周 ${state.routines.length} 练。`,
   );
   const since28 = dateKey(addDays(now, -28));
-  const recent = state.sessions.filter((s) => s.date >= since28);
+  const recent = state.sessions.filter(
+    (s) => s.date >= since28 && s.date <= dateKey(now),
+  );
   lines.push(
     `- 最近 4 周训练 ${recent.length} 次（累计 ${state.sessions.length} 次），本周 ${r.doneSessions}/${r.plannedSessions} 次。`,
   );
@@ -389,7 +405,9 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
   const since7 = dateKey(addDays(now, -6));
   const proteinByDay = new Map<string, number>();
   state.food.forEach((f) => {
-    if (f.date >= since7) proteinByDay.set(f.date, (proteinByDay.get(f.date) || 0) + (+f.protein || 0));
+    if (f.date >= since7 && f.date <= dateKey(now)) {
+      proteinByDay.set(f.date, (proteinByDay.get(f.date) || 0) + (+f.protein || 0));
+    }
   });
   const pvals = [...proteinByDay.values()];
   lines.push(

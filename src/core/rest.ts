@@ -99,5 +99,5 @@ export function resolveRest(
 ): { seconds: number; label: string | null } {
   if (!auto) return { seconds: saneFallback(fallback), label: null };
   const advice = restAdviceForExercise(name, fallback);
-  return { seconds: advice.seconds, label: advice.label };
+  return { seconds: restSecondsForExercise(name, fallback), label: advice.label };
 }

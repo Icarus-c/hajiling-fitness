@@ -1,5 +1,5 @@
 import type {
-  AppState, ExerciseDef, PR, Routine, Session, SessionEntry, SetEntry, Suggestion,
+  AppState, ExerciseDef, GoalType, PR, Routine, Session, SessionEntry, SetEntry, Suggestion,
 } from "./types";
 import { maxPain, PAIN_HIGH, PAIN_MILD } from "./pain";
 
@@ -41,16 +41,62 @@ export interface HistoryItem {
   entry: SessionEntry;
 }
 
+/**
+ * 动作身份别名：同名不同 exId（tpl-/lib-/imp-/openGym 数字）与
+ * 同 exId 改名都归同一动作。PR 榜、进步曲线、historyFor 共用这套口径，
+ * 不再一边按 exId 分裂、一边按 name 分裂。
+ */
+export function exerciseAliases(
+  seed: { exId?: string; name: string },
+  sessions: Session[],
+): { names: Set<string>; exIds: Set<string> } {
+  const names = new Set([seed.name.trim()]);
+  const exIds = new Set(seed.exId ? [seed.exId] : []);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const s of sessions || []) {
+      for (const e of s.entries || []) {
+        if (names.has(e.name.trim()) || (e.exId && exIds.has(e.exId))) {
+          if (!names.has(e.name.trim())) { names.add(e.name.trim()); grew = true; }
+          if (e.exId && !exIds.has(e.exId)) { exIds.add(e.exId); grew = true; }
+        }
+      }
+    }
+  }
+  return { names, exIds };
+}
+
+export function entryMatchesAliases(
+  e: SessionEntry,
+  aliases: { names: Set<string>; exIds: Set<string> },
+): boolean {
+  return aliases.names.has(e.name.trim()) || (!!e.exId && aliases.exIds.has(e.exId));
+}
+
+/** 一场里找某动作条目：exId 精确优先，其次别名（同名/改名链）。 */
+export function matchSessionEntry(
+  entries: SessionEntry[],
+  exercise: { exId?: string; name: string },
+  sessions: Session[] = [],
+): SessionEntry | undefined {
+  const exact = exercise.exId
+    ? entries.find((e) => e.exId === exercise.exId) : undefined;
+  if (exact) return exact;
+  const aliases = exerciseAliases(exercise, sessions);
+  return entries.find((e) => entryMatchesAliases(e, aliases));
+}
+
 export function historyFor(exercise: ExerciseDef, sessions: Session[]): HistoryItem[] {
+  const aliases = exerciseAliases(exercise, sessions || []);
   return (sessions || [])
     .slice()
     // 同日两练按 id 降序：id=完成时间戳，后练的那场才是「上次」
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
     .map((s) => ({
       date: s.date,
-      // 先按 exId 精确匹配，找不到才按名称回退（模板 tpl-/目录 lib- 同动作互认）
-      entry: (s.entries || []).find((e) => e.exId === exercise.exId)
-        ?? (s.entries || []).find((e) => e.name === exercise.name),
+      entry: matchSessionEntry(s.entries || [], exercise, sessions)
+        ?? (s.entries || []).find((e) => entryMatchesAliases(e, aliases)),
     }))
     .filter((x): x is HistoryItem => !!x.entry && workingSets(x.entry).length > 0);
 }
@@ -63,15 +109,14 @@ export function historyFor(exercise: ExerciseDef, sessions: Session[]): HistoryI
 export function suggest(
   exercise: ExerciseDef,
   sessions: Session[],
-  bodyweight: number,
+  _bodyweight: number,
 ): Suggestion {
   const hist = historyFor(exercise, sessions);
   if (!hist.length) {
     return {
       weight: exercise.startWeight, reps: exercise.reps, kind: "first",
-      reason: bodyweight > 0
-        ? `首次训练：按你 ${bodyweight}kg 体重保守估算，留约 RIR 3（还能再做 3 次的余量）。做完填实际次数，下次自动调整。`
-        : "首次训练：保守起步，留约 RIR 3（还能再做 3 次的余量）。做完填实际次数，下次自动调整。",
+      // 起始重量来自计划模板/导入，不是按体重算的，文案不谎称估算
+      reason: "首次训练：按计划起始重量保守起步，留约 RIR 3（还能再做 3 次的余量）。做完填实际次数，下次自动调整。",
     };
   }
   const last = workingSets(hist[0].entry);
@@ -80,8 +125,9 @@ export function suggest(
   const minReps = Math.min(...repsArr);
   // RIR 缺失/坏值按预填默认 3 处理（旧记录兼容）；取最小值=最吃力那组
   const minRir = Math.min(...last.map((s) => {
-    const r = +s.rir;
-    return Number.isFinite(r) ? Math.max(0, Math.min(5, r)) : 3;
+    // null/"" 经 + 转换是 0 会被误判力竭：只有真数值才算，坏值回退默认 3
+    const r = typeof s.rir === "number" && Number.isFinite(s.rir) ? s.rir : 3;
+    return Math.max(0, Math.min(5, r));
   }));
   const pain = maxPain(last);
   if (pain >= PAIN_HIGH) {
@@ -199,14 +245,38 @@ export function latestWeightOf(state: AppState): number {
   return w.length ? w[w.length - 1].weight : 0;
 }
 
+/** 蛋白质系数 g/kg：增肌 1.8 / 减脂 2.0 保肌肉 / 维持 1.6（goal.ts 转出同一份）。 */
+export const PROTEIN_PER_KG: Record<GoalType, number> = {
+  gain: 1.8, lose: 2.0, maintain: 1.6,
+};
+
+/** 当前生效目标（显式优先，缺失按目标体重推断）；判不了返回 null。 */
+export function goalOf(state: AppState): GoalType | null {
+  const g = state.settings.goal;
+  if (g === "gain" || g === "lose" || g === "maintain") return g;
+  const bw = latestWeightOf(state);
+  if (!(bw > 0)) return null;
+  const target = state.settings.targetWeight;
+  if (!(target > 0) || Math.abs(target - bw) <= 0.5) return "maintain";
+  return target > bw ? "gain" : "lose";
+}
+
+/** 自动蛋白质系数（按目标）；目标未定按增肌 1.8 兜底。 */
+export function proteinFactorOf(state: AppState): number {
+  return PROTEIN_PER_KG[goalOf(state) ?? "gain"];
+}
+
 /**
  * 生效的蛋白质目标（g/天）：手动设过用手动的；
- * 未设（0）按最近体重×1.8 自动算；没体重返回 0（界面引导先记体重）。
+ * 未设（0）按最近体重×目标系数自动算（减脂 2.0/维持 1.6/增肌 1.8），
+ * 体重变了目标跟着变；没体重返回 0（界面引导先记体重）。
  */
 export function effectiveProteinTarget(state: AppState): number {
-  if (state.settings.proteinTarget > 0) return state.settings.proteinTarget;
+  if (state.settings.proteinTarget > 0) {
+    return Math.min(500, state.settings.proteinTarget);
+  }
   const bw = latestWeightOf(state);
-  return bw > 0 ? Math.round(bw * 1.8) : 0;
+  return bw > 0 ? Math.round(bw * proteinFactorOf(state)) : 0;
 }
 
 export function isTrainingDay(routines: Routine[], date: Date): boolean {

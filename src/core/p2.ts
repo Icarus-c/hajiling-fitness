@@ -1,6 +1,8 @@
 import { catalogByName, EXERCISE_CATALOG } from "./exercises";
 import { ymd } from "./format";
-import { epley1RM, nextRoutine, workingSets } from "./logic";
+import {
+  entryMatchesAliases, epley1RM, exerciseAliases, nextRoutine, workingSets,
+} from "./logic";
 import { muscleOfExercise, type MuscleId } from "./muscle";
 import { isNegatedOrQuestion, normalizeCnNumbers } from "./voiceCommand";
 import { sessionVolume } from "./stats";
@@ -171,7 +173,10 @@ export interface SmartAdd {
 export function parseSmartAdd(text: string): SmartAdd | null {
   if (isNegatedOrQuestion(text)) return null;
   // 中文数字统一：「卧推三组五次八十公斤」「深蹲三乘五」先归一再解析
-  const t = normalizeCnNumbers(text.trim()).replace(/[，,]/g, " ");
+  // 「一百六十斤」先借公斤单位归一数字，解析后再折半（normalize 不认斤）
+  const jinOnly = /斤/.test(text) && !/kg|公斤|千克/i.test(text);
+  const raw = jinOnly ? text.trim().replace(/斤/g, "公斤") : text.trim();
+  const t = normalizeCnNumbers(raw).replace(/[，,]/g, " ");
   if (!t) return null;
   let sets = 0, reps = 0, weight = 0;
   const sr = /(\d+)\s*(?:组\s*)?[×xX*]\s*(\d+)\s*(?:次|个)?/.exec(t)
@@ -182,16 +187,34 @@ export function parseSmartAdd(text: string): SmartAdd | null {
     const single = /(\d+)\s*(?:次|个)/.exec(t);
     if (single) { sets = 1; reps = Number(single[1]); }
   }
-  const w = /@\s*(\d+(?:\.\d+)?)/.exec(t)
-    || /(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/i.exec(t)
-    || /重量\s*(\d+(?:\.\d+)?)/.exec(t);
-  if (w) weight = Number(w[1]);
-  const name = t
+  // 重量：kg/公斤/千克/@数值，或斤（折算 kg）；句首紧贴动作名的数字
+  // （如「12kg哑铃弯举」）是动作名的一部分，不当训练重量删掉
+  const atM = /@\s*(\d+(?:\.\d+)?)/.exec(t);
+  const kgM = /(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/i.exec(t);
+  const jinM = /(\d+(?:\.\d+)?)\s*斤/.exec(t);
+  const namedWeight = /重量\s*(\d+(?:\.\d+)?)\s*(斤)?/.exec(t);
+  const leadingWeight = (m: RegExpExecArray | null) =>
+    !!m && m.index === 0 && /[\u4e00-\u9fa5]/.test(t.slice(m[0].length, m[0].length + 1));
+  if (atM) weight = Number(atM[1]);
+  else if (kgM && !leadingWeight(kgM)) {
+    weight = jinOnly ? Math.round((Number(kgM[1]) / 2) * 100) / 100 : Number(kgM[1]);
+  }
+  else if (jinM && !leadingWeight(jinM)) weight = Math.round((Number(jinM[1]) / 2) * 100) / 100;
+  else if (namedWeight) {
+    weight = Number(namedWeight[1]);
+    if (namedWeight[2]) weight = Math.round((weight / 2) * 100) / 100;
+  }
+  let name = t
     .replace(/(\d+)\s*(?:组\s*)?[×xX*]\s*(\d+)\s*(?:次|个)?/g, " ")
-    .replace(/(\d+)\s*组[^0-9]{0,6}(\d+)\s*(?:次|个)/g, " ")
-    .replace(/@\s*\d+(?:\.\d+)?/g, " ")
-    .replace(/\d+(?:\.\d+)?\s*(?:kg|公斤|千克)/gi, " ")
-    .replace(/重量\s*\d+(?:\.\d+)?/g, " ")
+    .replace(/(\d+)\s*组[^0-9]{0,6}(\d+)\s*(?:次|个)/g, " ");
+  // 只删真正当重量解析掉的那处文本，动作名内嵌数字保留
+  const weightMatch = atM ?? (kgM && !leadingWeight(kgM) ? kgM
+    : jinM && !leadingWeight(jinM) ? jinM : namedWeight);
+  if (weightMatch) {
+    const idx = name.indexOf(weightMatch[0]);
+    if (idx >= 0) name = `${name.slice(0, idx)} ${name.slice(idx + weightMatch[0].length)}`;
+  }
+  name = name
     .replace(/\d+\s*(?:次|个)/g, " ")
     .replace(/做完了|做了|完成/g, " ")
     .replace(/\s+/g, " ").trim();
@@ -203,11 +226,15 @@ export function parseSmartAdd(text: string): SmartAdd | null {
 
 export interface E1rmPoint { date: string; e1rm: number; maxWeight: number }
 
-export function e1rmTrend(sessions: Session[], name: string): E1rmPoint[] {
+export function e1rmTrend(
+  sessions: Session[],
+  name: string | { exId?: string; name: string },
+): E1rmPoint[] {
+  const aliases = exerciseAliases(typeof name === "string" ? { name } : name, sessions);
   const byDate = new Map<string, E1rmPoint>();
   for (const s of sessions) {
     for (const e of s.entries) {
-      if (e.name !== name) continue;
+      if (!entryMatchesAliases(e, aliases)) continue;
       for (const x of workingSets(e)) {
         const cur = byDate.get(s.date) ?? { date: s.date, e1rm: 0, maxWeight: 0 };
         cur.e1rm = Math.max(cur.e1rm, epley1RM(x.weight, x.reps));
@@ -287,17 +314,21 @@ export function weeklySummary(state: AppState, now = new Date()): WeeklySummary 
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
   const start = ymd(monday), end = ymd(sunday);
-  const week = state.sessions.filter((s) => s.date >= start && s.date <= end);
+  const todayKey = ymd(now);
+  const week = state.sessions.filter(
+    (s) => s.date >= start && s.date <= end && s.date <= todayKey,
+  );
   const sets = week.reduce(
     (a, s) => a + s.entries.reduce((m, e) => m + workingSets(e).length, 0), 0);
   const proteinByDay = new Map<string, number>();
   for (const f of state.food) {
-    if (f.date >= start && f.date <= end) {
+    if (f.date >= start && f.date <= end && f.date <= todayKey) {
       proteinByDay.set(f.date, (proteinByDay.get(f.date) ?? 0) + f.protein);
     }
   }
   const proteinVals = [...proteinByDay.values()];
-  const weights = state.weighIns.filter((w) => w.date >= start && w.date <= end)
+  const weights = state.weighIns
+    .filter((w) => w.date >= start && w.date <= end && w.date <= todayKey)
     .sort((a, b) => a.date.localeCompare(b.date));
   const counts = new Map<string, number>();
   week.forEach((s) => s.entries.forEach((e) =>

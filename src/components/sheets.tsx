@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { effectiveProteinTarget, plateCalc } from "../core/logic";
+import { nextRoutineForState } from "../core/p2";
 import { APP_VERSION, WEEK } from "../core/seed";
 import { useApp } from "../store";
 import {
@@ -89,11 +90,11 @@ export function FoodSheet() {
       <div className="grid2">
         <div>
           <label>蛋白质（克）</label>
-          <input type="number" min="0" step="1" value={protein} onChange={(e) => setProtein(e.target.value)} placeholder="如：35" />
+          <input type="number" min="0" max="500" step="1" value={protein} onChange={(e) => setProtein(e.target.value)} placeholder="如：35" />
         </div>
         <div>
           <label>热量（千卡，可空）</label>
-          <input type="number" min="0" step="10" value={kcal} onChange={(e) => setKcal(e.target.value)} placeholder="如：650" />
+          <input type="number" min="0" max="10000" step="10" value={kcal} onChange={(e) => setKcal(e.target.value)} placeholder="如：650" />
         </div>
       </div>
       <div style={{ height: 14 }} />
@@ -101,10 +102,15 @@ export function FoodSheet() {
         className="btn redbtn"
         onClick={() => {
           const p = +protein;
-          if (!(p > 0)) { toast("填一下蛋白质克数"); return; }
+          // 上限与备份校验同源收紧：误多打一个 0 不能写进账本
+          if (!Number.isFinite(p) || p <= 0 || p > 500) {
+            toast("蛋白质填 0–500 克之间的数字"); return;
+          }
           const k = +kcal;
-          if (kcal.trim() && !(k > 0 && k <= 10000)) { toast("热量填个合理数字，或留空"); return; }
-          addFood(name.trim() || "一餐", p, kcal.trim() ? k : undefined);
+          if (kcal.trim() && !(Number.isFinite(k) && k > 0 && k <= 10000)) {
+            toast("热量填 0–10000 之间的数字，或留空"); return;
+          }
+          addFood(name.trim() || "一餐", Math.round(p), kcal.trim() ? Math.round(k) : undefined);
         }}
       >记上</button>
     </>
@@ -168,6 +174,26 @@ export function PlateSheet({ target: initialTarget }: { target: number }) {
       <button className="btn" onClick={closeSheet}>知道了</button>
     </>
   );
+}
+
+/** 下载失败按 DownloadManager reason 区分提示，不只报「下载失败」。 */
+function downloadFailureLabel(status: DownloadStatus): string {
+  if (status.status !== "failed") return downloadProgressLabel(status);
+  switch (status.reason) {
+    case 1007: // ERROR_INSUFFICIENT_SPACE
+      return "下载失败：手机存储空间不足，清理后重新下载";
+    case 1005: // ERROR_HTTP_DATA_ERROR
+    case 1006: // ERROR_TOO_MANY_REDIRECTS
+    case 1004: // ERROR_CANNOT_RESUME
+      return "下载失败：网络连接中断，换网络后重新下载";
+    case 1001: // ERROR_FILE_ERROR
+    case 1009: // ERROR_FILE_ALREADY_EXISTS
+      return "下载失败：安装包文件写入异常，重新下载试试";
+    case 1008: // ERROR_DEVICE_NOT_FOUND
+      return "下载失败：找不到存储设备，检查存储后重试";
+    default:
+      return `下载失败（错误码 ${status.reason}），点重新下载或用浏览器下载`;
+  }
 }
 
 /** 有新版时的弹层内容（手动检查与启动自动检查共用）。
@@ -285,7 +311,7 @@ export function UpdateAvailable({ info }: { info: VersionInfo }) {
             }} />
           </div>
           <p className="muted mono" style={{ marginTop: 6 }}>
-            {downloadProgressLabel(status)}
+            {downloadFailureLabel(status)}
           </p>
         </div>
       )}
@@ -338,7 +364,7 @@ export function UpdateSheet() {
     checkForUpdate().then((r) => {
       if (!alive) return;
       setResult(r);
-      if (r.status === "latest") toast("已是最新版本");
+      if (r.status === "latest") toast(r.staleCache ? "更新源缓存滞后，稍后再查" : "已是最新版本");
       if (r.status === "error") toast("连不上更新服务器，检查一下网络");
     });
     return () => { alive = false; };
@@ -353,7 +379,7 @@ export function UpdateSheet() {
       </p>
       <p className="muted">
         {!result && "正在检查…"}
-        {result?.status === "latest" && `已是最新版本（服务器 v${result.info.version}）。`}
+        {result?.status === "latest" && (result.staleCache ? "更新源缓存滞后，可能还没刷到新版，稍后再查。" : `已是最新版本（服务器 v${result.info.version}）。`)}
         {result?.status === "error" && "没连上更新服务器，检查一下网络再试。"}
       </p>
       <button className="btn" onClick={closeSheet}>知道了</button>
@@ -370,9 +396,12 @@ export function QuickLogSheet() {
   } = useApp();
   const now = new Date();
   const dow = ((now.getDay() + 6) % 7) + 1;
-  const sorted = state.routines.slice().sort((a, b) => a.weekday - b.weekday);
-  const next = sorted.find((r) => r.weekday === dow) || sorted.find((r) => r.weekday > dow) || sorted[0];
-  const when = !next ? "" : next.weekday === dow ? "今天" : (next.weekday - dow + 7) % 7 === 1 ? "明天" : WEEK[next.weekday];
+  // 与首页/计划页同口径：轮换制按 A/B/C 接下一个，不按星期硬选
+  const next = nextRoutineForState(state, now);
+  const isRotation = state.settings.planMode === "rotation";
+  const when = !next ? "" : isRotation ? "下一练"
+    : next.weekday === dow ? "今天"
+    : (next.weekday - dow + 7) % 7 === 1 ? "明天" : WEEK[next.weekday];
 
   return (
     <>
@@ -391,8 +420,8 @@ export function QuickLogSheet() {
         </button>
         <button className="tile" onClick={() => { closeSheet(); if (state.active) go("train"); else if (next) startWorkout(next.id); else go("plan"); }}>
           <svg className="ic-red" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11" /></svg>
-          <div className="t serif">{state.active ? "继续训练" : next && next.weekday === dow ? "开始今日训练" : "开始下次训练"}</div>
-          <div className="s">{next ? `${when} · ${next.name}` : "先去选一套计划"}</div>
+          <div className="t serif">{state.active ? "继续训练" : !isRotation && next && next.weekday === dow ? "开始今日训练" : "开始下次训练"}</div>
+          <div className="s">{state.active ? state.active.name : next ? `${when} · ${next.name}` : "先去选一套计划"}</div>
         </button>
         <button className="tile" onClick={() => openSheet(<SmartAddCard inSheet />)}>
           <svg className="ic-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>

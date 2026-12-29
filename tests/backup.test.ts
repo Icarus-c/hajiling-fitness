@@ -120,7 +120,8 @@ describe("完整备份校验", () => {
   });
 
   it("looksLikeBackup：账本字段认备份，openGym week 不认，简单计划不认", () => {
-    expect(looksLikeBackup({ settings: {}, routines: [] })).toBe(true);
+    expect(looksLikeBackup({ settings: {}, routines: [] })).toBe(false); // 单独 settings 不误判备份
+    expect(looksLikeBackup({ settings: {}, sessions: [] })).toBe(true);
     expect(looksLikeBackup({ sessions: [] })).toBe(true);
     expect(looksLikeBackup({ week: { 1: ["a"] }, routines: [] })).toBe(false);
     expect(looksLikeBackup({ routines: [{ name: "全身A", weekday: 1, exercises: [] }] })).toBe(false);

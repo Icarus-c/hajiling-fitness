@@ -1,3 +1,4 @@
+import { clampInt, clampNumber } from "./backup";
 import { sanitizeSupersets } from "./superset";
 import type { Routine } from "./types";
 
@@ -27,7 +28,8 @@ const WEEKDAY_CN: Record<string, number> = {
 };
 
 function parseWeekday(v: unknown): number | null {
-  if (typeof v === "number" && v >= 1 && v <= 7) return Math.round(v);
+  // 必须整数：1.6 不四舍五入成周二
+  if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 7) return v;
   if (typeof v === "string") {
     const s = v.trim();
     if (/^[1-7]$/.test(s)) return Number(s);
@@ -39,13 +41,18 @@ function parseWeekday(v: unknown): number | null {
 }
 
 function parseReps(v: unknown): { min: number; max: number } | null {
-  if (typeof v === "number" && v > 0) return { min: v, max: v };
-  if (typeof v === "string") {
+  let min: number;
+  let max: number;
+  if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+    min = max = Math.round(v);
+  } else if (typeof v === "string") {
     const nums = v.match(/\d+/g)?.map(Number) ?? [];
-    if (nums.length >= 2) return { min: Math.min(nums[0], nums[1]), max: Math.max(nums[0], nums[1]) };
-    if (nums.length === 1) return { min: nums[0], max: nums[0] };
-  }
-  return null;
+    if (nums.length >= 2) { min = Math.min(nums[0], nums[1]); max = Math.max(nums[0], nums[1]); }
+    else if (nums.length === 1) { min = max = nums[0]; }
+    else return null;
+  } else return null;
+  if (min < 1 || max > 999) return null; // 0 次/超界写法拒绝，回退默认区间
+  return { min, max };
 }
 
 /** 从混杂文字里提取 JSON：先剥代码块，再找第一个 { 到最后一个 }。 */
@@ -91,21 +98,29 @@ export function parsePlanImport(text: string): Routine[] {
         ? eo.name.trim()
         : typeof eo.名称 === "string" && eo.名称.trim() ? eo.名称.trim() : "";
       if (!exName) throw new Error(`「${name}」第 ${j + 1} 个动作缺 name`);
-      const sets = typeof eo.sets === "number" && eo.sets > 0
-        ? Math.round(eo.sets)
-        : typeof eo.组数 === "number" && eo.组数 > 0 ? Math.round(eo.组数) : 3;
+      const rawSets = typeof eo.sets === "number" ? eo.sets
+        : typeof eo.组数 === "number" ? eo.组数 : 3;
+      const sets = clampInt(rawSets, 1, 50, 3);
       const reps = parseReps(eo.reps ?? eo.次数) ?? { min: 8, max: 12 };
-      const weight = typeof eo.weight === "number" && eo.weight >= 0 ? eo.weight : 20;
+      const rawWeight = typeof eo.weight === "number" && Number.isFinite(eo.weight)
+        ? eo.weight : 20;
+      const weight = clampNumber(Math.round(rawWeight * 100) / 100, 0, 9999, 20);
+      const inc = typeof eo.inc === "number" && Number.isFinite(eo.inc)
+        ? clampNumber(eo.inc, 0, 50, 2.5) : 2.5;
       return {
         exId: `imp-${exName}`,
         name: exName,
         sets,
-        reps: Math.round((reps.min + reps.max) / 2),
+        reps: Math.min(reps.max, Math.max(reps.min, Math.round((reps.min + reps.max) / 2))),
         repsMin: reps.min,
         repsMax: reps.max,
-        inc: 2.5,
+        inc,
         startWeight: weight,
         note: typeof eo.note === "string" ? eo.note : "",
+        ...(typeof eo.muscle === "string" && eo.muscle.trim()
+          ? { muscle: eo.muscle.trim() } : {}),
+        ...(typeof eo.equipment === "string" && eo.equipment
+          ? { equipment: eo.equipment } : {}),
         ...(eo.supersetWith === true || eo.superset === true || eo.超级组 === true
           ? { supersetWith: true } : {}),
       };

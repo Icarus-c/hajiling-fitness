@@ -21,7 +21,7 @@ export function formatSetInput(value: number): string {
  */
 export function parseSetInput(text: string, kind: SetInputKind): number | null {
   const s = text.trim().replace(",", ".");
-  if (!s) return null;
+  if (isSetInputDraft(s)) return null;
   if (kind === "reps") {
     if (!/^\d+$/.test(s)) return null;
     const v = Number(s);

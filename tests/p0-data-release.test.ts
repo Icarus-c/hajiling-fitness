@@ -45,9 +45,15 @@ describe("P0-1 损坏账本隔离", () => {
     expect(rawStoredState()).toContain("broken"); // 优先隔离原文
   });
 
-  it("结构损坏同样隔离且不被新账本遮住；清除后恢复正常", () => {
+  it("单字段结构损坏逐条修复不整本隔离；有记录被剔才隔离原文", () => {
     map.set("hajiling-fitness-v1", '{"food":null,"marker":"MY_OLD_DATA"}');
     const repo = new LocalStorageRepository();
+    const loaded = repo.load();
+    expect(loaded.food).toEqual([]);
+    expect(hasCorruptBackup()).toBe(false);
+    // 日期坏的单条被剔时隔离原文留抢救，且不被新账本遮住
+    map.set("hajiling-fitness-v1",
+      '{"food":[{"id":1,"date":"","name":"x","protein":10}],"marker":"MY_OLD_DATA"}');
     repo.load();
     repo.save(seedState());
     expect(rawStoredState()).toContain("MY_OLD_DATA");

@@ -6,7 +6,10 @@ import {
   type VoiceCommand,
 } from "../core/voiceCommand";
 import { resolveRest } from "../core/rest";
-import { nextUntrainedIndex } from "../core/workoutMachine";
+import {
+  applyCompleteRemainingSets, moveEntryToEnd, nextUntrainedIndex, nextUntrainedWrap,
+} from "../core/workoutMachine";
+import { vibrateTap } from "../native/feedback";
 import { listenCandidates, onVoiceState, speak, stopListening, voiceStatus, type VoiceStatus } from "../native/voice";
 import { loadPrefs } from "../core/prefs";
 import {
@@ -42,24 +45,37 @@ function currentSetInfo(app: AppContextValue): string {
   return `${entry.name}，第${nth}组，${entry.sets[si].weight}公斤${entry.sets[si].reps}次`;
 }
 
-/** 完成当前动作：all=剩余组补打卡后切换；skipOnly=只切换。返回播报文案。 */
+/**
+ * 完成当前动作：all=剩余组一次性批量补打卡后切换；skipOnly=只切换。
+ * 批量打卡走纯状态变换，不逐组 toggleSet——不开组间休息表、不连震、
+ * 不弹延迟「点下一个」提示；切换目标先算好（补卡只影响当前动作，
+ * 不影响其他动作未练状态），后面没有未练就绕回前面漏练的。
+ * 返回播报文案。
+ */
 export function finishExerciseNow(
   app: AppContextValue, mode: "all" | "skipOnly",
 ): string {
-  const { state, trainIndex, toggleSet, advanceAfterFly } = app;
+  const { state, trainIndex } = app;
   const entries = state.active?.entries ?? [];
   const entry = entries[trainIndex];
   if (!entry) return "没有进行中的动作";
-  // 与 advanceAfterFly 用同一目标下标（nextUntrainedIndex 只找当前之后），防播报名与实跳不符
-  const nextIdx = nextUntrainedIndex(entries, trainIndex);
+  const nextIdx = nextUntrainedWrap(entries, trainIndex);
+  let prNote = "";
   if (mode === "all") {
-    entry.sets.forEach((x, si) => {
-      if (!x.warmup && !x.done) toggleSet(trainIndex, si);
+    let prs: string[] = [];
+    app.updateState((draft) => {
+      if (!draft.active) return;
+      prs = applyCompleteRemainingSets(
+        draft.active, draft.routines, draft.sessions, trainIndex,
+      ).prs;
     });
+    void vibrateTap(); // 只震一次
+    if (prs.length) prNote = `，${prs[0]}`;
   }
-  if (nextIdx < 0) return `${entry.name}完成，后面没有未练完的动作了`;
-  advanceAfterFly(false);
-  return `${entry.name}完成，下一个${entries[nextIdx].name}`;
+  app.stopRest(); // 切动作后旧组间休息表一并清掉，不残留倒计时
+  if (nextIdx < 0) return `${entry.name}完成，没有未练完的动作了${prNote}`;
+  app.setTrainIndex(nextIdx);
+  return `${entry.name}完成，下一个${entries[nextIdx].name}${prNote}`;
 }
 
 /** 执行语音指令；无进行中训练返回 null。 */
@@ -174,12 +190,9 @@ export function executeVoiceCommand(
         for (let si = sets.length - 1; si >= 0; si--) {
           if (sets[si].done && !sets[si].warmup) {
             const name = active.entries[ei].name;
-            updateState((draft) => {
-              const s = draft.active?.entries[ei]?.sets[si];
-              if (!s) return;
-              if (cmd.kind === "correctReps") s.reps = cmd.reps;
-              else s.weight = cmd.weight;
-            });
+            // 走 setField：已打卡组改重量/次数同步重算 PR，不留幽灵徽章
+            if (cmd.kind === "correctReps") app.setField(ei, si, "reps", cmd.reps);
+            else app.setField(ei, si, "weight", cmd.weight);
             return {
               msg: cmd.kind === "correctReps"
                 ? `${name}上一组改成${cmd.reps}次`
@@ -206,9 +219,22 @@ export function executeVoiceCommand(
       return { msg: `没找到${want}的历史记录` };
     }
     case "occupied": {
+      if (trainIndex >= active.entries.length - 1) {
+        return { msg: "已经是最后一个动作了" };
+      }
       const name = entry.name;
+      // 先模拟重排算准下一个是谁，播报名与实跳一致，不谎报
+      const reordered = moveEntryToEnd(active.entries, trainIndex);
+      const target = reordered.findIndex(
+        (x, i) => i >= trainIndex && x.sets.some((y) => !y.warmup && !y.done),
+      );
+      const wrap = target >= 0 ? target : nextUntrainedWrap(reordered, trainIndex);
       advanceAfterFly(true);
-      return { msg: `${name}器械被占，挪到最后，先做下一个` };
+      return {
+        msg: wrap >= 0
+          ? `${name}器械被占，挪到最后，先做${reordered[wrap].name}`
+          : `${name}器械被占，挪到最后`,
+      };
     }
     case "adjustByInc": {
       const delta = cmd.sign * (entry.inc > 0 ? entry.inc : 2.5);
@@ -234,9 +260,8 @@ export function executeVoiceCommand(
           : "现在没在休息",
       };
     case "queryNext": {
-      const next = active.entries.find(
-        (e, i) => i !== trainIndex && remainingFormal(e) > 0,
-      );
+      const nextIdx = nextUntrainedWrap(active.entries, trainIndex);
+      const next = nextIdx >= 0 ? active.entries[nextIdx] : undefined;
       if (!next) return { msg: "没有下一个动作了" };
       const si = next.sets.findIndex((x) => !x.warmup && !x.done);
       return {

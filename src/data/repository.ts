@@ -1,4 +1,6 @@
-import { validateBackup } from "../core/backup";
+import {
+  loadLocalStateLoose, sanitizeStateForWrite, validateBackup,
+} from "../core/backup";
 import { seedState } from "../core/seed";
 import type { AppState } from "../core/types";
 
@@ -57,10 +59,24 @@ export class LocalStorageRepository implements StateRepository {
         quarantine(raw);
         return seedState();
       }
-      const checked = validateBackup(parsed);
-      if (checked.ok) return checked.state;
-      quarantine(raw);
-      return seedState();
+      // 宽容修复：单条越界/坏日期逐条降级，绝不因一条记录整本变空白；
+      // 只有顶层连对象都不是才隔离原文回退种子。
+      const loose = loadLocalStateLoose(parsed);
+      if (!loose.ok) {
+        quarantine(raw);
+        return seedState();
+      }
+      if (loose.droppedCount > 0 || loose.fixedCount > 0) {
+        // 有记录被剔时先隔离原文留抢救机会（已有隔离原文不覆盖，见 quarantine）
+        if (loose.droppedCount > 0) quarantine(raw);
+        try {
+          localStorage.setItem(KEY, JSON.stringify(loose.state));
+        } catch { /* 写不回下次加载再修，不挡本次使用 */ }
+        console.warn(
+          `本地账本已自动修复：修正 ${loose.fixedCount} 处，剔除 ${loose.droppedCount} 条损坏记录`,
+        );
+      }
+      return loose.state;
     } catch {
       if (raw) quarantine(raw);
       return seedState();
@@ -69,7 +85,8 @@ export class LocalStorageRepository implements StateRepository {
 
   save(state: AppState): boolean {
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      // 写入清洗：任何入口写出的越界/坏格式值落盘前收敛，重启必读得回
+      localStorage.setItem(KEY, JSON.stringify(sanitizeStateForWrite(state)));
       return true;
     } catch {
       return false;
@@ -82,7 +99,9 @@ export const repository: StateRepository = new LocalStorageRepository();
 /** 导入覆盖前把当前账本快照一份，导入后悔了能在设置里恢复。 */
 export function saveImportSnapshot(state: AppState): boolean {
   try {
-    const snap: ImportSnapshot = { savedAt: Date.now(), state };
+    const snap: ImportSnapshot = {
+      savedAt: Date.now(), state: sanitizeStateForWrite(state),
+    };
     localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
     return true;
   } catch {
@@ -97,10 +116,24 @@ export function loadImportSnapshot(): ImportSnapshot | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { savedAt?: unknown; state?: unknown };
     const checked = validateBackup(parsed?.state);
-    if (!checked.ok) return null;
+    if (checked.ok) {
+      return {
+        savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : 0,
+        state: checked.state,
+      };
+    }
+    // 快照里单条越界也逐条修复再恢复；但核心字段都不在的残片不许恢复成空白
+    const rawState = parsed?.state;
+    if (!rawState || typeof rawState !== "object" || Array.isArray(rawState)) return null;
+    const core = rawState as Record<string, unknown>;
+    if (!["routines", "sessions", "weighIns", "food"].some((k) => Array.isArray(core[k]))) {
+      return null;
+    }
+    const loose = loadLocalStateLoose(rawState);
+    if (!loose.ok) return null;
     return {
       savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : 0,
-      state: checked.state,
+      state: loose.state,
     };
   } catch {
     return null;
@@ -140,4 +173,18 @@ export function clearCorruptBackup(): void {
 export function resetStoredState(): { state: AppState; saved: boolean } {
   const blank = seedState();
   return { state: blank, saved: repository.save(blank) };
+}
+
+/** 只读当前主账本原文（不看隔离区）：崩溃页导出/重置前快照用。 */
+export function currentMainStateRaw(): string | null {
+  try { return localStorage.getItem(KEY); } catch { return null; }
+}
+
+/** 只读隔离区损坏原文：设置页/崩溃页单独导出口用，与当前账本分开。 */
+export function corruptBackupRaw(): string | null {
+  try {
+    return localStorage.getItem(CORRUPT_KEY) ?? corruptInMemory;
+  } catch {
+    return corruptInMemory;
+  }
 }

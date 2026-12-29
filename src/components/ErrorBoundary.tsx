@@ -1,7 +1,9 @@
 import { Component, type ReactNode } from "react";
-import { validateBackup } from "../core/backup";
+import { loadLocalStateLoose, validateBackup } from "../core/backup";
+import { todayStr } from "../core/seed";
 import {
-  rawStoredState, resetStoredState, saveImportSnapshot,
+  corruptBackupRaw, currentMainStateRaw, hasCorruptBackup,
+  resetStoredState, saveImportSnapshot,
 } from "../data/repository";
 import { exportTextFile } from "../native/exportFile";
 
@@ -31,9 +33,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private exportRaw = (): void => {
-    const raw = rawStoredState() ?? "{}";
+    // 明确导出当前主账本，不拿隔离区的旧坏原文冒充当前备份
+    const raw = currentMainStateRaw() ?? "{}";
     void exportTextFile(
-      `fitness-raw-backup-${new Date().toISOString().slice(0, 10)}.json`, raw,
+      `fitness-raw-backup-${todayStr()}.json`, raw,
     ).then((r) => {
       if (!r.confirmed) {
         window.alert("已触发下载，请确认原始账本文件已保存到设备。");
@@ -41,14 +44,44 @@ export class ErrorBoundary extends Component<Props, State> {
     });
   };
 
+  private exportCorrupt = (): void => {
+    const raw = corruptBackupRaw();
+    if (!raw) {
+      window.alert("没有隔离区的损坏原文。");
+      return;
+    }
+    void exportTextFile(`fitness-corrupt-backup-${todayStr()}.json`, raw)
+      .then((r) => {
+        if (!r.confirmed) {
+          window.alert("已触发下载，请确认隔离区原文文件已保存到设备。");
+        }
+      });
+  };
+
   private reset = (): void => {
     if (!window.confirm("重置为空白账本？当前计划和记录会清空。建议先导出原始账本。")) return;
     if (!window.confirm("再确认一次：真的清空，重新开始？")) return;
+    // 先保护当前主账本：严格校验过、或宽容修复出的状态都先成功入快照；
+    // 快照没存上默认阻止清空（旧隔离原文绝不能顶替当前账本做快照判断）。
+    let snapSaved: boolean;
     try {
-      const raw = rawStoredState();
-      const checked = raw ? validateBackup(JSON.parse(raw)) : null;
-      if (checked?.ok) saveImportSnapshot(checked.state);
-    } catch { /* 原文已可导出，留不了快照不挡重置 */ }
+      const raw = currentMainStateRaw();
+      if (!raw) {
+        snapSaved = true; // 本来就没有账本，无需快照
+      } else {
+        const parsed: unknown = JSON.parse(raw);
+        const checked = validateBackup(parsed);
+        const candidate = checked.ok
+          ? checked.state
+          : loadLocalStateLoose(parsed).state;
+        snapSaved = saveImportSnapshot(candidate);
+      }
+    } catch { snapSaved = false; }
+    if (!snapSaved && !window.confirm(
+      "当前账本快照没能存上（可能存储已满）！仍要继续清空吗？建议先取消并导出原始账本。",
+    )) {
+      return;
+    }
     if (!resetStoredState().saved) {
       window.alert("重置没存上：设备存储可能已满，先导出原始账本再清理空间。");
       return;
@@ -74,6 +107,14 @@ export class ErrorBoundary extends Component<Props, State> {
           <button className="btn ghost" onClick={this.exportRaw}>
             导出原始账本
           </button>
+          {hasCorruptBackup() && (
+            <>
+              <div style={{ height: 10 }} />
+              <button className="btn ghost" onClick={this.exportCorrupt}>
+                导出隔离区旧原文
+              </button>
+            </>
+          )}
           <div style={{ height: 10 }} />
           <button className="btn redbtn" onClick={this.reset}>
             重置为空白账本

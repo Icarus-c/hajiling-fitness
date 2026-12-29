@@ -188,10 +188,8 @@ describe("个人历史汇总", () => {
     expect(h.bestE1RM).toBe(61.3);
     expect(h.bestE1RMDate).toBe("2026-12-21");
     expect(h.lastDate).toBe("2026-12-21");
-    // 最近一天两场合并：50×6、50×6、52.5×5
-    expect(h.lastSets).toEqual([
-      { weight: 50, reps: 6 }, { weight: 50, reps: 6 }, { weight: 52.5, reps: 5 },
-    ]);
+    // 最近一场只取后练那场，不拼同日两场
+    expect(h.lastSets).toEqual([{ weight: 52.5, reps: 5 }]);
     // 曲线点按日期合并、旧→新
     expect(h.points.map((p) => [p.date, p.maxWeight])).toEqual([
       ["2026-12-07", 40], ["2026-12-14", 45], ["2026-12-21", 52.5],

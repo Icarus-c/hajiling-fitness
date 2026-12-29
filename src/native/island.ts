@@ -135,13 +135,35 @@ export function islandContentForWorkout(
 
   if (restLeftSec !== null) {
     const mmss = formatMmSs(restLeftSec);
+    // 当前动作已全打完时「下一个」指向下一个未练完动作（绕回前面漏练的），
+    // 不能把刚做完的最后一组再报成下一组；全场练完就明说。
+    let preview = entry ? `下一个：${exName}，${setLabel}` : "休息中";
+    if (entry && firstUndone < 0) {
+      const undoneAt = (i: number) =>
+        entries[i].sets.some((x) => !x.warmup && !x.done);
+      let target = -1;
+      for (let i = idx + 1; i < entries.length && target < 0; i++) {
+        if (undoneAt(i)) target = i;
+      }
+      for (let i = 0; i < idx && target < 0; i++) {
+        if (undoneAt(i)) target = i;
+      }
+      if (target >= 0) {
+        const te = entries[target];
+        const tw = te.sets.filter((x) => !x.warmup);
+        const tu = tw.findIndex((x) => !x.done);
+        preview = `下一个：${cleanExerciseName(te.name)}，第${tu + 1}组，共${Math.max(tw.length, 1)}组 · ${fmtWeight(tw[tu].weight)}×${tw[tu].reps}`;
+      } else {
+        preview = "全部动作已练完";
+      }
+    }
     return {
       title: restPaused ? `已暂停 · ${mmss}` : `休息 · ${mmss}`,
-      text: entry ? `下一个：${exName}，${setLabel}` : "休息中",
+      text: preview,
       subText: short,
       smallText: mmss,
       bigLeftTitle: restPaused ? "已暂停" : "休息",
-      bigLeftContent: entry ? `下一个：${exName}，${setLabel}` : short,
+      bigLeftContent: preview,
       bigRightTitle: mmss,
       bigRightContent: restPaused ? "已暂停" : "休息倒计时",
       progress,
@@ -268,7 +290,9 @@ export async function drainIslandActions(
     if (!queue.length) return 0;
     const processed = loadProcessedIds();
     const plan = planIslandActions(queue, processed, Date.now());
-    saveProcessedIds([...processed, ...plan.seenIds]);
+    // 只把真正执行了的 id 记入已处理：被截断/节流丢弃的点击不进
+    // 长期黑名单，后续同 id 的正常点击不被永久吞掉
+    saveProcessedIds([...processed, ...plan.toExecute.map((a) => a.id)]);
     for (const action of plan.toExecute) handler(action);
     return plan.toExecute.length;
   } catch {

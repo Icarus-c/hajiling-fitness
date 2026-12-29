@@ -26,22 +26,17 @@ export function dateStrOf(ts: number): string {
 }
 
 /**
- * 是否显示徽章：
- * - 从未看过教练页（seenTs 为 null）→ 显示，先把人领进去一次；
- * - 看过之后，有数据日期晚于上次看的日期 → 显示；
- * - 当天看过、当天记的数据不算新（按天比较）。
+ * 是否显示徽章（按天比较，与文件头口径一致）：
+ * - 从未看过教练页（seenTs 为 null）→ 不亮，首次进入靠新手引导；
+ * - 数据日期晚于上次看教练页的本地日期 → 显示；
+ * - 当天看过、当天记的数据不算新。
+ * 按日期而非记录 id 比较：导入记录 id 是小序号也不会让徽章永远不亮。
  */
 export function shouldShowCoachBadge(state: AppState, seenTs: number | null): boolean {
-  // 没看过教练页也不亮：只有真的记了新数据（训练/饮食/体重），
-  // 教练有了新东西可说，徽章才出现。id 是记录时的时间戳。
   if (seenTs === null) return false;
-  const latestId = Math.max(
-    0,
-    ...state.sessions.map((x) => x.id),
-    ...state.food.map((x) => x.id),
-    ...state.weighIns.map((x) => x.id),
-  );
-  return latestId > seenTs;
+  const latestDate = latestDataDate(state);
+  if (!latestDate) return false;
+  return latestDate > dateStrOf(seenTs);
 }
 
 export function loadCoachSeen(): number | null {

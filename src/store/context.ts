@@ -58,7 +58,7 @@ export interface AppContextValue {
   updateSettings: (patch: Partial<Settings>) => void;
   importOpenGym: (file: File) => void;
   /** 统一导入：备份 JSON / openGym / 简单计划格式，自动识别。成功返回 true。 */
-  importAnyText: (text: string) => boolean;
+  importAnyText: (text: string) => Promise<boolean>;
   /** 采用计划（模板/导入）：替换 routines，训练记录保留。导入时先快照。 */
   applyRoutines: (routines: Routine[], opts?: { snapshotBefore?: boolean }) => boolean;
   /** 重置为空白账本（调用方二次确认）；导入前快照保留，可恢复。 */
@@ -78,7 +78,7 @@ export interface AppContextValue {
   setShowOnboarding: (v: boolean) => void;
   exportOpenGym: () => void;
   /** 导出备份；给密码则 AES-GCM 加密导出（密码不保存）。 */
-  exportBackup: (password?: string) => void;
+  exportBackup: (password?: string) => Promise<void>;
   /** 升级前自动备份：快照 + 导出一份升级前备份文件。 */
   backupBeforeUpgrade: (targetVersion: string) => void;
 }

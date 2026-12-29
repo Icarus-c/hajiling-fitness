@@ -84,8 +84,11 @@ describe("教练新建议徽章", () => {
     expect(shouldShowCoachBadge(stateWith({ session: "2027-01-04" }), seen)).toBe(false);
     expect(shouldShowCoachBadge(stateWith({}), seen)).toBe(false);
   });
-  it("看过之后新记的数据算新建议", () => {
-    expect(shouldShowCoachBadge(stateWith({ food: "2027-01-06" }), seen)).toBe(true);
+  it("当天看过、当天记的数据不算新（按天比较，导入小 id 也不误判）", () => {
+    expect(shouldShowCoachBadge(stateWith({ food: "2027-01-06" }), seen)).toBe(false);
+    const s = stateWith({ food: "2027-01-07" });
+    s.food[0].id = 1; // openGym 导入的小序号 id
+    expect(shouldShowCoachBadge(s, seen)).toBe(true);
   });
   it("有晚于上次看的新数据就显示（训练/饮食/体重都算）", () => {
     expect(shouldShowCoachBadge(stateWith({ session: "2027-01-08" }), seen)).toBe(true);

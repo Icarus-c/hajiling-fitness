@@ -425,12 +425,323 @@ export function validateBackup(
 
 /**
  * 这份 JSON 看起来是不是自家完整备份（而非 openGym/简易计划）：
- * 带 settings/sessions/food/weighIns/active 任一账本字段且无 openGym week。
+ * 带 sessions/food/weighIns/active 等账本字段且无 openGym week；
+ * 单独一个 settings 不算（简单计划常被 AI 多加 settings，误判会报假损坏）。
  * 是备份就必须过 validateBackup，坏了明确拒绝，不许滑到计划解析蒙混。
  */
 export function looksLikeBackup(json: Record<string, unknown>): boolean {
   if (json.week !== undefined) return false;
-  return ["settings", "sessions", "food", "weighIns", "active", "progressPhotos",
+  return ["sessions", "food", "weighIns", "active", "progressPhotos",
     "customExercises", "measurements", "coachMemories"]
     .some((k) => k in json);
+}
+
+/* ===== 宽容修复（本地加载 / 写入落盘专用） =====
+ * 严格 validateBackup 给用户主动导入外部文件用（坏文件明确拒绝）；
+ * App 自己读本地账本、自己写盘绝不能因一条越界记录整本变空白：
+ * 数值越界 clamp、日期坏/结构坏只剔该条、active 空只清 active。
+ */
+
+/** 与严格校验同源的数值范围：UI 写入、导入清洗、落盘清洗共用这一组。 */
+export const STATE_LIMITS = {
+  heightCm: { min: 0, max: 250 },
+  targetWeight: { min: 0, max: 300 },
+  proteinTarget: { min: 0, max: 500 },
+  kcalTarget: { min: 0, max: 10000 },
+  restSec: { min: 1, max: 1800 },
+  weighInKg: { min: 1, max: 500 },
+  mealProtein: { min: 0, max: 1000 },
+  mealKcal: { min: 0, max: 10000 },
+  measurementCm: { min: 1, max: 300 },
+  planSets: { min: 1, max: 50 },
+  planReps: { min: 1, max: 999 },
+  startWeightKg: { min: 0, max: 9999 },
+  incKg: { min: 0, max: 50 },
+  setWeightKg: { min: 0, max: 9999 },
+  setReps: { min: 0, max: 999 },
+  rir: { min: 0, max: 10 },
+  painLevel: { min: 0, max: 10 },
+  weekday: { min: 1, max: 7 },
+} as const;
+
+/** 有限数 clamp 到 [min,max]；非有限返回 fallback。 */
+export function clampNumber(v: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+export function clampInt(v: unknown, min: number, max: number, fallback: number): number {
+  return Math.round(clampNumber(v, min, max, fallback));
+}
+
+/** YYYY-MM-DD 且日期真实存在。 */
+export function isValidDateStr(v: unknown): v is string {
+  if (typeof v !== "string" || !DATE_RE.test(v)) return false;
+  const [y, m, d] = v.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export interface LooseLoadResult {
+  ok: boolean;
+  state: AppState;
+  /** 被剔除的坏记录条数（日期坏/结构坏的单条） */
+  droppedCount: number;
+  /** 被 clamp/补默认修正的字段数 */
+  fixedCount: number;
+}
+
+export function loadLocalStateLoose(input: unknown): LooseLoadResult {
+  if (!isObj(input)) {
+    return { ok: false, state: seedState(), droppedCount: 0, fixedCount: 0 };
+  }
+  const o = input;
+  const base = seedState();
+  let dropped = 0;
+  let fixed = 0;
+
+  const looseNum = (v: unknown, def: number, min: number, max: number): number => {
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isFinite(n)) { fixed++; return def; }
+    const c = Math.min(max, Math.max(min, n));
+    if (c !== n) fixed++;
+    return c;
+  };
+  const looseInt = (v: unknown, def: number, min: number, max: number): number => {
+    const n = looseNum(v, def, min, max);
+    const r = Math.round(n);
+    if (r !== n) fixed++;
+    return r;
+  };
+  const looseId = (v: unknown, fallback: number): number => {
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    fixed++;
+    return fallback;
+  };
+  const looseName = (v: unknown, fallback: string): string => {
+    if (typeof v === "string" && v.trim()) return v.trim();
+    fixed++;
+    return fallback;
+  };
+  function cleanEach<T>(list: unknown, fn: (v: unknown, i: number) => T | null): T[] {
+    if (!Array.isArray(list)) {
+      if (list !== undefined) fixed++;
+      return [];
+    }
+    const out: T[] = [];
+    list.forEach((item, i) => {
+      try {
+        const v = fn(item, i);
+        if (v === null) dropped++;
+        else out.push(v);
+      } catch { dropped++; }
+    });
+    return out;
+  }
+
+  // settings 逐字段恢复，单个坏字段不拖垮其余
+  const rawS = isObj(o.settings) ? o.settings : {};
+  if (o.settings !== undefined && !isObj(o.settings)) fixed++;
+  const settings: Settings = {
+    ...(rawS.goal === "gain" || rawS.goal === "lose" || rawS.goal === "maintain"
+      ? { goal: rawS.goal } : {}),
+    ...(rawS.planMode === "rotation" || rawS.planMode === "weekday"
+      ? { planMode: rawS.planMode } : {}),
+    heightCm: looseNum(rawS.heightCm, base.settings.heightCm, STATE_LIMITS.heightCm.min, STATE_LIMITS.heightCm.max),
+    targetWeight: looseNum(rawS.targetWeight, 0, 0, 300),
+    proteinTarget: looseNum(rawS.proteinTarget, 0, 0, 500),
+    kcalTarget: looseInt(rawS.kcalTarget, 0, 0, 10000),
+    restSec: looseInt(rawS.restSec, base.settings.restSec, 1, 1800),
+  };
+
+  const looseExercise = (v: unknown): ExerciseDef | null => {
+    if (!isObj(v) || typeof v.name !== "string" || !v.name.trim()) return null;
+    const name = v.name.trim();
+    const reps = looseInt(v.reps, 8, 1, 999);
+    const repsMin = looseInt(v.repsMin, Math.max(1, reps - 2), 1, 999);
+    const repsMax = looseInt(v.repsMax, reps + 2, 1, 999);
+    if (repsMin > repsMax) fixed++;
+    const ex: ExerciseDef = {
+      exId: typeof v.exId === "string" && v.exId ? v.exId
+        : typeof v.exId === "number" ? String(v.exId) : `imp-${name}`,
+      name,
+      sets: looseInt(v.sets, 3, 1, 50),
+      reps,
+      repsMin: Math.min(repsMin, repsMax),
+      repsMax: Math.max(repsMin, repsMax),
+      inc: looseNum(v.inc, 2.5, 0, 50),
+      startWeight: looseNum(v.startWeight, 20, 0, 9999),
+      note: typeof v.note === "string" ? v.note : "",
+      ...(typeof v.muscle === "string" && v.muscle.trim() ? { muscle: v.muscle.trim() } : {}),
+      ...(typeof v.equipment === "string" ? { equipment: v.equipment } : {}),
+      ...(v.supersetWith === true ? { supersetWith: true } : {}),
+    };
+    return ex;
+  };
+
+  const routines = cleanEach(o.routines, (r, i): Routine | null => {
+    if (!isObj(r)) return null;
+    const exercises = cleanEach(r.exercises, (e) => looseExercise(e));
+    return {
+      id: typeof r.id === "string" && r.id ? r.id
+        : typeof r.id === "number" ? String(r.id) : `routine-${i + 1}`,
+      name: looseName(r.name, `训练日 ${i + 1}`),
+      weekday: looseInt(r.weekday, 1, 1, 7),
+      letter: typeof r.letter === "string" && r.letter
+        ? r.letter : String.fromCharCode(65 + (i % 26)),
+      exercises: sanitizeSupersets(exercises),
+    };
+  });
+
+  const looseSet = (v: unknown): SetEntry | null => {
+    if (!isObj(v)) return null;
+    let pr: PR | null = null;
+    if (isObj(v.pr) && typeof v.pr.type === "string" && v.pr.type.trim()
+      && (typeof v.pr.value === "string" || typeof v.pr.value === "number")) {
+      pr = { type: v.pr.type.trim(), value: String(v.pr.value) };
+    } else if (v.pr !== undefined && v.pr !== null) fixed++;
+    return {
+      weight: looseNum(v.weight, 0, 0, 9999),
+      reps: looseInt(v.reps, 0, 0, 999),
+      rir: looseInt(v.rir, 3, 0, 10),
+      warmup: v.warmup === true,
+      done: v.done === true,
+      pr,
+      ...(v.painLevel !== undefined
+        ? { painLevel: looseInt(v.painLevel, 0, 0, 10) } : {}),
+    };
+  };
+
+  const looseEntry = (v: unknown): SessionEntry | null => {
+    if (!isObj(v) || typeof v.name !== "string" || !v.name.trim()) return null;
+    if (!Array.isArray(v.sets)) return null;
+    const name = v.name.trim();
+    return {
+      exId: typeof v.exId === "string" && v.exId ? v.exId
+        : typeof v.exId === "number" ? String(v.exId) : `imp-${name}`,
+      name,
+      sets: cleanEach(v.sets, (s) => looseSet(s)),
+      ...(v.supersetWith === true ? { supersetWith: true } : {}),
+      ...(typeof v.muscle === "string" && v.muscle.trim() ? { muscle: v.muscle.trim() } : {}),
+      ...(typeof v.note === "string" ? { note: v.note } : {}),
+    };
+  };
+
+  const sessions = cleanEach(o.sessions, (s, i): Session | null => {
+    if (!isObj(s) || !isValidDateStr(s.date) || !Array.isArray(s.entries)) return null;
+    return {
+      id: looseId(s.id, i + 1),
+      date: s.date,
+      name: looseName(s.name, "训练"),
+      routineId: typeof s.routineId === "string" ? s.routineId : "",
+      entries: cleanEach(s.entries, (e) => looseEntry(e)),
+    };
+  });
+
+  const weighIns = cleanEach(o.weighIns, (w, i): WeighIn | null => {
+    if (!isObj(w) || !isValidDateStr(w.date)) return null;
+    if (typeof w.weight !== "number" || !Number.isFinite(w.weight)) return null;
+    return { id: looseId(w.id, i + 1), date: w.date, weight: looseNum(w.weight, 60, 1, 500) };
+  });
+
+  const food = cleanEach(o.food, (f, i): FoodEntry | null => {
+    if (!isObj(f) || !isValidDateStr(f.date)) return null;
+    return {
+      id: looseId(f.id, i + 1),
+      date: f.date,
+      name: looseName(f.name, "一餐"),
+      protein: looseNum(f.protein, 0, STATE_LIMITS.mealProtein.min, STATE_LIMITS.mealProtein.max),
+      ...(f.kcal !== undefined ? { kcal: looseInt(f.kcal, 0, 0, 10000) } : {}),
+    };
+  });
+
+  const measurements = cleanEach(o.measurements, (m, i): Measurement | null => {
+    if (!isObj(m) || !isValidDateStr(m.date)) return null;
+    const item: Measurement = { id: looseId(m.id, i + 1), date: m.date };
+    for (const k of ["waist", "arm", "chest", "thigh"] as const) {
+      if (m[k] === undefined) continue;
+      const n = typeof m[k] === "number" ? m[k] : Number(m[k]);
+      // 0/负数视为没填该项，剔字段不剔整条；过大 clamp
+      if (!Number.isFinite(n) || n <= 0) { fixed++; continue; }
+      item[k] = looseNum(n, 0, 1, 300);
+    }
+    return item;
+  });
+
+  // active 半截/空动作：只清进行中训练，绝不清历史账本
+  let active: ActiveWorkout | null = null;
+  if (o.active !== undefined && o.active !== null) {
+    const a = o.active;
+    if (isObj(a) && isValidDateStr(a.date) && Array.isArray(a.entries)
+      && typeof a.startedAt === "number" && Number.isFinite(a.startedAt) && a.startedAt > 0) {
+      const entries = cleanEach(a.entries, (e): ActiveEntry | null => {
+        const entry = looseEntry(e);
+        if (!entry || !isObj(e)) return null;
+        const repsMin = looseInt(e.repsMin, 6, 1, 999);
+        const repsMax = looseInt(e.repsMax, 10, 1, 999);
+        const sug = isObj(e.suggestion) ? e.suggestion : {};
+        const kind = (SUGGESTION_KINDS as readonly unknown[]).includes(sug.kind)
+          ? (sug.kind as Suggestion["kind"]) : "hold";
+        return {
+          ...entry,
+          note: typeof e.note === "string" ? e.note : "",
+          repsMin: Math.min(repsMin, repsMax),
+          repsMax: Math.max(repsMin, repsMax),
+          inc: looseNum(e.inc, 2.5, 0, 50),
+          suggestion: {
+            weight: looseNum(sug.weight, entry.sets[0]?.weight ?? 0, 0, 9999),
+            reps: looseInt(sug.reps, entry.sets[0]?.reps ?? 8, 0, 999),
+            kind,
+            reason: typeof sug.reason === "string" ? sug.reason : "",
+          },
+        };
+      });
+      if (entries.length) {
+        active = {
+          routineId: typeof a.routineId === "string" ? a.routineId : "",
+          name: looseName(a.name, "训练"),
+          date: a.date,
+          startedAt: a.startedAt,
+          entries: sanitizeSupersets(entries),
+        };
+      } else { dropped++; fixed++; }
+    } else { dropped++; fixed++; }
+  }
+
+  const state: AppState = {
+    version: APP_VERSION,
+    settings,
+    routines,
+    weighIns,
+    sessions,
+    food,
+    progressPhotos: cleanEach(o.progressPhotos, (ph, i) => {
+      try { return cleanProgressPhoto(ph, i); } catch { return null; }
+    }),
+    customExercises: cleanEach(o.customExercises, (e, i) => {
+      try { return cleanCustomExercise(e, i); } catch { return null; }
+    }),
+    measurements,
+    coachMemories: cleanEach(o.coachMemories, (m, i) => {
+      try { return cleanCoachMemory(m, i); } catch { return null; }
+    }),
+    active,
+  };
+  return { ok: true, state, droppedCount: dropped, fixedCount: fixed };
+}
+
+/** 写入落盘前清洗：任何 UI 入口写出的越界值都在这里收敛，保证重启读得回。 */
+export function sanitizeStateForWrite(state: AppState): AppState {
+  return loadLocalStateLoose(state).state;
+}
+
+/**
+ * 计划采用前清洗（模板/导入/动作库/超级组共用门禁）：
+ * 数值 clamp、次数区间纠正、超级组标记清理；结构彻底坏返回 null。
+ * 空动作训练日保留（计划可先建后加动作，开练入口另行拦截）。
+ */
+export function sanitizeRoutines(routines: unknown): Routine[] | null {
+  if (!Array.isArray(routines)) return null;
+  const loose = loadLocalStateLoose({ routines });
+  return loose.ok ? loose.state.routines : null;
 }

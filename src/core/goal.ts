@@ -1,4 +1,4 @@
-import { latestWeightOf } from "./logic";
+import { goalOf, latestWeightOf, PROTEIN_PER_KG } from "./logic";
 import type { AppState, GoalType } from "./types";
 
 /**
@@ -10,10 +10,8 @@ export const GOAL_LABEL: Record<GoalType, string> = {
   gain: "增肌", lose: "减脂", maintain: "维持",
 };
 
-/** 蛋白质系数 g/kg：增肌 1.8 / 减脂 2.0 保肌肉 / 维持 1.6。 */
-export const PROTEIN_PER_KG: Record<GoalType, number> = {
-  gain: 1.8, lose: 2.0, maintain: 1.6,
-};
+/** 蛋白质系数与 logic.effectiveProteinTarget 同一份常量，避免口径分裂。 */
+export { PROTEIN_PER_KG };
 
 export function isGoalType(v: unknown): v is GoalType {
   return v === "gain" || v === "lose" || v === "maintain";
@@ -30,7 +28,7 @@ export function inferredGoal(state: AppState): GoalType | null {
 
 /** 生效目标：显式优先，缺失回退推断；都没法判返回 null。 */
 export function resolveGoal(state: AppState): GoalType | null {
-  return isGoalType(state.settings.goal) ? state.settings.goal : inferredGoal(state);
+  return goalOf(state);
 }
 
 /** 目标来源说明（设置页小字）：显式设定 / 按目标体重推断 / 未定。 */

@@ -95,14 +95,30 @@ export function shouldAutoCheck(lastCheckDate: string, today = todayStr()): bool
 
 export type UpdateCheckResult =
   | { status: "update"; info: VersionInfo }
-  | { status: "latest"; info: VersionInfo }
+  | {
+      status: "latest"; info: VersionInfo;
+      /** 清单版本比本地还旧：多半 CDN 缓存滞后，别当权威「已是最新」 */
+      staleCache?: boolean;
+    }
   | { status: "error" };
+
+/** 远端清单是否比本地旧（version 或 versionCode 任一更低且不更新）。 */
+export function isStaleManifest(
+  info: VersionInfo,
+  current = APP_VERSION,
+  currentCode = APP_VERSION_CODE,
+): boolean {
+  if (isNewerVersion(info, current, currentCode)) return false;
+  if (info.versionCode > 0 && currentCode > 0 && info.versionCode < currentCode) return true;
+  const c = compareVersions(info.version, current);
+  return c !== null && c < 0;
+}
 
 const UPDATE_TIMEOUT_MS = 10_000;
 
 async function fetchManifest(url: string): Promise<VersionInfo | null> {
-  // jsDelivr 有缓存，加日期参数防拿到旧版清单
-  const bust = `${url}${url.includes("?") ? "&" : "?"}d=${todayStr()}`;
+  // jsDelivr 有缓存，加时间戳参数防拿到旧版清单（同一天重查也不吃旧响应）
+  const bust = `${url}${url.includes("?") ? "&" : "?"}_t=${Date.now()}`;
   if (Capacitor.isNativePlatform()) {
     const res = await CapacitorHttp.request({
       method: "GET",
@@ -130,8 +146,12 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
     try {
       const info = await fetchManifest(url);
       if (info) {
-        return isNewerVersion(info)
-          ? { status: "update", info }
+        if (isNewerVersion(info)) return { status: "update", info };
+        // 第一个源（raw）说最新可信；fallback 源清单比本地还旧多半是
+        // CDN 缓存滞后，标记 staleCache 让界面提示稍后重试而非「已是最新」
+        const stale = url !== UPDATE_URLS[0] && isStaleManifest(info);
+        return stale
+          ? { status: "latest", info, staleCache: true }
           : { status: "latest", info };
       }
     } catch {
@@ -145,10 +165,20 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
  * 启动自动检查：原生环境、每天最多一次。
  * 有新版返回 info 供弹窗；无新版/没网/今天查过返回 null（静默）。
  */
+let autoChecking = false;
+
 export async function autoCheckForUpdate(): Promise<VersionInfo | null> {
   if (!Capacitor.isNativePlatform()) return null;
+  if (autoChecking) return null;
   if (!shouldAutoCheck(loadPrefs().lastUpdateCheck)) return null;
-  updatePrefs({ lastUpdateCheck: todayStr() });
-  const r = await checkForUpdate();
-  return r.status === "update" ? r.info : null;
+  autoChecking = true;
+  try {
+    const r = await checkForUpdate();
+    // 网络全失败不写日期：当天稍后重启还能重试，不消耗今日次数
+    if (r.status === "error") return null;
+    updatePrefs({ lastUpdateCheck: todayStr() });
+    return r.status === "update" ? r.info : null;
+  } finally {
+    autoChecking = false;
+  }
 }

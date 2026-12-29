@@ -17,11 +17,16 @@ describe("空白新人种子", () => {
     });
     expect(nextRoutine(s.routines, new Date())).toBeNull();
   });
-  it("蛋白质目标：未设按体重×1.8，没体重为 0，手动优先", () => {
+  it("蛋白质目标：未设按体重×目标系数，没体重为 0，手动优先", () => {
     const s = seedState();
     expect(effectiveProteinTarget(s)).toBe(0);
     s.weighIns = [{ id: 1, date: "2027-01-01", weight: 60 }];
-    expect(effectiveProteinTarget(s)).toBe(108);
+    s.settings.goal = "gain";
+    expect(effectiveProteinTarget(s)).toBe(108); // 增肌 ×1.8
+    s.settings.goal = "lose";
+    expect(effectiveProteinTarget(s)).toBe(120); // 减脂 ×2.0
+    s.settings.goal = "maintain";
+    expect(effectiveProteinTarget(s)).toBe(96); // 维持 ×1.6
     s.settings.proteinTarget = 120;
     expect(effectiveProteinTarget(s)).toBe(120);
   });

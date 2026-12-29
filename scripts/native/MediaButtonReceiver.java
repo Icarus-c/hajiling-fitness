@@ -12,10 +12,16 @@ import android.view.KeyEvent;
  * 双击：系统把媒体键路由给最近的媒体通知/前台服务会话，没有
  * MediaButtonReceiver 的应用在路由表里排不上。注册本接收器并用
  * MediaSession.setMediaButtonReceiver 绑定后，系统才把耳机键派给我们。
- * 收到后转发给 EarbudVoicePlugin 统一记录诊断并派发 JS 事件；
- * 进程不在时插件会把按键落 SharedPreferences 队列，JS 回前台消费。
+ *
+ * 用户决定耳机只双击：只认 KEYCODE_MEDIA_PLAY_PAUSE 且过双击时间窗
+ * （见 EarbudVoicePlugin.registerTap）才触发语音并 abortBroadcast；
+ * 单击不拦截、透传给音乐 App；来电接听键 HEADSETHOOK 与纯
+ * PLAY/PAUSE 一律放行，绝不抢通话与音乐单击控制。通知栏「语音识别」
+ * 按钮带 EXTRA_FORCE_TRIGGER，是显式点击，直达触发。
  */
 public class MediaButtonReceiver extends BroadcastReceiver {
+    public static final String EXTRA_FORCE_TRIGGER = "force_trigger";
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
@@ -24,7 +30,11 @@ public class MediaButtonReceiver extends BroadcastReceiver {
         // 只处理按下（抬起是同一次敲击的后半程，处理会翻倍触发）
         if (event.getAction() != KeyEvent.ACTION_DOWN) return;
         if (event.getRepeatCount() != 0) return;
-        boolean handled = EarbudVoicePlugin.handleExternalMediaKey(context, event);
+        // 通话键（接听/挂断）与纯播放/暂停单击绝不拦截
+        if (event.getKeyCode() != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return;
+        boolean force = intent.getBooleanExtra(EXTRA_FORCE_TRIGGER, false);
+        boolean handled = EarbudVoicePlugin.handleExternalMediaKey(
+            context, event, force);
         if (handled && isOrderedBroadcast()) {
             abortBroadcast();
         }

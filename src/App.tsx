@@ -1,10 +1,10 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { loadCoachSeen, shouldShowCoachBadge } from "./core/coachBadge";
 import { loadPrefs } from "./core/prefs";
 import { applyAppearance } from "./core/appearance";
 import { FESTIVAL_THEME_EMOJI, festivalThemeOf } from "./core/festival";
 import { currentResolvedTheme, setThemeMode, subscribeTheme } from "./core/theme";
-import { dailyQuote } from "./core/seed";
+import { APP_VERSION, dailyQuote } from "./core/seed";
 import { LOGO_URL } from "./core/logo";
 import { GlassTabBar } from "./components/GlassTabBar";
 import { RestTimer, SheetHost, Toast } from "./components/bits";
@@ -195,6 +195,24 @@ function Masthead() {
   );
 }
 
+/**
+ * 更新弹层去重：自动检查与下载完成监听共用一个打开入口，
+ * 弹层已在栈里（未卸载）时不再 push 第二层相同的。
+ */
+let updateSheetOpen = false;
+function UpdateSheet({ info }: { info: Parameters<typeof UpdateAvailable>[0]["info"] }) {
+  useEffect(() => () => { updateSheetOpen = false; }, []);
+  return <UpdateAvailable info={info} />;
+}
+function openUpdateSheet(
+  openSheet: (node: ReactNode) => void,
+  info: Parameters<typeof UpdateAvailable>[0]["info"],
+): void {
+  if (updateSheetOpen) return;
+  updateSheetOpen = true;
+  openSheet(<UpdateSheet info={info} />);
+}
+
 /** 启动自动检查更新：原生环境延迟几秒、每天最多一次，有新版才弹窗。 */
 function AutoUpdateCheck() {
   const { openSheet, showOnboarding } = useApp();
@@ -202,7 +220,7 @@ function AutoUpdateCheck() {
     if (showOnboarding) return;
     const t = window.setTimeout(() => {
       autoCheckForUpdate().then((info) => {
-        if (info) openSheet(<UpdateAvailable info={info} />);
+        if (info) openUpdateSheet(openSheet, info);
       }).catch(() => { /* 没网静默，不挡训练 */ });
     }, 4000);
     return () => window.clearTimeout(t);
@@ -212,7 +230,7 @@ function AutoUpdateCheck() {
 
 /**
  * 后台下载完成监听：弹层关了下载也继续，完成时弹回更新弹层拉起安装。
- * 弹层开着时它自己轮询+自动安装，这里重复打开同一弹层无害（内容一致）。
+ * 弹层还开着时它自己轮询+自动安装，去重入口不会再叠一层相同的。
  */
 function UpdateDownloadWatcher() {
   const { openSheet, toast } = useApp();
@@ -222,7 +240,7 @@ function UpdateDownloadWatcher() {
     getUpdateDownloadStatus(id).then((s) => {
       if (s.status === "success") {
         toast(`v${pending.info.version} 下载完成`);
-        openSheet(<UpdateAvailable info={pending.info} />);
+        openUpdateSheet(openSheet, pending.info);
       } else if (s.status === "failed") {
         toast("更新下载失败，检查网络后重试");
       }
@@ -333,10 +351,16 @@ function AiVoiceConfirmSheet({ heard, result, onConfirm, onCancel, onUnmount }: 
   );
 }
 
-function FinishConfirmSheet({ remaining, onPick }: {
+function FinishConfirmSheet({ remaining, onPick, onUnmount }: {
   remaining: number;
   onPick: (mode: "all" | "skipOnly") => void;
+  onUnmount: () => void;
 }) {
+  const onUnmountRef = useRef(onUnmount);
+  onUnmountRef.current = onUnmount;
+  // 点背景/✕/返回/切页卸载也要取消待确认：否则 8 秒超时仍会自动
+  // 切动作并播报，耳机监听位也被一直占住（与另两个确认弹层一致）
+  useEffect(() => () => onUnmountRef.current(), []);
   return (
     <div>
       <h3 className="serif">还剩 {remaining} 组</h3>
@@ -411,6 +435,11 @@ function EarbudHandler() {
       const res = executeVoiceCommand(latest, cmd);
       if (res?.confirmRemaining) {
         let settled = false;
+        const cancelPending = () => {
+          if (settled) return;
+          settled = true;
+          cancelListening(); // 释放耳机监听位 + 作废在途识别，超时不再执行
+        };
         const pick = (mode: "all" | "skipOnly", defaulted = false) => {
           if (settled) return;
           settled = true;
@@ -424,7 +453,9 @@ function EarbudHandler() {
           }
         };
         latest.openSheet(
-          <FinishConfirmSheet remaining={res.confirmRemaining} onPick={pick} />,
+          <FinishConfirmSheet
+            remaining={res.confirmRemaining} onPick={pick} onUnmount={cancelPending}
+          />,
         );
         // V1 自回声：等提问 TTS 真正播完再开麦（旧写法固定 2600ms，
         // 提问没念完就开麦会把自己的播报收回去误触发）；播报关着则
@@ -474,7 +505,8 @@ function EarbudHandler() {
       const gen = ++listenGenRef.current;
       const startedAt = cur.state.active.startedAt;
       cur.toast("听着…说动作或指令");
-      void listenCandidates("dictation")
+      // 耳机指令走 command 短口令档：说完快速结束，不强制录满长句窗口
+      void listenCandidates("command")
         .then(async (result) => {
           if (gen !== listenGenRef.current) return; // 已取消/超时，迟到结果丢弃
           if (ref.current.state.active?.startedAt !== startedAt) return;
@@ -614,17 +646,31 @@ export default function App() {
   useEffect(() => {
     void migratePlaintextAiKeys().catch(() => undefined);
   }, []);
-  // 跨天后节日主题/简洁模式属性自动刷新（每分钟查一次日期变化）
+  // 跨午夜刷新：节日主题属性 + 触发整树重渲染（首页「今天」/蛋白质/
+  // 刊头按新日期现算，不停在昨天）。每分钟查 + 回前台补查（后台整夜
+  // 定时器被冻结，靠 visibilitychange/focus 兜底）。
+  const [, setDayTick] = useState(0);
   useEffect(() => {
-    let day = new Date().getDate();
-    const t = window.setInterval(() => {
-      const now = new Date();
-      if (now.getDate() !== day) {
-        day = now.getDate();
+    let day = new Date().toDateString();
+    const check = () => {
+      const now = new Date().toDateString();
+      if (now !== day) {
+        day = now;
         applyAppearance();
+        setDayTick((n) => n + 1);
       }
-    }, 60_000);
-    return () => window.clearInterval(t);
+    };
+    const t = window.setInterval(check, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", check);
+    };
   }, []);
   return (
     <ErrorBoundary>
@@ -634,7 +680,7 @@ export default function App() {
         <Masthead />
         <Pages />
         <footer className="note">
-          二十斤 v0.7.5 · 数据只存在这台设备里
+          二十斤 v{APP_VERSION} · 数据只存在这台设备里
         </footer>
       </div>
       <OnboardingGate />

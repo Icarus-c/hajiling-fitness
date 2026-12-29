@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { WEEK } from "../core/seed";
 import { parsePlanImport, PLAN_IMPORT_PROMPT } from "../core/planImport";
 import { looksLikeBackup } from "../core/backup";
+import { looksLikeOpenGym } from "../core/opengym";
 import {
   applyFocus, focusOptions, templatesOf,
   type Focus, type Gender, type PlanTemplate, type TemplateLevel,
@@ -103,16 +104,17 @@ export function PlanImportBox({ onImported }: { onImported?: () => void }) {
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const tryPreview = () => {
+  const tryPreview = async () => {
     setError("");
-    // 备份/openGym 不能当简单计划预览（会只导计划丢账本），直接统一导入
+    // 备份/openGym 不能当简单计划预览（会只导计划丢账本），直接统一导入；
+    // 等导入真完成（加密备份要等解密）才回调 onImported，密码错不推进向导
     try {
       const parsed: unknown = JSON.parse(text);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         const o = parsed as Record<string, unknown>;
-        if (looksLikeBackup(o) || o.week !== undefined) {
-          if (importAnyText(text)) onImported?.();
-          else setError("导入失败：看上方提示，现有数据没动");
+        if (looksLikeBackup(o) || looksLikeOpenGym(o)) {
+          if (await importAnyText(text)) onImported?.();
+          else setError("导入未完成：原因见弹出的提示（密码错误/备份不完整/格式不匹配），现有数据没动");
           return;
         }
       }
@@ -121,8 +123,8 @@ export function PlanImportBox({ onImported }: { onImported?: () => void }) {
       setPreview(parsePlanImport(text));
     } catch {
       // 可能是备份/openGym，交给统一导入
-      if (importAnyText(text)) onImported?.();
-      else setError("没识别出来：检查粘贴内容，或用下面的提示词让 AI 转格式");
+      if (await importAnyText(text)) onImported?.();
+      else setError("没识别出来：请确认是计划 JSON、openGym 文件或完整备份（具体原因见弹出提示）");
     }
   };
   const confirmUse = () => {
@@ -171,7 +173,7 @@ export function PlanImportBox({ onImported }: { onImported?: () => void }) {
           <button className="btn redbtn" onClick={confirmUse}>确认采用这个计划</button>
         </div>
       ) : (
-        <button className="btn" disabled={!text.trim()} onClick={tryPreview}>
+        <button className="btn" disabled={!text.trim()} onClick={() => void tryPreview()}>
           识别并预览
         </button>
       )}
@@ -184,7 +186,11 @@ export function PlanImportBox({ onImported }: { onImported?: () => void }) {
         style={{ display: "none" }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) f.text().then((t) => { if (importAnyText(t)) onImported?.(); });
+          if (f) {
+            f.text()
+              .then(async (t) => { if (await importAnyText(t)) onImported?.(); })
+              .catch(() => setError("读取文件失败，现有数据没动"));
+          }
           e.target.value = "";
         }}
       />

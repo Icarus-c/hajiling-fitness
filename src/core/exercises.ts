@@ -26,7 +26,8 @@ export const MOVEMENT_PATTERNS: MovementPattern[] = [
   "legcurlseated", "revfly", "facepull", "hyperext", "cablefly",
 ];
 
-export const PATTERN_LABELS: Record<MovementPattern, string> = {
+export const PATTERN_LABELS: Record<MovementPattern, string> = Object.fromEntries(
+  MOVEMENT_PATTERNS.map((p) => [p, ({
   squat: "深蹲类", hinge: "髋铰链", press: "卧推推类", row: "划船拉类",
   pulldown: "下拉类", overhead: "推举类", lateral: "侧平举", curl: "弯举",
   pushdown: "下压", legpress: "腿举", legext: "腿屈伸", legcurl: "腿弯举",
@@ -36,7 +37,8 @@ export const PATTERN_LABELS: Record<MovementPattern, string> = {
   pullup: "引体悬垂", dip: "双杠臂屈伸", legcurlseated: "坐姿腿弯举",
   revfly: "俯身反向飞鸟", facepull: "面拉", hyperext: "山羊挺身",
   cablefly: "站姿绳索夹胸",
-};
+} as Record<MovementPattern, string>)[p]]),
+) as Record<MovementPattern, string>;
 
 /** 每动作显式标注模式（单测保证目录内每个动作都有标注且合法）。 */
 export const PATTERN_BY_NAME: Record<string, MovementPattern> = {
@@ -290,6 +292,8 @@ export function catalogToExerciseDef(e: CatalogExercise): ExerciseDef {
     inc: e.inc,
     startWeight: e.startWeight,
     note: e.cue,
+    muscle: e.muscle,
+    equipment: e.equipment,
   };
 }
 
@@ -459,7 +463,11 @@ export function exerciseHistorySummary(
   let sessionCount = 0, totalSets = 0;
   let lastDate: string | null = null;
   let lastSets: { weight: number; reps: number }[] = [];
-  const sorted = sessions.slice().sort((a, b) => a.date.localeCompare(b.date));
+  // 同日多场按 id 降序：最近一场是后练的那场，lastSets 只取那一场不拼同日两场
+  const sorted = sessions
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => b.s.date.localeCompare(a.s.date) || b.s.id - a.s.id || b.i - a.i)
+    .map(({ s }) => s);
   for (const s of sorted) {
     const work = s.entries
       .filter((x) => x.name === name)
@@ -467,9 +475,7 @@ export function exerciseHistorySummary(
     if (!work.length) continue;
     sessionCount++;
     totalSets += work.length;
-    if (lastDate === s.date) {
-      lastSets = [...lastSets, ...work.map((y) => ({ weight: +y.weight || 0, reps: +y.reps || 0 }))];
-    } else {
+    if (lastDate === null) {
       lastDate = s.date;
       lastSets = work.map((y) => ({ weight: +y.weight || 0, reps: +y.reps || 0 }));
     }

@@ -42,9 +42,15 @@ export interface ProfileMonth {
   weightKg: number | null;
   /** 与上月月末体重差；任一缺失 null */
   weightDeltaKg: number | null;
-  /** 本月四大项最好成绩：负重 e1RM（kg），引体单组次数；没练 null */
+  /**
+   * 本月四大项最好成绩：卧推/深蹲/硬拉为 e1RM（kg）；
+   * 引体有负重组时为外挂负重 e1RM（kg），只有徒手时为单组次数。
+   * 两种口径不混算，单位看 pullupUnit；没练 null。
+   */
   lifts: Record<BigLift["key"], number | null>;
-  /** 与上月同项差；任一缺失 null */
+  /** 引体本月口径：kg=负重 e1RM，次=徒手次数；没练 null */
+  pullupUnit: "kg" | "次" | null;
+  /** 与上月同项差；任一缺失、或引体两月口径不同时 null */
   liftDeltas: Record<BigLift["key"], number | null>;
 }
 
@@ -105,9 +111,10 @@ function pickLift(prs: PRRecord[], rule: (typeof LIFT_RULES)[number]): BigLift {
   const candidates = prs.filter(
     (p) => liftKeyOf(p.name) === rule.key,
   );
-  // 标准名优先；同档比 e1RM（引体比次数，负重引体 e1RM 也参与）
+  // 标准名优先；引体次数与负重 kg 不混比：有负重成绩者优先于纯徒手，
+  // 同口径内再比数值（负重比 e1RM、徒手比次数）
   const score = (p: PRRecord) => rule.key === "pullup"
-    ? Math.max(p.maxReps, p.bestE1RM)
+    ? (p.bodyweight ? p.maxReps : 10000 + p.bestE1RM)
     : p.bestE1RM;
   const exact = candidates.filter((p) => rule.exact.test(p.name.trim()));
   const pool = exact.length ? exact : candidates;
@@ -149,6 +156,8 @@ export function profileMonths(state: AppState, months = 6, today = new Date()): 
     const lifts: ProfileMonth["lifts"] = {
       bench: null, squat: null, deadlift: null, pullup: null,
     };
+    let pullupReps: number | null = null;
+    let pullupWeighted: number | null = null;
     let sets = 0;
     for (const s of inMonth) {
       for (const e of s.entries) {
@@ -157,15 +166,27 @@ export function profileMonths(state: AppState, months = 6, today = new Date()): 
           if (!x.done || x.warmup) continue;
           sets++;
           if (!key) continue;
-          const value = key === "pullup" && !(x.weight > 0)
-            ? x.reps
-            : epley1RM(x.weight, x.reps);
+          if (key === "pullup") {
+            if (x.weight > 0) {
+              const v = epley1RM(x.weight, x.reps);
+              if (v > 0 && (pullupWeighted === null || v > pullupWeighted)) {
+                pullupWeighted = round1(v);
+              }
+            } else if (x.reps > 0 && (pullupReps === null || x.reps > pullupReps)) {
+              pullupReps = x.reps;
+            }
+            continue;
+          }
+          const value = epley1RM(x.weight, x.reps);
           if (value > 0 && (lifts[key] === null || value > lifts[key])) {
             lifts[key] = round1(value);
           }
         }
       }
     }
+    const pullupUnit: ProfileMonth["pullupUnit"] = pullupWeighted !== null
+      ? "kg" : pullupReps !== null ? "次" : null;
+    lifts.pullup = pullupWeighted ?? pullupReps;
     const weightKg = [...weighIns].reverse().find((w) => w.date <= monthEnd)?.weight ?? null;
     const prev = out[out.length - 1];
     const delta = (cur: number | null, before: number | null | undefined) =>
@@ -179,11 +200,14 @@ export function profileMonths(state: AppState, months = 6, today = new Date()): 
       weightKg,
       weightDeltaKg: delta(weightKg, prev?.weightKg),
       lifts,
+      pullupUnit,
       liftDeltas: {
         bench: delta(lifts.bench, prev?.lifts.bench),
         squat: delta(lifts.squat, prev?.lifts.squat),
         deadlift: delta(lifts.deadlift, prev?.lifts.deadlift),
-        pullup: delta(lifts.pullup, prev?.lifts.pullup),
+        // 引体跨月差只在同口径（都徒手次数/都负重 kg）时算
+        pullup: pullupUnit !== null && pullupUnit === prev?.pullupUnit
+          ? delta(lifts.pullup, prev?.lifts.pullup) : null,
       },
     });
   }
