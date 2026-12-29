@@ -35,6 +35,11 @@ export function FoodPage() {
           ? `先吃够：蛋白质 ${target}g/天${state.settings.proteinTarget > 0 ? "" : `（按体重×${factor}自动算）`}。`
           : `先记一次体重，蛋白质目标按体重×${factor} 自动算。`}</p>
         <button className="btn redbtn" onClick={() => openSheet(<FoodSheet />)}>记一餐</button>
+        <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>
+          若在设置里开了拍照识别，记一餐时选的那张照片（压缩后）会发给所选 AI
+          服务商估算蛋白质/热量，Key 只作鉴权头；不发训练记录和历史饮食，
+          识别结果核对改好再保存。手填则不联网。
+        </p>
       </div>
       <div className="card">
         <span className="tag">今日热量{dir ? ` · ${kcalDirectionLabel(dir)}` : ""}</span>

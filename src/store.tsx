@@ -233,7 +233,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [isNative]);
 
   const latestWeight = (() => {
-    const w = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
+    const w = state.weighIns.filter((x) => x.date <= todayStr()).slice().sort((a, b) => a.date.localeCompare(b.date));
     return w.length ? w[w.length - 1].weight : 0;
   })();
 

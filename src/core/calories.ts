@@ -1,5 +1,6 @@
 import { latestWeightOf } from "./logic";
 import { resolveGoal } from "./goal";
+import { ymd } from "./format";
 import { weekRange } from "./muscle";
 import type { AppState, FoodEntry } from "./types";
 
@@ -85,7 +86,7 @@ export function weeklyKcal(food: FoodEntry[], weeks = 12, today = new Date()): W
     const { start, end } = weekRange(-i, today);
     const byDay = new Map<string, number>();
     for (const f of food) {
-      if (f.date < start || f.date > end) continue;
+      if (f.date < start || f.date > end || f.date > ymd(today)) continue;
       if (typeof f.kcal !== "number" || !(f.kcal > 0)) continue;
       byDay.set(f.date, (byDay.get(f.date) ?? 0) + f.kcal);
     }

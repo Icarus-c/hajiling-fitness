@@ -9,6 +9,7 @@
 import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { PHOTO_DIR, photoPath, photoTrashPath } from "../core/photos";
+import { isStrictPhotoPath } from "../core/backup";
 import { todayStr } from "../core/seed";
 import type { ProgressPhoto } from "../core/types";
 
@@ -62,8 +63,9 @@ export async function saveProgressPhoto(file: File): Promise<ProgressPhoto> {
   return { id, date: todayStr(), path: photoPath(id) };
 }
 
-/** 读照片为 data URL（仅内存显示）；文件不在本机返回 null。 */
+/** 读照片为 data URL（仅内存显示）；文件不在本机返回 null。路径不严格合法直接拒（P1-01）。 */
 export async function loadProgressPhotoUrl(path: string): Promise<string | null> {
+  if (!isStrictPhotoPath(path)) return null;
   try {
     const res = await Filesystem.readFile({ path, directory: Directory.Data });
     const data = typeof res.data === "string" ? res.data : "";
@@ -73,8 +75,9 @@ export async function loadProgressPhotoUrl(path: string): Promise<string | null>
   }
 }
 
-/** 删照片文件；文件本就不在也算成功（元数据照删）。 */
+/** 删照片文件；文件本就不在也算成功（元数据照删）。路径不严格合法不动文件（P1-01）。 */
 export async function deleteProgressPhotoFile(path: string): Promise<void> {
+  if (!isStrictPhotoPath(path)) return;
   try {
     await Filesystem.deleteFile({ path, directory: Directory.Data });
   } catch { /* 已不在本机，忽略 */ }
@@ -82,29 +85,51 @@ export async function deleteProgressPhotoFile(path: string): Promise<void> {
 
 export { PHOTO_DIR };
 
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await Filesystem.stat({ path, directory: Directory.Data });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 重置账本时把照片移进隔离区（不删）：快照里还有元数据，
  * 恢复快照时 restoreProgressPhotoFile 移回原位，照片才恢复得了。
+ * 返回是否已确保在隔离区（移成功/本来就在隔离区）；文件两边都没有、
+ * 路径不合法或移动失败返回 false，调用方据此提示（P2-14）。
  */
-export async function trashProgressPhotoFile(path: string): Promise<void> {
+export async function trashProgressPhotoFile(path: string): Promise<boolean> {
+  if (!isStrictPhotoPath(path)) return false;
+  const trash = photoTrashPath(path);
+  if (!(await fileExists(path))) return fileExists(trash);
   try {
     await Filesystem.rename({
-      from: path, to: photoTrashPath(path),
+      from: path, to: trash,
       directory: Directory.Data, toDirectory: Directory.Data,
     });
-  } catch { /* 文件本就不在/移动失败：元数据照清，快照恢复时显示文件不在本机 */ }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-/** 快照恢复时把隔离区照片移回原位；原位已有文件则不动。 */
-export async function restoreProgressPhotoFile(path: string): Promise<void> {
-  try {
-    await Filesystem.stat({ path, directory: Directory.Data });
-    return; // 原位还在，不用移
-  } catch { /* 原位缺失，继续从隔离区移回 */ }
+/**
+ * 快照恢复时把隔离区照片移回原位；原位已有文件则不动。
+ * 返回原位是否已有照片（本来就在/移回成功）；隔离区也没有或
+ * 移动失败返回 false，调用方据此提示哪几张没恢复（P2-14）。
+ */
+export async function restoreProgressPhotoFile(path: string): Promise<boolean> {
+  if (!isStrictPhotoPath(path)) return false;
+  if (await fileExists(path)) return true;
   try {
     await Filesystem.rename({
       from: photoTrashPath(path), to: path,
       directory: Directory.Data, toDirectory: Directory.Data,
     });
-  } catch { /* 隔离区也没有：保持缺失，界面已有「文件不在本机」提示 */ }
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -208,15 +208,15 @@ describe("P1-8 身份口径统一", () => {
     session(3, "2027-01-15", [{ exId: "lib-杠铃深蹲", name: "深蹲（改名）", sets: [set(80, 5)] }]),
   ];
   it("PR 榜同名/改名合并一行", () => {
-    const prs = prList(sessions);
+    const prs = prList(sessions, new Date(2027, 0, 20));
     expect(prs).toHaveLength(1);
     expect(prs[0].maxWeight).toBe(80);
     expect(prs[0].name).toBe("深蹲（改名）");
   });
   it("进步曲线/e1RM 趋势改名不断", () => {
-    expect(exerciseProgress(sessions, "杠铃深蹲").map((p) => p.maxWeight))
+    expect(exerciseProgress(sessions, "杠铃深蹲", new Date(2027, 0, 20)).map((p) => p.maxWeight))
       .toEqual([60, 70, 80]);
-    expect(e1rmTrend(sessions, "杠铃深蹲")).toHaveLength(3);
+    expect(e1rmTrend(sessions, "杠铃深蹲", new Date(2027, 0, 20))).toHaveLength(3);
   });
   it("historyFor 跨 exId 同名互认", () => {
     const hist = historyFor(
@@ -235,9 +235,9 @@ describe("P1-9/P1-13/P1-15 教练与提醒", () => {
     const s = seedState();
     s.weighIns = [{ id: 1, date: "2027-01-01", weight: 60 }];
     s.settings.goal = "lose";
-    expect(effectiveProteinTarget(s)).toBe(120);
+    expect(effectiveProteinTarget(s, new Date(2027, 0, 2))).toBe(120);
     s.settings.goal = "maintain";
-    expect(effectiveProteinTarget(s)).toBe(96);
+    expect(effectiveProteinTarget(s, new Date(2027, 0, 2))).toBe(96);
   });
 
   it("疼痛+卡住+可加重建议都不被截断，轮换制不说星期节奏", () => {
@@ -260,7 +260,7 @@ describe("P1-9/P1-13/P1-15 教练与提醒", () => {
     });
     const advice = coachAdvice(s, review, [
       diag("pain", "深蹲"), diag("stuck", "卧推"), diag("add", "划船"),
-    ]);
+    ], new Date(2027, 0, 6));
     expect(advice.join()).toContain("疼痛明显");
     expect(advice.join()).toContain("卡住");
     expect(advice.join()).toContain("可以加重");
@@ -323,7 +323,7 @@ describe("P2 数据口径/导入解析/update", () => {
     const h = exerciseHistorySummary([
       session(1, "2027-01-01", [{ exId: "x", name: "杠铃深蹲", sets: [set(40, 8)] }]),
       session(2, "2027-01-01", [{ exId: "x", name: "杠铃深蹲", sets: [set(60, 5)] }]),
-    ], "杠铃深蹲");
+    ], "杠铃深蹲", new Date(2027, 0, 2));
     expect(h.lastSets).toEqual([{ weight: 60, reps: 5 }]);
     expect(h.sessions).toBe(2);
   });

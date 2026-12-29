@@ -22,7 +22,7 @@ function session(sets: SetEntry[]): Session {
 function stateWith(bw: number, target: number, goal?: AppState["settings"]["goal"]): AppState {
   const s = seedState();
   s.settings = { ...s.settings, targetWeight: target, goal };
-  s.weighIns = bw > 0 ? [{ id: 1, date: "2027-01-01", weight: bw }] : [];
+  s.weighIns = bw > 0 ? [{ id: 1, date: "2026-12-01", weight: bw }] : [];
   return s;
 }
 

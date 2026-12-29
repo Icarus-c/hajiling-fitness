@@ -1,5 +1,6 @@
 import {
-  effectiveProteinTarget, epley1RM, historyFor, proteinFactorOf, suggest, workingSets,
+  effectiveProteinTarget, epley1RM, historyFor, isFutureDate, latestWeightOf,
+  proteinFactorOf, suggest, workingSets,
 } from "./logic";
 import {
   effectiveKcalTarget, kcalDirection, kcalDirectionLabel, type KcalDirection,
@@ -23,6 +24,9 @@ export interface ExerciseDiagnosis {
   reason: string;
   lastDate: string | null;
   lastSummary: string | null; // 如 "20kg × 10/10/9"
+  /** 离线建议的下次重量上限（kg）：AI 输出业务复核以此为准，超了过滤 */
+  nextWeight?: number;
+  nextReps?: number;
   /** 停滞：近几次最好成绩没超过更早的最好成绩（无停滞为 null） */
   stagnation: { sessions: number; weeks: number } | null;
 }
@@ -97,9 +101,9 @@ function avg(nums: number[]): number | null {
   return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10;
 }
 
-export function latestWeight(state: AppState): number {
-  const w = state.weighIns.slice().sort((a, b) => a.date.localeCompare(b.date));
-  return w.length ? w[w.length - 1].weight : 0;
+/** 最近体重（未来日期不算，与 logic.latestWeightOf 同一份口径）。 */
+export function latestWeight(state: AppState, now = new Date()): number {
+  return latestWeightOf(state, now);
 }
 
 export function weekReview(state: AppState, now = new Date()): WeekReview {
@@ -129,7 +133,7 @@ export function weekReview(state: AppState, now = new Date()): WeekReview {
     }
   });
   const proteinValues = [...proteinByDay.values()];
-  const pTarget = effectiveProteinTarget(state);
+  const pTarget = effectiveProteinTarget(state, now);
   const proteinDaysMet = pTarget > 0 ? proteinValues.filter((v) => v >= pTarget).length : 0;
 
   const thisWeekWeights = state.weighIns
@@ -145,7 +149,7 @@ export function weekReview(state: AppState, now = new Date()): WeekReview {
       ? Math.round((weightWeekAvg - weightPrevWeekAvg) * 10) / 10
       : null;
 
-  const lw = latestWeight(state);
+  const lw = latestWeight(state, now);
   return {
     weekStart: startKey,
     weekEnd: endKey,
@@ -174,16 +178,18 @@ const KIND_LABEL: Record<DiagnosisKind, string> = {
 };
 
 /** 每个动作一条诊断（A/B/C 里重复的动作只报一次）。 */
-export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
+export function diagnoseExercises(state: AppState, now = new Date()): ExerciseDiagnosis[] {
   const seen = new Set<string>();
   const out: ExerciseDiagnosis[] = [];
-  const bw = latestWeight(state);
+  const bw = latestWeight(state, now);
+  // 未来日期的场次不进诊断（与周复盘/统计同口径）
+  const pastSessions = state.sessions.filter((s) => !isFutureDate(s.date, now));
   for (const routine of state.routines) {
     for (const exercise of routine.exercises) {
       if (seen.has(exercise.exId) || seen.has(`name:${exercise.name.trim()}`)) continue;
       seen.add(exercise.exId);
       seen.add(`name:${exercise.name.trim()}`);
-      const hist = historyFor(exercise, state.sessions);
+      const hist = historyFor(exercise, pastSessions);
       if (!hist.length) {
         out.push({
           exId: exercise.exId,
@@ -193,11 +199,13 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
           reason: `还没练过这个动作。第一次按建议 ${exercise.startWeight}kg × ${exercise.reps} 次起步，留 RIR 3，先把动作做标准。`,
           lastDate: null,
           lastSummary: null,
+          nextWeight: exercise.startWeight,
+          nextReps: exercise.reps,
           stagnation: null,
         });
         continue;
       }
-      const sug = suggest(exercise, state.sessions, bw);
+      const sug = suggest(exercise, pastSessions, bw);
       const last = workingSets(hist[0].entry);
       const lastWeight = Math.max(...last.map((s) => +s.weight || 0));
       const pain = maxPain(last);
@@ -214,6 +222,8 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
           ? `${sug.reason} 这个动作近 3 次最好成绩没超过之前的，跨了约 ${stagnation.weeks} 周，算停滞：先查吃睡，再考虑换同肌群动作或减载重爬。`
           : sug.reason,
         stagnation,
+        nextWeight: sug.weight,
+        nextReps: sug.reps,
         lastDate: hist[0].date,
         lastSummary: `${lastWeight}kg × ${last.map((s) => s.reps).join("/")}`,
       });
@@ -224,11 +234,13 @@ export function diagnoseExercises(state: AppState): ExerciseDiagnosis[] {
   return out.sort((a, b) => order[a.kind] - order[b.kind]);
 }
 
-export function coachAdvice(state: AppState, review: WeekReview, diagnoses: ExerciseDiagnosis[]): string[] {
+export function coachAdvice(
+  state: AppState, review: WeekReview, diagnoses: ExerciseDiagnosis[], now = new Date(),
+): string[] {
   const advice: string[] = [];
-  const target = effectiveProteinTarget(state);
+  const target = effectiveProteinTarget(state, now);
 
-  if (review.doneSessions === 0 && state.sessions.length === 0) {
+  if (review.doneSessions === 0 && !state.sessions.some((s) => !isFutureDate(s.date, now))) {
     advice.push(state.routines.length === 0
       ? "还没选计划：去计划页挑一套模板，或导入你自己的计划，选好就能开练。"
       : "还没开练，别的先不谈：第一周只做一件事——把动作做标准，重量宁轻勿重。");
@@ -246,7 +258,7 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
   if (review.proteinDaysRecorded === 0) {
     advice.push(target > 0
       ? `蛋白质这周没记。先吃够 ${target}g/天，记一餐花十秒，不记我没法判断你吃没吃够。`
-      : `蛋白质这周没记。先记一次体重，目标按体重×${proteinFactorOf(state)} 自动算，再开始记餐。`);
+      : `蛋白质这周没记。先记一次体重，目标按体重×${proteinFactorOf(state, now)} 自动算，再开始记餐。`);
   } else if (review.proteinDaysMet < review.proteinDaysRecorded) {
     advice.push(
       review.direction === "cut"
@@ -320,8 +332,8 @@ export function coachAdvice(state: AppState, review: WeekReview, diagnoses: Exer
 
 export function coachReport(state: AppState, now = new Date()): CoachReport {
   const review = weekReview(state, now);
-  const diagnoses = diagnoseExercises(state);
-  return { review, diagnoses, advice: coachAdvice(state, review, diagnoses) };
+  const diagnoses = diagnoseExercises(state, now);
+  return { review, diagnoses, advice: coachAdvice(state, review, diagnoses, now) };
 }
 
 /** 生成可复制的复盘文本，用户粘贴到 Muse 聊天里找哈基灵复盘。 */
@@ -330,12 +342,12 @@ export function reviewText(state: AppState, now = new Date()): string {
   const lines: string[] = [];
   lines.push(`【健身周复盘 ${r.weekStart} ~ ${r.weekEnd}】`);
   lines.push(
-    `训练：本周 ${r.doneSessions}/${r.plannedSessions} 次，打卡 ${r.totalSets} 组；累计训练 ${state.sessions.length} 次。`,
+    `训练：本周 ${r.doneSessions}/${r.plannedSessions} 次，打卡 ${r.totalSets} 组；累计训练 ${state.sessions.filter((s) => !isFutureDate(s.date, now)).length} 次。`,
   );
   lines.push(
     r.proteinDaysRecorded
-      ? `蛋白质：达标 ${r.proteinDaysMet}/${r.proteinDaysRecorded} 天，日均 ${r.proteinDailyAvg}g（目标 ${effectiveProteinTarget(state)}g）。`
-      : `蛋白质：本周没记录（目标 ${effectiveProteinTarget(state)}g/天）。`,
+      ? `蛋白质：达标 ${r.proteinDaysMet}/${r.proteinDaysRecorded} 天，日均 ${r.proteinDailyAvg}g（目标 ${effectiveProteinTarget(state, now)}g）。`
+      : `蛋白质：本周没记录（目标 ${effectiveProteinTarget(state, now)}g/天）。`,
   );
   lines.push(
     (r.latestWeight > 0
@@ -373,6 +385,14 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
       "练几次、主要动作各用多少重量做几次、每天吃多少蛋白质和热量。" +
       "不超过 300 字，别说空话，别重复我给你的数据。",
   );
+  // 业务硬约束：AI 只能在离线建议的框内说话，展示前还会本地复核过滤
+  lines.push(
+    "硬约束（违反的句子会被过滤掉）：每个动作下次重量不得超过下面标注的「下次上限」；" +
+      "疼痛/卡住的动作不得建议加重，只能降重、保持或换同肌群动作；" +
+      "蛋白质和热量按下面给的目标说，不要另编一套目标；" +
+      "不要诊断疾病、不要建议吃药或补剂剂量，持续疼痛只能建议停练并就医；" +
+      "只用下面摘要里的数据，不要编造我没提供的记录、伤病或饮食。",
+  );
   lines.push("");
   lines.push("我的情况摘要：");
   lines.push(
@@ -383,21 +403,24 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
     (s) => s.date >= since28 && s.date <= dateKey(now),
   );
   lines.push(
-    `- 最近 4 周训练 ${recent.length} 次（累计 ${state.sessions.length} 次），本周 ${r.doneSessions}/${r.plannedSessions} 次。`,
+    `- 最近 4 周训练 ${recent.length} 次（累计 ${state.sessions.filter((s) => !isFutureDate(s.date, now)).length} 次），本周 ${r.doneSessions}/${r.plannedSessions} 次。`,
   );
   const withData = diagnoses.filter((d) => d.lastSummary);
   if (withData.length) {
     lines.push("- 各动作最近表现：");
     withData.forEach((d) =>
-      lines.push(`  · ${d.name}【${d.label}】上次 ${d.lastDate} ${d.lastSummary}`),
+      lines.push(
+        `  · ${d.name}【${d.label}】上次 ${d.lastDate} ${d.lastSummary}` +
+          (d.nextWeight !== undefined ? `，下次上限 ${d.nextWeight}kg × ${d.nextReps} 次` : ""),
+      ),
     );
   } else {
     lines.push("- 还没正式开练，没有动作数据，下周是第一周。");
   }
   const painful = diagnoses.filter((d) => d.kind === "pain");
   if (painful.length) {
-    advice.unshift(
-      `${painful.map((d) => d.name).join("、")}上次疼痛明显（≥${PAIN_HIGH}/10）：下次按建议降重或换同肌群动作，别硬顶；持续疼就停这个动作去看医生。`,
+    lines.push(
+      `- 疼痛动作：${painful.map((d) => d.name).join("、")}上次疼痛明显（≥${PAIN_HIGH}/10），下次只能降重/保持/换同肌群动作，绝不加重。`,
     );
   }
   const stuck = diagnoses.filter((d) => d.kind === "stuck");
@@ -412,8 +435,8 @@ export function aiCoachPrompt(state: AppState, now = new Date()): string {
   const pvals = [...proteinByDay.values()];
   lines.push(
     pvals.length
-      ? `- 蛋白质近 7 天记了 ${pvals.length} 天，日均 ${avg(pvals)}g（目标 ${effectiveProteinTarget(state)}g/天）。`
-      : `- 蛋白质近 7 天没记录（目标 ${effectiveProteinTarget(state)}g/天）。`,
+      ? `- 蛋白质近 7 天记了 ${pvals.length} 天，日均 ${avg(pvals)}g（目标 ${effectiveProteinTarget(state, now)}g/天）。`
+      : `- 蛋白质近 7 天没记录（目标 ${effectiveProteinTarget(state, now)}g/天）。`,
   );
   lines.push(
     r.weightChange !== null
@@ -449,4 +472,66 @@ export function aiWeeklyReportPrompt(state: AppState, now = new Date()): string 
   }
   lines.push("", "—— 摘要 ——", base);
   return lines.join("\n");
+}
+
+/**
+ * AI 输出业务复核（展示前过滤）：提示词给了硬约束，但模型不保证遵守，
+ * 展示前逐行核对本地口径，违规行整行去掉：
+ * - 某动作建议重量超过离线建议上限（nextWeight）；
+ * - 疼痛动作被建议加重；
+ * - 诊断疾病/建议吃药补剂剂量；
+ * - 蛋白质/热量数字与本地目标差出 50% 以上（另编一套目标）；
+ * - 外部链接（教练建议不需要链接，防模型编造出处）。
+ * 全部被过滤时返回兜底文案，引导看离线建议，绝不把违规内容原样展示。
+ */
+export function filterAiCoachOutput(
+  text: string, state: AppState, now = new Date(),
+): string {
+  const diagnoses = diagnoseExercises(state, now);
+  const proteinTarget = effectiveProteinTarget(state, now);
+  const kcalTarget = effectiveKcalTarget(state);
+  const kept: string[] = [];
+  for (const rawLine of (text || "").split("\n")) {
+    const line = rawLine.trim();
+    if (!line) { kept.push(rawLine); continue; }
+    if (/https?:\/\//i.test(line)) continue;
+    if (/确诊|诊断为|服用|吃药|药物|激素|类固醇|补剂.*\d+\s*(mg|毫克|克)/.test(line)) continue;
+    let bad = false;
+    for (const d of diagnoses) {
+      if (!line.includes(d.name)) continue;
+      if (d.kind === "pain" && /加重|加到|增加到|提高到|往上加/.test(line)
+        && !/不加重|别加重|不要加重|绝不加重|不能加重/.test(line)) {
+        bad = true; break;
+      }
+      if (d.nextWeight !== undefined) {
+        // 只认「建议语境」的重量数字，复述上次成绩（匹配前带上次/之前）不误杀
+        const re = /(?:加到|增加到|提高到|用|做|重量|负重)\s*(\d+(?:\.\d+)?)\s*(?:kg|公斤)/gi;
+        for (const m of line.matchAll(re)) {
+          const before = line.slice(Math.max(0, (m.index ?? 0) - 8), m.index ?? 0);
+          if (/上次|之前|历史|原来/.test(before)) continue;
+          if (Number(m[1]) > d.nextWeight + 0.01) { bad = true; break; }
+        }
+        if (bad) break;
+      }
+    }
+    if (bad) continue;
+    // 营养数字：整行没有任何一个落在目标 ±50% 内才算另编目标
+    // （「蛋白粉一勺 24g，凑够 105g」这类含达标数字的行不误杀）
+    const offTarget = (values: number[], target: number) =>
+      values.length > 0
+      && !values.some((v) => v >= target * 0.5 && v <= target * 1.5);
+    if (proteinTarget > 0 && line.includes("蛋白")) {
+      const values = [...line.matchAll(/(\d+(?:\.\d+)?)\s*(?:g|克)/gi)]
+        .map((m) => Number(m[1]));
+      if (offTarget(values, proteinTarget)) continue;
+    }
+    if (kcalTarget > 0 && /热量|大卡|千卡|kcal/i.test(line)) {
+      const values = [...line.matchAll(/(\d+(?:\.\d+)?)\s*(?:大卡|千卡|kcal)/gi)]
+        .map((m) => Number(m[1]));
+      if (offTarget(values, kcalTarget)) continue;
+    }
+    kept.push(rawLine);
+  }
+  const out = kept.join("\n").trim();
+  return out || "AI 给的建议没通过本地复核（和离线建议上限/疼痛提示冲突），先按下面的离线建议走。";
 }

@@ -58,7 +58,7 @@ describe("原生注入守卫", () => {
     expect(java).toContain("getUriForDownloadedFile");
     expect(java).toContain("canRequestPackageInstalls");
     expect(java).toContain("ACTION_MANAGE_UNKNOWN_APP_SOURCES");
-    expect(java).toContain('url.startsWith("https://")');
+    expect(java).toContain("isAllowedUpdateUrl(url)");
   });
   it("弹层应用内下载带进度，不再默认跳浏览器", () => {
     expect(sheets).toContain("startUpdateDownload");

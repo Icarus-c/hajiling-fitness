@@ -227,9 +227,11 @@ export function parseSmartAdd(text: string): SmartAdd | null {
 export interface E1rmPoint { date: string; e1rm: number; maxWeight: number }
 
 export function e1rmTrend(
-  sessions: Session[],
+  sessionsIn: Session[],
   name: string | { exId?: string; name: string },
+  today = new Date(),
 ): E1rmPoint[] {
+  const sessions = sessionsIn.filter((x) => x.date <= ymd(today));
   const aliases = exerciseAliases(typeof name === "string" ? { name } : name, sessions);
   const byDate = new Map<string, E1rmPoint>();
   for (const s of sessions) {
@@ -254,7 +256,8 @@ export interface Milestone {
   unlocked: boolean;
 }
 
-export function milestones(sessions: Session[], now = new Date()): Milestone[] {
+export function milestones(sessionsIn: Session[], now = new Date()): Milestone[] {
+  const sessions = sessionsIn.filter((x) => x.date <= ymd(now));
   const total = sessions.length;
   const dates = [...new Set(sessions.map((s) => s.date))].sort();
   // 连续周：含本周或上周往前数有训练的周

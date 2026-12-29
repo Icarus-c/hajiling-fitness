@@ -20,6 +20,47 @@ export interface VersionInfo {
   notes: string;
   apkUrl: string;
   mirrorUrl?: string;
+  /**
+   * APK 的 SHA256（64 位小写 hex），可选：CI 发版后回写 version.json。
+   * 有值时原生下载完成、拉安装器前必须校验一致，不一致拒绝安装；
+   * 没值（旧清单/回写失败）跳过校验，不挡更新。升版改 version.json 时
+   * 必须删掉旧 sha256，免得新包拿旧哈希校验被误拒（CI 回写前窗口同理，
+   * 误拒后稍后重试即可）。
+   */
+  sha256?: string;
+}
+
+/**
+ * 更新下载 URL 域名白名单：清单本身来自 GitHub/jsDelivr，但 apkUrl 是
+ * 清单里的一串文本，被改/写错就能把安装包指向任意站点。只放行本仓库
+ * 在 GitHub 与 jsDelivr 上的地址（原生 UpdateDownloadPlugin 同口径复检）。
+ */
+const UPDATE_URL_HOSTS: Record<string, string> = {
+  "github.com": "/Icarus-c/hajiling-fitness/releases/download/",
+  "raw.githubusercontent.com": "/Icarus-c/hajiling-fitness/",
+  "cdn.jsdelivr.net": "/gh/Icarus-c/hajiling-fitness@",
+};
+
+export function isAllowedUpdateUrl(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) {
+    return false;
+  }
+  const prefix = UPDATE_URL_HOSTS[url.hostname];
+  return prefix !== undefined && url.pathname.startsWith(prefix);
+}
+
+/** 归一化清单 sha256：接受纯 hex 或 sha256: 前缀；非法返回 null。 */
+export function normalizeSha256(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const hex = raw.trim().toLowerCase().replace(/^sha256:/, "");
+  return /^[0-9a-f]{64}$/.test(hex) ? hex : null;
 }
 
 /** 解析 "0.4.0" / "v0.4" → [0,4,0]；非法返回 null。 */
@@ -54,7 +95,15 @@ export function parseVersionManifest(data: unknown): VersionInfo | null {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
   const o = obj as Record<string, unknown>;
   if (!parseVersion(o.version)) return null;
-  if (typeof o.apkUrl !== "string" || !/^https:\/\//.test(o.apkUrl.trim())) return null;
+  // apkUrl 不在白名单 = 整份清单不可信，拒绝后换下一个更新源
+  if (!isAllowedUpdateUrl(o.apkUrl)) return null;
+  // sha256 给了却格式坏：不静默丢弃降级成不校验，整份清单拒绝
+  let sha256: string | undefined;
+  if (o.sha256 !== undefined && o.sha256 !== null && o.sha256 !== "") {
+    const normalized = normalizeSha256(o.sha256);
+    if (!normalized) return null;
+    sha256 = normalized;
+  }
   const info: VersionInfo = {
     version: (o.version as string).trim().replace(/^v/, ""),
     versionCode:
@@ -62,10 +111,12 @@ export function parseVersionManifest(data: unknown): VersionInfo | null {
         ? Math.trunc(o.versionCode)
         : 0,
     notes: typeof o.notes === "string" ? o.notes.trim() : "",
-    apkUrl: o.apkUrl.trim(),
+    apkUrl: (o.apkUrl as string).trim(),
+    ...(sha256 ? { sha256 } : {}),
   };
-  if (typeof o.mirrorUrl === "string" && /^https:\/\//.test(o.mirrorUrl.trim())) {
-    info.mirrorUrl = o.mirrorUrl.trim();
+  // 镜像不在白名单只丢镜像，主链照常可用
+  if (isAllowedUpdateUrl(o.mirrorUrl)) {
+    info.mirrorUrl = (o.mirrorUrl as string).trim();
   }
   return info;
 }

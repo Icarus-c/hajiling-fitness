@@ -107,14 +107,20 @@ describe("播放器本地改造", () => {
     expect(css).toContain(".ex3d-poses .ex3d-bad.on");
   });
 
-  it("DPR 封顶、双指缩放看细节、注入式加载", () => {
+  it("DPR 封顶、双指缩放+滑动平移、注入式加载", () => {
     const player = readFileSync(
       join(process.cwd(), "src/player3d/index.ts"), "utf8");
     expect(player).toContain("Math.min(1.5, devicePixelRatio)");
     expect(player).toContain("enableZoom = true");
     expect(player).toContain("minDistance = distance * 0.2");
     expect(player).toContain("maxDistance = distance * 1.8");
-    expect(player).toContain("enablePan = false");
+    // 双指滑动平移（用户要求）：与捏合缩放同一手势，屏幕空间平移，
+    // 范围钳制在取景中心附近，拖不丢模型
+    expect(player).toContain("enablePan = true");
+    expect(player).toContain("screenSpacePanning = true");
+    expect(player).toContain("touches.TWO = THREE.TOUCH.DOLLY_PAN");
+    expect(player).toContain("clampPan()");
+    expect(player).not.toContain("enablePan = false");
     expect(player).toContain("loadBytes");
     expect(player).toContain("forceContextLoss");
   });
@@ -146,6 +152,17 @@ describe("播放器本地改造", () => {
     expect(css).toContain(".ex3d-full .ex3d-float{position:absolute");
     expect(comp).not.toContain("ex3d-note");
     expect(css).toContain(".ex3d-full .ex3d-canvas{width:100%;height:100%}");
+  });
+
+  it("切男女不重建播放器（真机点女崩溃页回归）", () => {
+    const comp = readFileSync(
+      join(process.cwd(), "src/components/Exercise3D.tsx"), "utf8");
+    // dispose 会 forceContextLoss，同一 canvas 上新建渲染器必抛错；
+    // 播放器只建一次（空依赖），切模型只 load
+    expect(comp).toContain("播放器只建一次");
+    expect(comp.match(/new ExercisePlayer/g)).toHaveLength(1);
+    expect(comp).toContain("}, [entry, sex, nonce]);");
+    expect(comp).not.toContain("}, [entry, sex, nonce]);\n\n  const togglePlay\n    // speed");
   });
 
   it("three 锁死版本（不跟上游漂）", () => {

@@ -42,10 +42,10 @@ describe("parseVersionManifest", () => {
     const info = parseVersionManifest({
       version: "v0.5.0",
       apkUrl: good.apkUrl,
-      mirrorUrl: "https://mirror.example.com/app.apk",
+      mirrorUrl: "https://cdn.jsdelivr.net/gh/Icarus-c/hajiling-fitness@v0.5.0/app-release.apk",
     });
     expect(info?.version).toBe("0.5.0");
-    expect(info?.mirrorUrl).toBe("https://mirror.example.com/app.apk");
+    expect(info?.mirrorUrl).toBe("https://cdn.jsdelivr.net/gh/Icarus-c/hajiling-fitness@v0.5.0/app-release.apk");
     expect(info?.notes).toBe("");
     expect(info?.versionCode).toBe(0);
     expect(

@@ -3,8 +3,8 @@
  * docs/licenses/TalktoFit-MIT.txt), pinned at TALKTOFIT_COMMIT.
  * Local changes: injected byte loader, good/bad form colours
  * (green/red, user-requested for this semantic only),
- * DPR cap 1.5, rotate + pinch-zoom controls (canvas only),
- * context loss on dispose.
+ * DPR cap 1.5, rotate + pinch-zoom + two-finger pan controls
+ * (canvas only), context loss on dispose.
  */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -109,18 +109,27 @@ export class ExercisePlayer {
       this.scene.add(light)
     }
     this.controls = new OrbitControls(this.camera, canvas)
-    this.controls.enablePan = false
-    // Local change (user-requested): pinch to zoom in on details.
-    // Scoped to this canvas (touch-action:none); page pinch zoom
-    // stays off app-wide. Distance bounds set per exercise in load().
+    // Local change (user-requested): pinch to zoom in on details and
+    // two-finger drag to pan/slide the model around. Scoped to this
+    // canvas (touch-action:none); page pinch zoom stays off app-wide.
+    // Distance bounds set per exercise in load(); pan range clamped
+    // around the framed centre in clampPan() so the model can't be
+    // dragged off-screen and lost.
     this.controls.enableZoom = true
     this.controls.zoomSpeed = 0.8
+    this.controls.enablePan = true
+    this.controls.screenSpacePanning = true
+    this.controls.panSpeed = 0.9
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN
     this.controls.autoRotateSpeed = 1
     this.controls.addEventListener('start', () => {
       this.move = null
       this.controls.autoRotate = false
     })
-    this.controls.addEventListener('change', () => this.wake())
+    this.controls.addEventListener('change', () => {
+      this.clampPan()
+      this.wake()
+    })
     this.size = new ResizeObserver(() => this.resize())
     this.size.observe(canvas)
     let down = [0, 0]
@@ -443,6 +452,18 @@ export class ExercisePlayer {
     this.renderer.render(this.scene, this.camera)
     if (this.loaded && (this.running || this.change || this.move)) this.wake()
     else this.last = 0
+  }
+
+  /** Keep two-finger panning within reach of the framed centre. */
+  private clampPan() {
+    if (!this.home) return
+    const offset = this.controls.target.clone().sub(this.home.target)
+    const max = 1.2
+    if (offset.length() <= max) return
+    offset.setLength(max)
+    const delta = this.home.target.clone().add(offset).sub(this.controls.target)
+    this.controls.target.add(delta)
+    this.camera.position.add(delta)
   }
 
   /** Pinch-zoom range around the framed distance: in to 5x, out a bit. */

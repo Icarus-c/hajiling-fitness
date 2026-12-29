@@ -1,4 +1,5 @@
 import type { MuscleId } from "./muscle";
+import { entryMatchesAliases, exerciseAliases, isFutureDate } from "./logic";
 import { exerciseProgress, type ProgressPoint } from "./stats";
 import type { ExerciseDef, Session } from "./types";
 
@@ -455,22 +456,27 @@ export interface ExerciseHistorySummary {
 /**
  * 个人历史汇总：场次/组数/最近记录直接数 sessions，
  * 最大重/PR/e1RM 与曲线点走 exerciseProgress（只算打卡正式组，热身不计）。
+ * 身份口径与曲线/PR 榜一致走一跳别名：改名（同 exId）与同名不同 exId
+ * 都算同一动作，场次/组数/最近记录不再只认当前名字而与曲线对不上。
+ * 未来日期统一排除。
  */
 export function exerciseHistorySummary(
-  sessions: Session[], name: string,
+  sessions: Session[], name: string, today = new Date(),
 ): ExerciseHistorySummary {
-  const points = exerciseProgress(sessions, name);
+  const past = (sessions || []).filter((s) => !isFutureDate(s.date, today));
+  const points = exerciseProgress(past, name, today);
+  const aliases = exerciseAliases({ name }, past);
   let sessionCount = 0, totalSets = 0;
   let lastDate: string | null = null;
   let lastSets: { weight: number; reps: number }[] = [];
   // 同日多场按 id 降序：最近一场是后练的那场，lastSets 只取那一场不拼同日两场
-  const sorted = sessions
+  const sorted = past
     .map((s, i) => ({ s, i }))
     .sort((a, b) => b.s.date.localeCompare(a.s.date) || b.s.id - a.s.id || b.i - a.i)
     .map(({ s }) => s);
   for (const s of sorted) {
     const work = s.entries
-      .filter((x) => x.name === name)
+      .filter((x) => entryMatchesAliases(x, aliases))
       .flatMap((x) => x.sets.filter((y) => y.done && !y.warmup));
     if (!work.length) continue;
     sessionCount++;

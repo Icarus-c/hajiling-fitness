@@ -54,6 +54,7 @@ export function useWorkout(deps: WorkoutDeps) {
     return 0;
   });
   const trainIndexRef = useRef(trainIndex);
+  const cursorWarnedRef = useRef(false);
   const setTrainIndex = useCallback((i: number) => {
     trainIndexRef.current = i; // 同步推进：岛连发 next+complete 不读旧下标
     setTrainIndexState(i);
@@ -61,8 +62,11 @@ export function useWorkout(deps: WorkoutDeps) {
       localStorage.setItem(TRAIN_CURSOR_KEY, JSON.stringify({
         startedAt: stateRef.current.active?.startedAt ?? 0, index: i,
       }));
-    } catch { /* 存不下不挡训练 */ }
-  }, [stateRef]);
+      cursorWarnedRef.current = false;
+    } catch {
+      if (!cursorWarnedRef.current) { cursorWarnedRef.current = true; toast("训练位置存不下，关掉 App 可能回到第一个动作"); }
+    }
+  }, [stateRef, toast]);
   const [warmupDoneFor, setWarmupDoneFor] = useState<number | null>(null);
 
   const startWorkout = useCallback((routineId: string) => {

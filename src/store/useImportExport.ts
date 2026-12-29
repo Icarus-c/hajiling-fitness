@@ -8,7 +8,8 @@ import {
 } from "../core/backup";
 import { PROTEIN_PER_KG } from "../core/logic";
 import {
-  decryptBackupText, encryptBackupText, isEncryptedBackup,
+  decryptBackupText, encryptBackupText, looksLikeEncryptedBackup,
+  validateEncryptedEnvelope, MAX_CIPHERTEXT_B64_CHARS,
 } from "../core/backupCrypto";
 import { updatePrefs } from "../core/prefs";
 import { todayStr } from "../core/seed";
@@ -54,8 +55,9 @@ export function useImportExport(deps: ImportExportDeps) {
 
   // 关键写入立即落盘，不等 300ms 防抖窗口（导入后立刻杀进程也不丢）；
   // 防抖 saver 之后写的是同一份或更新的状态，不会覆盖回旧账本。
-  const persistNow = useCallback(() => {
-    repository.save(stateRef.current);
+  // 返回是否真落盘（P1-04）：调用方据此提示，不许把没存上说成成功。
+  const persistNow = useCallback((): boolean => {
+    return repository.save(stateRef.current);
   }, [stateRef]);
 
   const applyRoutines = useCallback(
@@ -71,7 +73,9 @@ export function useImportExport(deps: ImportExportDeps) {
         return false;
       }
       update((draft) => { draft.routines = cleaned; });
-      persistNow();
+      if (!persistNow()) {
+        toast("计划已应用但没存上（存储可能已满），先导出备份，别杀进程");
+      }
       setSelectedRoutine(null);
       return true;
     },
@@ -90,10 +94,7 @@ export function useImportExport(deps: ImportExportDeps) {
       toast("重置没存上（存储可能已满），现有数据没动");
       return;
     }
-    // 照片移进隔离区不直删：快照恢复时移回，照片才恢复得了
-    for (const ph of stateRef.current.progressPhotos ?? []) {
-      void trashProgressPhotoFile(ph.path);
-    }
+    const photos = stateRef.current.progressPhotos ?? [];
     stateRef.current = blank;
     setState(blank);
     setSelectedRoutine(null);
@@ -102,7 +103,15 @@ export function useImportExport(deps: ImportExportDeps) {
     stopTimer();
     closeSheet();
     go("home");
-    toast("已重置为空白账本，设置里可恢复重置前数据");
+    // 照片移进隔离区不直删：快照恢复时移回，照片才恢复得了。
+    // await 全部移动结果再报（P2-14）：有没移成的明确说几张。
+    void Promise.all(photos.map((ph) => trashProgressPhotoFile(ph.path)))
+      .then((results) => {
+        const failed = results.filter((ok) => !ok).length;
+        toast(failed
+          ? `已重置为空白账本；${failed} 张照片没能移入隔离区，恢复快照时可能显示缺失`
+          : "已重置为空白账本，设置里可恢复重置前数据");
+      });
   }, [
     stateRef, setState, cancelSaver, setSelectedRoutine, setTrainIndex,
     setWarmupDoneFor, stopTimer, closeSheet, go, toast,
@@ -131,16 +140,20 @@ export function useImportExport(deps: ImportExportDeps) {
     }
     stateRef.current = snap.state;
     setState(snap.state);
-    // 重置时移进隔离区的照片移回原位
-    for (const ph of snap.state.progressPhotos ?? []) {
-      void restoreProgressPhotoFile(ph.path);
-    }
     setSelectedRoutine(null);
     setTrainIndex(0);
     stopTimer();
     setWarmupDoneFor(null);
     closeSheet();
-    toast("已恢复到导入前的数据");
+    // 重置时移进隔离区的照片移回原位；await 结果再报（P2-14）
+    const photos = snap.state.progressPhotos ?? [];
+    void Promise.all(photos.map((ph) => restoreProgressPhotoFile(ph.path)))
+      .then((results) => {
+        const failed = results.filter((ok) => !ok).length;
+        toast(failed
+          ? `已恢复到导入前的数据；${failed} 张照片文件不在本机，显示为缺失`
+          : "已恢复到导入前的数据");
+      });
     return true;
   }, [
     stateRef, setState, cancelSaver, setSelectedRoutine, setTrainIndex,
@@ -176,11 +189,13 @@ export function useImportExport(deps: ImportExportDeps) {
         draft.weighIns.push({ id: Date.now(), date: todayStr(), weight });
       }
     });
-    persistNow();
+    if (!persistNow()) {
+      toast("向导数据没存上（存储可能已满），先导出备份，别杀进程");
+    }
     updatePrefs({ onboarded: true });
     setSelectedRoutine(null);
     setShowOnboarding(false);
-  }, [update, persistNow, setSelectedRoutine, setShowOnboarding]);
+  }, [update, persistNow, setSelectedRoutine, setShowOnboarding, toast]);
 
   const importAnyTextRef = useRef<(text: string) => Promise<boolean>>(async () => false);
 
@@ -189,14 +204,25 @@ export function useImportExport(deps: ImportExportDeps) {
    * 备份先完整校验，坏了明确报错且不写盘。
    */
   const importAnyText = useCallback(async (text: string): Promise<boolean> => {
-    // 加密备份信封：等解密+导入真完成才返回结果，上游（向导）不会提前推进
+    // 大小上限（P2-05）：超大文本不解析，防卡死/内存爆
+    if (text.length > MAX_CIPHERTEXT_B64_CHARS + 1_000_000) {
+      toast("导入失败：文件太大，不像自家备份，现有数据没动");
+      return false;
+    }
+    // 加密备份信封：等解密+导入真完成才返回结果，上游（向导）不会提前推进。
+    // 看起来像加密备份但信封坏了，明确报错，不滑到计划解析蒙混（P2-05）。
     try {
       const parsed0: unknown = JSON.parse(text);
-      if (isEncryptedBackup(parsed0)) {
+      if (looksLikeEncryptedBackup(parsed0)) {
+        const envelope = validateEncryptedEnvelope(parsed0);
+        if (!envelope.ok) {
+          toast(`导入失败：${envelope.error}，现有数据没动`);
+          return false;
+        }
         const password = window.prompt("这是加密备份，输入导出时设的密码");
         if (!password) { toast("已取消导入，现有数据没动"); return false; }
         try {
-          const plain = await decryptBackupText(parsed0, password);
+          const plain = await decryptBackupText(envelope.envelope, password);
           return await importAnyTextRef.current(plain);
         } catch (e) {
           toast(`导入失败：${e instanceof Error ? e.message : "密码不对或文件损坏"}`);
@@ -218,6 +244,13 @@ export function useImportExport(deps: ImportExportDeps) {
         toast(`导入失败：备份已损坏（${checked.error}），现有数据没动`);
         return false;
       }
+      // 新版备份（P2-03）：新版独有字段可能丢失，用户确认了才导
+      if (checked.version.newerThanApp
+        && !window.confirm(
+          `${checked.warnings[0] ?? "这份备份来自更新的版本"}。仍要导入吗？`)) {
+        toast("已取消导入，现有数据没动");
+        return false;
+      }
       if (!saveImportSnapshot(stateRef.current)) {
         toast("导入失败：快照没存上（存储可能已满），现有数据没动");
         return false;
@@ -234,7 +267,13 @@ export function useImportExport(deps: ImportExportDeps) {
       stopTimer();
       setWarmupDoneFor(null);
       closeSheet();
-      toast("导入成功：完整备份已恢复（设置里可恢复导入前数据）");
+      const repairNote = checked.repairs.length
+        ? `；自动修复 ${checked.repairs.length} 处（明细见设置·自动修复报告）`
+        : "";
+      const warnNote = !checked.version.newerThanApp && checked.warnings.length
+        ? `；${checked.warnings[0]}`
+        : "";
+      toast(`导入成功：完整备份已恢复（设置里可恢复导入前数据）${repairNote}${warnNote}`);
       return true;
     }
 
@@ -269,11 +308,13 @@ export function useImportExport(deps: ImportExportDeps) {
           if (parsed.restSec) draft.settings.restSec = parsed.restSec;
           if (parsed.heightCm) draft.settings.heightCm = parsed.heightCm;
         });
-        persistNow();
+        const saved = persistNow();
         setSelectedRoutine(null);
         setTrainIndex(0);
         closeSheet();
-        toast(`导入成功：${parsed.routines.length} 个训练日`);
+        toast(saved
+          ? `导入成功：${parsed.routines.length} 个训练日`
+          : `导入已应用但没存上（存储可能已满），先导出备份，别杀进程`);
         return true;
       } catch (e) {
         toast(`导入失败：${e instanceof Error ? e.message : String(e)}，现有数据没动`);

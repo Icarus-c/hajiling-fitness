@@ -1,4 +1,5 @@
 import { APP_VERSION, seedState } from "./seed";
+import { PHOTO_DIR } from "./photos";
 import { sanitizeSupersets } from "./superset";
 import type {
   ActiveEntry, ActiveWorkout, AppState, CoachMemory, CustomExercise, ExerciseDef,
@@ -15,9 +16,76 @@ import type {
  * 只产出干净的 AppState，坏数据进不了账本也就崩不了页面。
  */
 
+/** 自动修复逐条报告：导入清洗/本地宽容修复共用，设置页可直接展示。 */
+export interface RepairEntry {
+  kind: "dropped" | "fixed" | "merged" | "reassigned" | "warning";
+  /** 出问题的位置，如 food[2].protein、weighIns[1].id */
+  path: string;
+  /** 人话说明（UI 直接可读） */
+  message: string;
+}
+
+export interface BackupVersionInfo {
+  /** 备份里写的版本；缺失为 null（旧备份） */
+  version: string | null;
+  /** 能否按 x.y.z 解析 */
+  parseable: boolean;
+  /** 是否比当前 App 版本新（新版独有字段导入时可能丢失） */
+  newerThanApp: boolean;
+}
+
 export type BackupValidation =
-  | { ok: true; state: AppState }
+  | {
+      ok: true; state: AppState;
+      /** 导入时自动修复明细（去重/重分配 id/同日合并等），无修复为空数组 */
+      repairs: RepairEntry[];
+      /** 非致命警告（新版备份/版本无法识别等），调用方应提示用户 */
+      warnings: string[];
+      version: BackupVersionInfo;
+    }
   | { ok: false; error: string };
+
+const VERSION_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/;
+
+function parseVersion(v: unknown): [number, number, number] | null {
+  if (typeof v !== "string") return null;
+  const m = VERSION_RE.exec(v.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** 备份版本判断：缺失=旧备份放行；比当前新=警告（调用方确认后再导）。 */
+export function backupVersionInfo(input: unknown): BackupVersionInfo {
+  const raw = isObj(input) ? input.version : undefined;
+  if (raw === undefined) return { version: null, parseable: false, newerThanApp: false };
+  const parsed = parseVersion(raw);
+  const app = parseVersion(APP_VERSION) ?? [0, 0, 0];
+  const newer = parsed !== null
+    && (parsed[0] > app[0]
+      || (parsed[0] === app[0] && parsed[1] > app[1])
+      || (parsed[0] === app[0] && parsed[1] === app[1] && parsed[2] > app[2]));
+  return {
+    version: typeof raw === "string" ? raw : String(raw),
+    parseable: parsed !== null,
+    newerThanApp: newer,
+  };
+}
+
+/* 最近一次自动修复报告（本地加载/导入清洗时记录，设置页展示用）。
+ * 落盘清洗（sanitizeStateForWrite）不记录，免得每次保存把启动报告冲掉。 */
+let lastRepairReport: RepairEntry[] = [];
+export function recordRepairReport(report: RepairEntry[]): void {
+  lastRepairReport = report.slice();
+}
+export function getLastRepairReport(): RepairEntry[] {
+  return lastRepairReport.slice();
+}
+const REPAIR_KIND_LABEL: Record<RepairEntry["kind"], string> = {
+  dropped: "剔除", fixed: "修正", merged: "合并", reassigned: "重分配", warning: "提醒",
+};
+/** 报告转 UI 可读行：[修正] food[2].protein … */
+export function formatRepairReport(report: RepairEntry[]): string[] {
+  return report.map((r) => `[${REPAIR_KIND_LABEL[r.kind]}] ${r.path} ${r.message}`);
+}
 
 class Bad extends Error {}
 
@@ -85,10 +153,13 @@ function date(v: unknown, path: string): string {
   return v as string;
 }
 
-function idNum(v: unknown, path: string, fallback: number): number {
+/**
+ * 业务 id 原始值：缺失用 fallback；给了但不是正整数（负数/小数/字符串等）
+ * 不整本拒绝，留 NaN 哨兵给 normalizeState 重分配并逐条报告（P2-02）。
+ */
+function idNum(v: unknown, _path: string, fallback: number): number {
   if (v === undefined) return fallback;
-  if (typeof v !== "number" || !Number.isFinite(v)) fail(path, "不是数字 id");
-  return v as number;
+  return typeof v === "number" && Number.isFinite(v) ? v : NaN;
 }
 
 function cleanSettings(v: unknown): Settings {
@@ -313,21 +384,33 @@ function cleanFood(v: unknown, i: number): FoodEntry {
   return entry;
 }
 
+/** 照片路径严格格式 progress-photos/{id}.jpg（id 正整数、无前导零）。 */
+export const PHOTO_PATH_RE = new RegExp(`^${PHOTO_DIR}/([1-9]\\d*)\\.jpg$`);
+export function isStrictPhotoPath(path: unknown): path is string {
+  if (typeof path !== "string") return false;
+  const m = PHOTO_PATH_RE.exec(path);
+  return m !== null && Number.isSafeInteger(Number(m[1]));
+}
+
 /**
- * 进度照片元数据清洗：只认相对路径，拒绝绝对路径/.. /data: 内嵌图，
- * 防备份把 base64 塞进账本或路径穿越到数据目录外。
+ * 进度照片元数据清洗（P1-01）：只认 progress-photos/{id}.jpg 且路径 id
+ * 必须与 id 字段一致；绝对路径/.. /data: 内嵌图/别的目录一律拒绝，
+ * 防备份把 base64 塞进账本或路径穿越到数据目录外、指向任意文件。
  */
 function cleanProgressPhoto(v: unknown, i: number): ProgressPhoto {
   const path = `progressPhotos[${i}]`;
   const o = obj(v, path);
   const rel = o.path;
-  if (typeof rel !== "string" || !rel
-    || rel.startsWith("/") || rel.includes("..") || rel.includes("\\")
-    || /^[a-z][a-z0-9+.-]*:/i.test(rel)) {
-    fail(`${path}.path`, "不是合法的相对路径");
+  const m = typeof rel === "string" ? PHOTO_PATH_RE.exec(rel) : null;
+  if (!m || !Number.isSafeInteger(Number(m[1]))) {
+    fail(`${path}.path`, `不是合法照片路径（要 ${PHOTO_DIR}/{id}.jpg）`);
+  }
+  const fileId = Number((m as RegExpExecArray)[1]);
+  if (o.id !== undefined && o.id !== fileId) {
+    fail(`${path}.id`, "与照片路径里的 id 不一致");
   }
   return {
-    id: idNum(o.id, `${path}.id`, i + 1),
+    id: fileId,
     date: date(o.date, `${path}.date`),
     path: rel as string,
   };
@@ -372,6 +455,146 @@ function cleanCoachMemory(v: unknown, i: number): CoachMemory {
   };
 }
 
+
+/* ===== 归一化：id 唯一/正整数、照片唯一、同日体重围度合并 =====
+ * 严格导入与宽容修复共用。只动 id/重复项，不改业务数值；
+ * 每处改动逐条进 report，调用方提示用户、设置页可查。 */
+
+function isValidBizId(id: number): boolean {
+  return Number.isSafeInteger(id) && id > 0;
+}
+
+/** 数字 id：正整数且唯一；无效/重复的重分配（从现有最大值+1 起找空位）。 */
+function fixNumericIds<T extends { id: number }>(
+  items: T[], label: string, report: RepairEntry[],
+): void {
+  const used = new Set<number>();
+  let max = 0;
+  for (const it of items) {
+    if (isValidBizId(it.id) && !used.has(it.id)) { used.add(it.id); max = Math.max(max, it.id); }
+  }
+  const seen = new Set<number>();
+  let next = max + 1;
+  const alloc = (): number => {
+    while (next <= Number.MAX_SAFE_INTEGER && used.has(next)) next++;
+    if (next > Number.MAX_SAFE_INTEGER) { // 极端：从 1 找空位
+      next = 1;
+      while (used.has(next)) next++;
+    }
+    const id = next++;
+    used.add(id);
+    return id;
+  };
+  items.forEach((it, i) => {
+    if (isValidBizId(it.id) && !seen.has(it.id)) { seen.add(it.id); return; }
+    const why = isValidBizId(it.id) ? `id ${it.id} 与前面重复` : `id ${String(it.id)} 不是正整数`;
+    it.id = alloc();
+    seen.add(it.id);
+    report.push({
+      kind: "reassigned", path: `${label}[${i}].id`,
+      message: `${why}，已重分配为 ${it.id}`,
+    });
+  });
+}
+
+/** 字符串 id：非空且唯一；重复/为空的加 -2/-3 后缀重分配。 */
+function fixStringIds<T>(
+  items: T[], label: string, field: string,
+  get: (it: T) => string, set: (it: T, id: string) => void,
+  report: RepairEntry[],
+): void {
+  const used = new Set<string>();
+  items.forEach((it, i) => {
+    const id = get(it);
+    if (id && !used.has(id)) { used.add(id); return; }
+    const base = id || label.replace(/\[\d+\]$/, "").replace(/s$/, "") || "item";
+    let n = 2;
+    let candidate = `${base}-${n}`;
+    while (used.has(candidate)) candidate = `${base}-${++n}`;
+    set(it, candidate);
+    used.add(candidate);
+    report.push({
+      kind: "reassigned", path: `${label}[${i}].${field}`,
+      message: id ? `id「${id}」与前面重复，已重分配为「${candidate}」`
+        : `id 为空，已重分配为「${candidate}」`,
+    });
+  });
+}
+
+/**
+ * 归一化一份已清洗的 AppState（原地改，调用方传的都是新建对象）：
+ * - 照片 id/path 唯一（P2-01）：重复的保留第一张，其余剔除
+ *   （同 id 必同 path=同一文件，剔元数据不丢文件；不重分配，改 id 就对不上文件）
+ * - 业务数字 id 正整数唯一、字符串 id 唯一（P2-02）
+ * - 体重同日只留最后一条、围度同日逐字段合并后填的覆盖（P2-04）
+ */
+export function normalizeState(state: AppState, report: RepairEntry[]): AppState {
+  // 照片唯一
+  if (state.progressPhotos?.length) {
+    const seenId = new Set<number>();
+    const seenPath = new Set<string>();
+    state.progressPhotos = state.progressPhotos.filter((ph, i) => {
+      if (seenId.has(ph.id) || seenPath.has(ph.path)) {
+        report.push({
+          kind: "dropped", path: `progressPhotos[${i}]`,
+          message: `照片 id/path（${ph.path}）与前面重复，已剔除重复元数据`,
+        });
+        return false;
+      }
+      seenId.add(ph.id);
+      seenPath.add(ph.path);
+      return true;
+    });
+  }
+  // 体重同日：最后一条为准
+  {
+    const byDate = new Map<string, number>();
+    const out: WeighIn[] = [];
+    state.weighIns.forEach((w, i) => {
+      const at = byDate.get(w.date);
+      if (at === undefined) { byDate.set(w.date, out.length); out.push(w); return; }
+      report.push({
+        kind: "merged", path: `weighIns[${i}]`,
+        message: `${w.date} 有多条体重，只保留最后一条 ${w.weight}kg`,
+      });
+      out[at] = w;
+    });
+    state.weighIns = out;
+  }
+  // 围度同日：逐字段合并，后出现的字段覆盖先前的，没填的字段保留
+  if (state.measurements?.length) {
+    const byDate = new Map<string, Measurement>();
+    const out: Measurement[] = [];
+    state.measurements.forEach((m, i) => {
+      const prev = byDate.get(m.date);
+      if (!prev) { byDate.set(m.date, m); out.push(m); return; }
+      for (const k of ["waist", "arm", "chest", "thigh"] as const) {
+        if (m[k] !== undefined) prev[k] = m[k];
+      }
+      report.push({
+        kind: "merged", path: `measurements[${i}]`,
+        message: `${m.date} 有多条围度，已逐字段合并（后填的覆盖，没填的保留）`,
+      });
+    });
+    state.measurements = out;
+  }
+  fixNumericIds(state.sessions, "sessions", report);
+  fixNumericIds(state.weighIns, "weighIns", report);
+  fixNumericIds(state.food, "food", report);
+  if (state.measurements) fixNumericIds(state.measurements, "measurements", report);
+  if (state.coachMemories) fixNumericIds(state.coachMemories, "coachMemories", report);
+  fixStringIds(state.routines, "routines", "id", (r) => r.id, (r, id) => { r.id = id; }, report);
+  state.routines.forEach((r, i) => {
+    fixStringIds(r.exercises, `routines[${i}].exercises`, "exId",
+      (e) => e.exId, (e, id) => { e.exId = id; }, report);
+  });
+  if (state.customExercises) {
+    fixStringIds(state.customExercises, "customExercises", "id",
+      (e) => e.id, (e, id) => { e.id = id; }, report);
+  }
+  return state;
+}
+
 /**
  * 校验并清洗一份完整备份。坏数据返回明确错误，绝不产出半成品。
  * requireComplete（用户导入完整备份时必开）：核心账本字段缺任一即拒绝，
@@ -384,6 +607,18 @@ export function validateBackup(
 ): BackupValidation {
   try {
     const o = obj(input, "备份");
+    if (o.version !== undefined && typeof o.version !== "string") {
+      fail("version", "不是文字");
+    }
+    const version = backupVersionInfo(o);
+    const warnings: string[] = [];
+    if (version.newerThanApp) {
+      warnings.push(
+        `这份备份来自新版 v${version.version}（当前 v${APP_VERSION}），新版独有的字段导入时可能丢失`,
+      );
+    } else if (version.version !== null && !version.parseable) {
+      warnings.push(`备份版本「${version.version}」无法识别，将按当前格式导入`);
+    }
     if (opts?.requireComplete) {
       for (const k of ["settings", "routines", "weighIns", "sessions", "food"]) {
         if (!(k in o)) fail(k, "缺失，备份不完整（不是完整备份文件）");
@@ -417,7 +652,15 @@ export function validateBackup(
         : arr(o.coachMemories, "coachMemories").map((m, i) => cleanCoachMemory(m, i)),
       active: cleanActive(o.active),
     };
-    return { ok: true, state };
+    const repairs: RepairEntry[] = [];
+    normalizeState(state, repairs);
+    if (repairs.length || warnings.length) {
+      recordRepairReport([
+        ...warnings.map((w): RepairEntry => ({ kind: "warning", path: "version", message: w })),
+        ...repairs,
+      ]);
+    }
+    return { ok: true, state, repairs, warnings, version };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -489,88 +732,151 @@ export interface LooseLoadResult {
   droppedCount: number;
   /** 被 clamp/补默认修正的字段数 */
   fixedCount: number;
+  /** 逐条修复报告（剔除/修正/合并/重分配/版本提醒），UI 可直接展示 */
+  report: RepairEntry[];
 }
 
-export function loadLocalStateLoose(input: unknown): LooseLoadResult {
+export function loadLocalStateLoose(
+  input: unknown,
+  opts?: { recordReport?: boolean },
+): LooseLoadResult {
   if (!isObj(input)) {
-    return { ok: false, state: seedState(), droppedCount: 0, fixedCount: 0 };
+    return { ok: false, state: seedState(), droppedCount: 0, fixedCount: 0, report: [] };
   }
   const o = input;
   const base = seedState();
   let dropped = 0;
   let fixed = 0;
+  const report: RepairEntry[] = [];
+  const note = (kind: RepairEntry["kind"], path: string, message: string) => {
+    report.push({ kind, path, message });
+  };
 
-  const looseNum = (v: unknown, def: number, min: number, max: number): number => {
+  // 版本提醒：本地账本比当前 App 新（装回旧版）不拒绝，但要让用户知道
+  const version = backupVersionInfo(o);
+  if (version.newerThanApp) {
+    note("warning", "version",
+      `这份账本来自新版 v${version.version}（当前 v${APP_VERSION}），新版独有的字段可能已丢失`);
+  } else if (version.version !== null && !version.parseable) {
+    note("warning", "version", `账本版本「${version.version}」无法识别，已按当前格式读取`);
+  }
+
+  const looseNum = (
+    v: unknown, def: number, min: number, max: number, path: string,
+  ): number => {
+    if (v === undefined) return def; // 缺字段补默认不算修复
     const n = typeof v === "number" ? v : Number(v);
-    if (!Number.isFinite(n)) { fixed++; return def; }
+    if (!Number.isFinite(n)) {
+      fixed++;
+      note("fixed", path, `不是数字，已用默认值 ${def}`);
+      return def;
+    }
     const c = Math.min(max, Math.max(min, n));
-    if (c !== n) fixed++;
+    if (c !== n) {
+      fixed++;
+      note("fixed", path, `数值 ${n} 超出合理范围 ${min}–${max}，已修正为 ${c}`);
+    }
     return c;
   };
-  const looseInt = (v: unknown, def: number, min: number, max: number): number => {
-    const n = looseNum(v, def, min, max);
+  const looseInt = (
+    v: unknown, def: number, min: number, max: number, path: string,
+  ): number => {
+    const n = looseNum(v, def, min, max, path);
     const r = Math.round(n);
-    if (r !== n) fixed++;
+    if (r !== n) {
+      fixed++;
+      note("fixed", path, `不是整数，已取整为 ${r}`);
+    }
     return r;
   };
+  // 无效 id 留 NaN 哨兵，normalizeState 统一重分配并报告（P2-02）
   const looseId = (v: unknown, fallback: number): number => {
-    if (typeof v === "number" && Number.isFinite(v)) return v;
-    fixed++;
-    return fallback;
+    if (v === undefined) return fallback;
+    return typeof v === "number" && Number.isFinite(v) ? v : NaN;
   };
-  const looseName = (v: unknown, fallback: string): string => {
+  const looseName = (v: unknown, fallback: string, path: string): string => {
     if (typeof v === "string" && v.trim()) return v.trim();
-    fixed++;
+    if (v !== undefined) {
+      fixed++;
+      note("fixed", path, `名称为空/不是文字，已用「${fallback}」`);
+    }
     return fallback;
   };
-  function cleanEach<T>(list: unknown, fn: (v: unknown, i: number) => T | null): T[] {
+  function cleanEach<T>(
+    label: string, list: unknown, fn: (v: unknown, i: number, path: string) => T | null,
+  ): T[] {
     if (!Array.isArray(list)) {
-      if (list !== undefined) fixed++;
+      if (list !== undefined) {
+        fixed++;
+        note("fixed", label, "不是数组，已按空列表处理");
+      }
       return [];
     }
     const out: T[] = [];
     list.forEach((item, i) => {
+      const path = `${label}[${i}]`;
       try {
-        const v = fn(item, i);
-        if (v === null) dropped++;
-        else out.push(v);
-      } catch { dropped++; }
+        const v = fn(item, i, path);
+        if (v === null) {
+          dropped++;
+          note("dropped", path, "记录损坏（日期/结构不对），已剔除这一条");
+        } else out.push(v);
+      } catch (e) {
+        dropped++;
+        note("dropped", path,
+          `记录损坏，已剔除这一条${e instanceof Error ? `（${e.message}）` : ""}`);
+      }
     });
     return out;
   }
 
   // settings 逐字段恢复，单个坏字段不拖垮其余
   const rawS = isObj(o.settings) ? o.settings : {};
-  if (o.settings !== undefined && !isObj(o.settings)) fixed++;
+  if (o.settings !== undefined && !isObj(o.settings)) {
+    fixed++;
+    note("fixed", "settings", "不是对象，已用默认设置");
+  }
+  if (rawS.goal !== undefined
+    && rawS.goal !== "gain" && rawS.goal !== "lose" && rawS.goal !== "maintain") {
+    fixed++;
+    note("fixed", "settings.goal", "目标类型不对，已忽略（按目标体重推断）");
+  }
+  if (rawS.planMode !== undefined && rawS.planMode !== "rotation" && rawS.planMode !== "weekday") {
+    fixed++;
+    note("fixed", "settings.planMode", "计划模式不对，已忽略（按星期模式）");
+  }
   const settings: Settings = {
     ...(rawS.goal === "gain" || rawS.goal === "lose" || rawS.goal === "maintain"
       ? { goal: rawS.goal } : {}),
     ...(rawS.planMode === "rotation" || rawS.planMode === "weekday"
       ? { planMode: rawS.planMode } : {}),
-    heightCm: looseNum(rawS.heightCm, base.settings.heightCm, STATE_LIMITS.heightCm.min, STATE_LIMITS.heightCm.max),
-    targetWeight: looseNum(rawS.targetWeight, 0, 0, 300),
-    proteinTarget: looseNum(rawS.proteinTarget, 0, 0, 500),
-    kcalTarget: looseInt(rawS.kcalTarget, 0, 0, 10000),
-    restSec: looseInt(rawS.restSec, base.settings.restSec, 1, 1800),
+    heightCm: looseNum(rawS.heightCm, base.settings.heightCm, STATE_LIMITS.heightCm.min, STATE_LIMITS.heightCm.max, "settings.heightCm"),
+    targetWeight: looseNum(rawS.targetWeight, 0, 0, 300, "settings.targetWeight"),
+    proteinTarget: looseNum(rawS.proteinTarget, 0, 0, 500, "settings.proteinTarget"),
+    kcalTarget: looseInt(rawS.kcalTarget, 0, 0, 10000, "settings.kcalTarget"),
+    restSec: looseInt(rawS.restSec, base.settings.restSec, 1, 1800, "settings.restSec"),
   };
 
-  const looseExercise = (v: unknown): ExerciseDef | null => {
+  const looseExercise = (v: unknown, path: string): ExerciseDef | null => {
     if (!isObj(v) || typeof v.name !== "string" || !v.name.trim()) return null;
     const name = v.name.trim();
-    const reps = looseInt(v.reps, 8, 1, 999);
-    const repsMin = looseInt(v.repsMin, Math.max(1, reps - 2), 1, 999);
-    const repsMax = looseInt(v.repsMax, reps + 2, 1, 999);
-    if (repsMin > repsMax) fixed++;
+    const reps = looseInt(v.reps, 8, 1, 999, `${path}.reps`);
+    const repsMin = looseInt(v.repsMin, Math.max(1, reps - 2), 1, 999, `${path}.repsMin`);
+    const repsMax = looseInt(v.repsMax, reps + 2, 1, 999, `${path}.repsMax`);
+    if (repsMin > repsMax) {
+      fixed++;
+      note("fixed", path, `次数下限 ${repsMin} 大于上限 ${repsMax}，已互换`);
+    }
     const ex: ExerciseDef = {
       exId: typeof v.exId === "string" && v.exId ? v.exId
         : typeof v.exId === "number" ? String(v.exId) : `imp-${name}`,
       name,
-      sets: looseInt(v.sets, 3, 1, 50),
+      sets: looseInt(v.sets, 3, 1, 50, `${path}.sets`),
       reps,
       repsMin: Math.min(repsMin, repsMax),
       repsMax: Math.max(repsMin, repsMax),
-      inc: looseNum(v.inc, 2.5, 0, 50),
-      startWeight: looseNum(v.startWeight, 20, 0, 9999),
+      inc: looseNum(v.inc, 2.5, 0, 50, `${path}.inc`),
+      startWeight: looseNum(v.startWeight, 20, 0, 9999, `${path}.startWeight`),
       note: typeof v.note === "string" ? v.note : "",
       ...(typeof v.muscle === "string" && v.muscle.trim() ? { muscle: v.muscle.trim() } : {}),
       ...(typeof v.equipment === "string" ? { equipment: v.equipment } : {}),
@@ -579,40 +885,44 @@ export function loadLocalStateLoose(input: unknown): LooseLoadResult {
     return ex;
   };
 
-  const routines = cleanEach(o.routines, (r, i): Routine | null => {
+  const routines = cleanEach("routines", o.routines, (r, i, path): Routine | null => {
     if (!isObj(r)) return null;
-    const exercises = cleanEach(r.exercises, (e) => looseExercise(e));
+    const exercises = cleanEach(`${path}.exercises`, r.exercises,
+      (e, _j, ePath) => looseExercise(e, ePath));
     return {
       id: typeof r.id === "string" && r.id ? r.id
         : typeof r.id === "number" ? String(r.id) : `routine-${i + 1}`,
-      name: looseName(r.name, `训练日 ${i + 1}`),
-      weekday: looseInt(r.weekday, 1, 1, 7),
+      name: looseName(r.name, `训练日 ${i + 1}`, `${path}.name`),
+      weekday: looseInt(r.weekday, 1, 1, 7, `${path}.weekday`),
       letter: typeof r.letter === "string" && r.letter
         ? r.letter : String.fromCharCode(65 + (i % 26)),
       exercises: sanitizeSupersets(exercises),
     };
   });
 
-  const looseSet = (v: unknown): SetEntry | null => {
+  const looseSet = (v: unknown, path: string): SetEntry | null => {
     if (!isObj(v)) return null;
     let pr: PR | null = null;
     if (isObj(v.pr) && typeof v.pr.type === "string" && v.pr.type.trim()
       && (typeof v.pr.value === "string" || typeof v.pr.value === "number")) {
       pr = { type: v.pr.type.trim(), value: String(v.pr.value) };
-    } else if (v.pr !== undefined && v.pr !== null) fixed++;
+    } else if (v.pr !== undefined && v.pr !== null) {
+      fixed++;
+      note("fixed", `${path}.pr`, "纪录标记损坏，已清除");
+    }
     return {
-      weight: looseNum(v.weight, 0, 0, 9999),
-      reps: looseInt(v.reps, 0, 0, 999),
-      rir: looseInt(v.rir, 3, 0, 10),
+      weight: looseNum(v.weight, 0, 0, 9999, `${path}.weight`),
+      reps: looseInt(v.reps, 0, 0, 999, `${path}.reps`),
+      rir: looseInt(v.rir, 3, 0, 10, `${path}.rir`),
       warmup: v.warmup === true,
       done: v.done === true,
       pr,
       ...(v.painLevel !== undefined
-        ? { painLevel: looseInt(v.painLevel, 0, 0, 10) } : {}),
+        ? { painLevel: looseInt(v.painLevel, 0, 0, 10, `${path}.painLevel`) } : {}),
     };
   };
 
-  const looseEntry = (v: unknown): SessionEntry | null => {
+  const looseEntry = (v: unknown, path: string): SessionEntry | null => {
     if (!isObj(v) || typeof v.name !== "string" || !v.name.trim()) return null;
     if (!Array.isArray(v.sets)) return null;
     const name = v.name.trim();
@@ -620,50 +930,58 @@ export function loadLocalStateLoose(input: unknown): LooseLoadResult {
       exId: typeof v.exId === "string" && v.exId ? v.exId
         : typeof v.exId === "number" ? String(v.exId) : `imp-${name}`,
       name,
-      sets: cleanEach(v.sets, (s) => looseSet(s)),
+      sets: cleanEach(`${path}.sets`, v.sets, (s, _j, sPath) => looseSet(s, sPath)),
       ...(v.supersetWith === true ? { supersetWith: true } : {}),
       ...(typeof v.muscle === "string" && v.muscle.trim() ? { muscle: v.muscle.trim() } : {}),
       ...(typeof v.note === "string" ? { note: v.note } : {}),
     };
   };
 
-  const sessions = cleanEach(o.sessions, (s, i): Session | null => {
+  const sessions = cleanEach("sessions", o.sessions, (s, i, path): Session | null => {
     if (!isObj(s) || !isValidDateStr(s.date) || !Array.isArray(s.entries)) return null;
     return {
       id: looseId(s.id, i + 1),
       date: s.date,
-      name: looseName(s.name, "训练"),
+      name: looseName(s.name, "训练", `${path}.name`),
       routineId: typeof s.routineId === "string" ? s.routineId : "",
-      entries: cleanEach(s.entries, (e) => looseEntry(e)),
+      entries: cleanEach(`${path}.entries`, s.entries,
+        (e, _j, ePath) => looseEntry(e, ePath)),
     };
   });
 
-  const weighIns = cleanEach(o.weighIns, (w, i): WeighIn | null => {
+  const weighIns = cleanEach("weighIns", o.weighIns, (w, i, path): WeighIn | null => {
     if (!isObj(w) || !isValidDateStr(w.date)) return null;
     if (typeof w.weight !== "number" || !Number.isFinite(w.weight)) return null;
-    return { id: looseId(w.id, i + 1), date: w.date, weight: looseNum(w.weight, 60, 1, 500) };
+    return {
+      id: looseId(w.id, i + 1), date: w.date,
+      weight: looseNum(w.weight, 60, 1, 500, `${path}.weight`),
+    };
   });
 
-  const food = cleanEach(o.food, (f, i): FoodEntry | null => {
+  const food = cleanEach("food", o.food, (f, i, path): FoodEntry | null => {
     if (!isObj(f) || !isValidDateStr(f.date)) return null;
     return {
       id: looseId(f.id, i + 1),
       date: f.date,
-      name: looseName(f.name, "一餐"),
-      protein: looseNum(f.protein, 0, STATE_LIMITS.mealProtein.min, STATE_LIMITS.mealProtein.max),
-      ...(f.kcal !== undefined ? { kcal: looseInt(f.kcal, 0, 0, 10000) } : {}),
+      name: looseName(f.name, "一餐", `${path}.name`),
+      protein: looseNum(f.protein, 0, STATE_LIMITS.mealProtein.min, STATE_LIMITS.mealProtein.max, `${path}.protein`),
+      ...(f.kcal !== undefined ? { kcal: looseInt(f.kcal, 0, 0, 10000, `${path}.kcal`) } : {}),
     };
   });
 
-  const measurements = cleanEach(o.measurements, (m, i): Measurement | null => {
+  const measurements = cleanEach("measurements", o.measurements, (m, i, path): Measurement | null => {
     if (!isObj(m) || !isValidDateStr(m.date)) return null;
     const item: Measurement = { id: looseId(m.id, i + 1), date: m.date };
     for (const k of ["waist", "arm", "chest", "thigh"] as const) {
       if (m[k] === undefined) continue;
       const n = typeof m[k] === "number" ? m[k] : Number(m[k]);
       // 0/负数视为没填该项，剔字段不剔整条；过大 clamp
-      if (!Number.isFinite(n) || n <= 0) { fixed++; continue; }
-      item[k] = looseNum(n, 0, 1, 300);
+      if (!Number.isFinite(n) || n <= 0) {
+        fixed++;
+        note("fixed", `${path}.${k}`, "围度数值无效，已忽略这一项");
+        continue;
+      }
+      item[k] = looseNum(n, 0, 1, 300, `${path}.${k}`);
     }
     return item;
   });
@@ -674,11 +992,11 @@ export function loadLocalStateLoose(input: unknown): LooseLoadResult {
     const a = o.active;
     if (isObj(a) && isValidDateStr(a.date) && Array.isArray(a.entries)
       && typeof a.startedAt === "number" && Number.isFinite(a.startedAt) && a.startedAt > 0) {
-      const entries = cleanEach(a.entries, (e): ActiveEntry | null => {
-        const entry = looseEntry(e);
+      const entries = cleanEach("active.entries", a.entries, (e, _j, path): ActiveEntry | null => {
+        const entry = looseEntry(e, path);
         if (!entry || !isObj(e)) return null;
-        const repsMin = looseInt(e.repsMin, 6, 1, 999);
-        const repsMax = looseInt(e.repsMax, 10, 1, 999);
+        const repsMin = looseInt(e.repsMin, 6, 1, 999, `${path}.repsMin`);
+        const repsMax = looseInt(e.repsMax, 10, 1, 999, `${path}.repsMax`);
         const sug = isObj(e.suggestion) ? e.suggestion : {};
         const kind = (SUGGESTION_KINDS as readonly unknown[]).includes(sug.kind)
           ? (sug.kind as Suggestion["kind"]) : "hold";
@@ -687,10 +1005,10 @@ export function loadLocalStateLoose(input: unknown): LooseLoadResult {
           note: typeof e.note === "string" ? e.note : "",
           repsMin: Math.min(repsMin, repsMax),
           repsMax: Math.max(repsMin, repsMax),
-          inc: looseNum(e.inc, 2.5, 0, 50),
+          inc: looseNum(e.inc, 2.5, 0, 50, `${path}.inc`),
           suggestion: {
-            weight: looseNum(sug.weight, entry.sets[0]?.weight ?? 0, 0, 9999),
-            reps: looseInt(sug.reps, entry.sets[0]?.reps ?? 8, 0, 999),
+            weight: looseNum(sug.weight, entry.sets[0]?.weight ?? 0, 0, 9999, `${path}.suggestion.weight`),
+            reps: looseInt(sug.reps, entry.sets[0]?.reps ?? 8, 0, 999, `${path}.suggestion.reps`),
             kind,
             reason: typeof sug.reason === "string" ? sug.reason : "",
           },
@@ -699,13 +1017,19 @@ export function loadLocalStateLoose(input: unknown): LooseLoadResult {
       if (entries.length) {
         active = {
           routineId: typeof a.routineId === "string" ? a.routineId : "",
-          name: looseName(a.name, "训练"),
+          name: looseName(a.name, "训练", "active.name"),
           date: a.date,
           startedAt: a.startedAt,
           entries: sanitizeSupersets(entries),
         };
-      } else { dropped++; fixed++; }
-    } else { dropped++; fixed++; }
+      } else {
+        dropped++; fixed++;
+        note("dropped", "active", "进行中训练没有可用动作，已清除（历史记录没动）");
+      }
+    } else {
+      dropped++; fixed++;
+      note("dropped", "active", "进行中训练数据不完整，已清除（历史记录没动）");
+    }
   }
 
   const state: AppState = {
@@ -715,24 +1039,26 @@ export function loadLocalStateLoose(input: unknown): LooseLoadResult {
     weighIns,
     sessions,
     food,
-    progressPhotos: cleanEach(o.progressPhotos, (ph, i) => {
-      try { return cleanProgressPhoto(ph, i); } catch { return null; }
-    }),
-    customExercises: cleanEach(o.customExercises, (e, i) => {
-      try { return cleanCustomExercise(e, i); } catch { return null; }
-    }),
+    progressPhotos: cleanEach("progressPhotos", o.progressPhotos,
+      (ph, i) => cleanProgressPhoto(ph, i)),
+    customExercises: cleanEach("customExercises", o.customExercises,
+      (e, i) => cleanCustomExercise(e, i)),
     measurements,
-    coachMemories: cleanEach(o.coachMemories, (m, i) => {
-      try { return cleanCoachMemory(m, i); } catch { return null; }
-    }),
+    coachMemories: cleanEach("coachMemories", o.coachMemories,
+      (m, i) => cleanCoachMemory(m, i)),
     active,
   };
-  return { ok: true, state, droppedCount: dropped, fixedCount: fixed };
+  // id 唯一/正整数、照片唯一、同日合并；改动计入 fixed 触发落盘回写
+  const beforeNormalize = report.length;
+  normalizeState(state, report);
+  fixed += report.length - beforeNormalize;
+  if (opts?.recordReport !== false && report.length) recordRepairReport(report);
+  return { ok: true, state, droppedCount: dropped, fixedCount: fixed, report };
 }
 
 /** 写入落盘前清洗：任何 UI 入口写出的越界值都在这里收敛，保证重启读得回。 */
 export function sanitizeStateForWrite(state: AppState): AppState {
-  return loadLocalStateLoose(state).state;
+  return loadLocalStateLoose(state, { recordReport: false }).state;
 }
 
 /**
@@ -742,6 +1068,6 @@ export function sanitizeStateForWrite(state: AppState): AppState {
  */
 export function sanitizeRoutines(routines: unknown): Routine[] | null {
   if (!Array.isArray(routines)) return null;
-  const loose = loadLocalStateLoose({ routines });
+  const loose = loadLocalStateLoose({ routines }, { recordReport: false });
   return loose.ok ? loose.state.routines : null;
 }

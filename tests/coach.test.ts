@@ -46,12 +46,12 @@ describe("教练：卡住场景", () => {
       session("2027-01-04", "0043", "杠铃深蹲", [set(30, 6), set(30, 5), set(30, 5)]),
       session("2026-12-30", "0043", "杠铃深蹲", [set(30, 6), set(30, 6), set(30, 5)]),
     ];
-    const diag = diagnoseExercises(state).find((d) => d.name === "杠铃深蹲");
+    const diag = diagnoseExercises(state, NOW).find((d) => d.name === "杠铃深蹲");
     expect(diag?.kind).toBe("stuck");
     expect(diag?.label).toBe("卡住了");
     expect(diag?.reason).toContain("降重");
     // 卡住的排在诊断列表最前
-    expect(diagnoseExercises(state)[0].kind).toBe("stuck");
+    expect(diagnoseExercises(state, NOW)[0].kind).toBe("stuck");
     const report = coachReport(state, NOW);
     expect(report.advice.join("")).toContain("减载");
   });
@@ -74,7 +74,7 @@ describe("教练：达标场景", () => {
       { id: 2, date: "2026-12-31", weight: 55.4 },
       { id: 3, date: "2027-01-05", weight: 55.8 },
     ];
-    const diag = diagnoseExercises(state).find((d) => d.name === "杠铃深蹲");
+    const diag = diagnoseExercises(state, NOW).find((d) => d.name === "杠铃深蹲");
     expect(diag?.kind).toBe("add");
     expect(diag?.label).toBe("可加重");
 

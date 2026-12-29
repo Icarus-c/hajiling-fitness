@@ -309,6 +309,58 @@ if "android.app.shortcuts" not in _mtext:
         '            </intent-filter>\n'
     )
     _mtext = _mtext.replace("</activity>", _shortcut_meta + "        </activity>", 1)
+# 备份关闭：账本只存本机、AI Key 密文绑本机 Keystore（换机也解不开），
+# 系统云备份/换机直传/adb backup 都不许带走应用数据，用户靠导出 JSON
+# 自行迁移。allowBackup=false 管 Android 11- 与 adb；12+ 再用
+# dataExtractionRules 把 cloud-backup 与 device-transfer 全域排除；
+# fullBackupContent=false 兜底旧版 Auto Backup 规则。幂等：已有属性
+# 原地改值，缺失才插入；tools:replace 防库 Manifest 同属性冲突合并失败。
+_xml_dir_backup = _res / "xml"
+_xml_dir_backup.mkdir(parents=True, exist_ok=True)
+(_xml_dir_backup / "data_extraction_rules.xml").write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<data-extraction-rules>\n'
+    '    <cloud-backup>\n'
+    '        <exclude domain="root" path="." />\n'
+    '        <exclude domain="file" path="." />\n'
+    '        <exclude domain="database" path="." />\n'
+    '        <exclude domain="sharedpref" path="." />\n'
+    '        <exclude domain="external" path="." />\n'
+    '    </cloud-backup>\n'
+    '    <device-transfer>\n'
+    '        <exclude domain="root" path="." />\n'
+    '        <exclude domain="file" path="." />\n'
+    '        <exclude domain="database" path="." />\n'
+    '        <exclude domain="sharedpref" path="." />\n'
+    '        <exclude domain="external" path="." />\n'
+    '    </device-transfer>\n'
+    '</data-extraction-rules>\n')
+if "xmlns:tools=" not in _mtext:
+    _mtext = re.sub(
+        r"(<manifest\b[^>]*?)(\s*>)",
+        r'\1\n    xmlns:tools="http://schemas.android.com/tools"\2',
+        _mtext, count=1)
+_app_match = re.search(r"<application\b[^>]*>", _mtext)
+if _app_match is not None:
+    _app_tag = _app_match.group(0)
+    for _attr, _value in (
+        ("android:allowBackup", "false"),
+        ("android:dataExtractionRules", "@xml/data_extraction_rules"),
+        ("android:fullBackupContent", "false"),
+        ("tools:replace",
+         "android:allowBackup,android:dataExtractionRules,"
+         "android:fullBackupContent"),
+    ):
+        if f'{_attr}="' in _app_tag:
+            _app_tag = re.sub(
+                rf'{re.escape(_attr)}="[^"]*"',
+                f'{_attr}="{_value}"', _app_tag, count=1)
+        elif _app_tag.endswith("/>"):
+            _app_tag = _app_tag[:-2].rstrip() + f'\n        {_attr}="{_value}" />'
+        else:
+            _app_tag = _app_tag[:-1].rstrip() + f'\n        {_attr}="{_value}">'
+    _mtext = _mtext[:_app_match.start()] + _app_tag + _mtext[_app_match.end():]
+print("backup disabled: allowBackup=false + data_extraction_rules exclude all")
 if _mtext != _morig:
     _manifest.write_text(_mtext)
 

@@ -21,10 +21,10 @@ export interface DownloadStatus {
 }
 
 interface UpdateDownloadPlugin {
-  startDownload(options: { url: string; fileName: string }): Promise<{ id: number }>;
+  startDownload(options: { url: string; fileName: string; sha256?: string }): Promise<{ id: number }>;
   getStatus(options: { id: number }): Promise<DownloadStatus>;
   cancelDownload(options: { id: number }): Promise<{ ok: boolean }>;
-  install(options: { id: number }): Promise<{ needsPermission: boolean }>;
+  install(options: { id: number; sha256?: string }): Promise<{ needsPermission: boolean }>;
   addListener(
     event: "downloadComplete",
     cb: (data: { id: number }) => void,
@@ -98,6 +98,7 @@ export async function startUpdateDownload(
   const { id } = await UpdateDownload.startDownload({
     url,
     fileName: `ershijin-v${info.version}.apk`,
+    ...(info.sha256 ? { sha256: info.sha256 } : {}),
   });
   savePendingDownload({ id, info });
   return id;
@@ -114,9 +115,9 @@ export async function cancelUpdateDownload(id: number): Promise<void> {
 
 /** 拉起安装器；needsPermission=true 表示已跳系统设置让用户授权未知来源。 */
 export async function installDownloadedUpdate(
-  id: number,
+  id: number, sha256?: string,
 ): Promise<{ needsPermission: boolean }> {
-  return UpdateDownload.install({ id });
+  return UpdateDownload.install({ id, ...(sha256 ? { sha256 } : {}) });
 }
 
 /** 订阅下载完成广播（App 层常驻，弹层关了也能收到）。返回取消订阅函数。 */

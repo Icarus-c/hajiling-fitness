@@ -18,7 +18,7 @@ const BAD = 0xe23b2e;
 /**
  * 3D 动作演示（TalktoFit Web 播放器 + three，懒加载 chunk，
  * 点开详情里的「3D 演示」才加载）。常规动作内置离线可看，
- * 其余首次下载后缓存。拖动旋转、双指缩放看细节（仅画布内，
+ * 其余首次下载后缓存。拖动旋转、双指缩放+滑动平移看细节（仅画布内，
  * 页面缩放仍关）；正误语义色（用户明确要求，
  * 仅此功能例外）：正确姿势绿色、错误姿势红色，模型标记与
  * 姿势按钮同步，可切错误姿势对照。全屏是一整层浮在详情页上：模型满屏为底，
@@ -73,26 +73,52 @@ export function Exercise3D({ entry, name, onClose }: {
     };
   }, [full, closeFull]);
 
+  // 播放器只建一次：切男女/换动作只重新 load，不销毁重建。
+  // 旧写法每次切模型都 dispose（forceContextLoss）后在同一 canvas
+  // 上新建 WebGLRenderer，已丢失的上下文无法复用，three 抛
+  // "Error creating WebGL context"，被错误边界接成崩溃页（真机：
+  // 点「女」即崩）。player.load 本就支持换 clip（中断旧请求、
+  // 按性别缓存皮肤），复用同一播放器即可。
+  const clipPathRef = useRef("");
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return undefined;
+    let player: ExercisePlayer;
+    try {
+      player = new ExercisePlayer(canvas, {
+        loadBytes: (path, signal) =>
+          loadExercise3DAsset(path, signal, (src, p) => {
+            if (p === clipPathRef.current) setSource(src);
+          }),
+        accent: GOOD,
+        background: null,
+      });
+    } catch (e: unknown) {
+      setStatus("error");
+      setError(e instanceof Error ? e.message : "3D 模型没加载出来，点重试。");
+      return undefined;
+    }
+    playerRef.current = player;
+    return () => {
+      player.dispose();
+      if (playerRef.current === player) playerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) return undefined;
     let cancelled = false;
+    clipPathRef.current = `clips/${entry.id}-${sex}.bin`;
     setStatus("loading");
     setError("");
+    setSource(null);
     setMistake(null);
     setWrong(true);
     setPlaying(true);
-    const player = new ExercisePlayer(canvas, {
-      loadBytes: (path, signal) =>
-        loadExercise3DAsset(path, signal, (src, p) => {
-          if (p === `clips/${entry.id}-${sex}.bin`) setSource(src);
-        }),
-      accent: GOOD,
-      background: null,
-    });
-    playerRef.current = player;
     player.speed = speed;
     player.setFramingScale(full ? 0.68 : 1);
+    player.setColors(GOOD, null);
     player.load(entry.id, sex, entry.shares)
       .then((ok) => {
         if (cancelled) return;
@@ -107,12 +133,8 @@ export function Exercise3D({ entry, name, onClose }: {
         setStatus("error");
         setError(e instanceof Error ? e.message : "3D 模型没加载出来，点重试。");
       });
-    return () => {
-      cancelled = true;
-      player.dispose();
-      if (playerRef.current === player) playerRef.current = null;
-    };
-    // speed 只在创建时带入，之后由按钮直接改 player.speed
+    return () => { cancelled = true; };
+    // speed/full 只在 load 时带入，之后由按钮/effect 直接改 player
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry, sex, nonce]);
 

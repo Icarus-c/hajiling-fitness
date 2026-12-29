@@ -16,7 +16,7 @@ import { sharePng, speak } from "../native/voice";
 import { SmartAddCard } from "../components/SmartAdd";
 import { loadPrefs, updatePrefs } from "../core/prefs";
 import { useApp } from "../store";
-import { recomputeSetPR } from "../core/workoutMachine";
+import { recomputeAllPRs } from "../core/logic";
 
 /**
  * 手账工具（P2 附录页）：智能添加/自定义动作/计划编辑/围度/
@@ -236,10 +236,16 @@ function MeasurementCard() {
       entry[k] = Math.round(v * 10) / 10;
     }
     if (Object.keys(entry).length <= 2) { toast("至少填一项围度"); return; }
+    // 同日补记逐字段合并（P1-03）：只覆盖这次填的项，先前填的其它围度不丢、id 不变
+    const existing = (state.measurements ?? []).find((m) => m.date === date);
     updateState((draft) => {
-      draft.measurements = [...(draft.measurements ?? []).filter((m) => m.date !== date), entry];
+      const prev = (draft.measurements ?? []).find((m) => m.date === date);
+      const merged = { ...prev, ...entry, id: prev?.id ?? entry.id, date };
+      draft.measurements = prev
+        ? (draft.measurements ?? []).map((m) => (m.date === date ? merged : m))
+        : [...(draft.measurements ?? []), merged];
     });
-    toast("围度记上了");
+    toast(existing ? "同日围度已合并补记（没填的项保留原值）" : "围度记上了");
   };
   const max = Math.max(1, ...trend.map((p) => p.value));
   const min = Math.min(...trend.map((p) => p.value), max);
@@ -337,12 +343,15 @@ function HistoryCard() {
                 updateState((draft) => {
                   const s = draft.sessions.find((x) => x.id === session.id);
                   if (s) s.date = e.target.value;
+                  // 改日期会改变全账先后，PR 整账重算
+                  recomputeAllPRs(draft.sessions);
                 });
               }} />
             <button className="btn small ghost" onClick={() => {
               if (!window.confirm(`删掉 ${session.date} 这场训练？`)) return;
               updateState((draft) => {
                 draft.sessions = draft.sessions.filter((x) => x.id !== session.id);
+                recomputeAllPRs(draft.sessions);
               });
               setSessionId(null);
               toast("已删除这场训练");
@@ -359,6 +368,7 @@ function HistoryCard() {
                   updateState((draft) => {
                     const s = draft.sessions.find((x) => x.id === session.id);
                     if (s) s.entries = s.entries.filter((_, j) => j !== ei);
+                    recomputeAllPRs(draft.sessions);
                   });
                   toast(`已删「${entry.name}」`);
                 }}>删动作</button>
@@ -371,8 +381,8 @@ function HistoryCard() {
                       if (s) {
                         const st = s.entries[ei].sets[si];
                         st.weight = Math.min(9999, Math.max(0, num(e.target.value)));
-                        st.pr = recomputeSetPR(s.entries[ei], st,
-                          draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
+                        // 改早场会影响之后所有场的 PR，整账重算（含同日先练那场）
+                        recomputeAllPRs(draft.sessions);
                       }
                     })} /></label>
                   <label>次数<input type="number" value={set.reps} min={0} max={999}
@@ -381,8 +391,7 @@ function HistoryCard() {
                       if (s) {
                         const st = s.entries[ei].sets[si];
                         st.reps = clampInt(num(e.target.value), 0, 999, 0);
-                        st.pr = recomputeSetPR(s.entries[ei], st,
-                          draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
+                        recomputeAllPRs(draft.sessions);
                       }
                     })} /></label>
                   <label>打卡<select value={set.done ? "1" : "0"}
@@ -391,8 +400,7 @@ function HistoryCard() {
                       if (s) {
                         const st = s.entries[ei].sets[si];
                         st.done = e.target.value === "1";
-                        st.pr = recomputeSetPR(s.entries[ei], st,
-                          draft.sessions.filter((x) => x.id !== session.id && x.date < s.date));
+                        recomputeAllPRs(draft.sessions);
                       }
                     })}>
                     <option value="1">已打卡</option><option value="0">未打卡</option>
@@ -406,6 +414,7 @@ function HistoryCard() {
                     updateState((draft) => {
                       const s = draft.sessions.find((x) => x.id === session.id);
                       if (s) s.entries[ei].sets = s.entries[ei].sets.filter((_, j) => j !== si);
+                      recomputeAllPRs(draft.sessions);
                     });
                   }}>删组</button>
                 </div>

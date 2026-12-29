@@ -31,7 +31,7 @@ src/
     exercise3d.ts  TalktoFit 3D 映射（113 全覆盖，93 精确/20 近似明示）+
                    内置常规 16 清单；talktofit-manifest.json 内置资产哈希清单
   player3d/        TalktoFit Web 播放器 vendored（MIT，锁定 commit；注入式
-                   加载/无绿/DPR 封顶/只旋转），three 懒加载 chunk
+                   加载/DPR 封顶/旋转+双指缩放平移/正误绿红），three 懒加载 chunk
     muscle.ts      肌肉量周统计（动作→肌群映射）
     superset.ts    超级组绑定清洗与打卡后决策
     stats.ts       数据分析（容量/1RM/热力图/PR）

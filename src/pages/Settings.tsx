@@ -23,6 +23,7 @@ import { useApp } from "../store";
 import {
   clearCorruptBackup, hasCorruptBackup, rawStoredState,
 } from "../data/repository";
+import { formatRepairReport, getLastRepairReport } from "../core/backup";
 import { exportTextFile } from "../native/exportFile";
 import { hideIsland, testIslandNotification } from "../native/island";
 import { listenOnce, speakNative, voiceStatus } from "../native/voice";
@@ -333,7 +334,7 @@ function ProviderConfig({
       </StackRow>
       <LinkRow
         label={testing ? "测试中…" : "测试连接"}
-        sub="发一个最小请求验证 Key 和模型"
+        sub="发一个最小请求（只含「回复：好」和 Key 鉴权头，不带你的训练饮食数据）验证 Key 和模型"
         onClick={async () => {
           if (testing) return;
           if (provider === "custom" && !baseUrl.trim()) { toast("先填接口地址"); return; }
@@ -555,6 +556,7 @@ export function SettingsPage() {
     () => importSnapshotInfo()?.savedAt ?? null,
   );
   const [corrupt, setCorrupt] = useState<boolean>(() => hasCorruptBackup());
+  const [repairReport] = useState<string[]>(() => formatRepairReport(getLastRepairReport()));
   const s = state.settings;
   const latestSession = state.sessions
     .slice()
@@ -656,7 +658,7 @@ export function SettingsPage() {
             onChange={(v) => patch({ earbudVoice: v })}
           />
         </Row>
-        <Row label="语音 AI 兜底" sub="本地没听懂时用已配 AI（餐食/教练任一）解析这句话，确认后才执行">
+        <Row label="语音 AI 兜底" sub="本地没听懂时，把这句话的识别文本和本场动作名发给已配 AI（餐食/教练任一）解析，不发录音和训练记录；确认后才执行">
           <Toggle
             label="语音 AI 兜底"
             on={prefs.voiceAiFallback}
@@ -866,6 +868,13 @@ export function SettingsPage() {
             />
           </>
         )}
+        {repairReport.length > 0 && (
+          <LinkRow
+            label="自动修复报告"
+            sub={`最近一次打开/导入时自动修复 ${repairReport.length} 处，点开看逐条明细`}
+            onClick={() => window.alert(repairReport.join("\n"))}
+          />
+        )}
         {backupReminder(state, prefs, todayStr()).show && (
           <LinkRow
             label="备份提醒延后 7 天"
@@ -948,7 +957,7 @@ export function SettingsPage() {
 
       <Section no="六" name="AI 配置" seal="智">
         <div className="aiblock-head">记一餐 · 拍照识别</div>
-        <StackRow label="记一餐方式" sub="拍照识别走下面这套配置，结果可改再保存">
+        <StackRow label="记一餐方式" sub="拍照识别走下面这套配置：点记一餐时选的那张照片（压缩后）会发给所选服务商估算蛋白质/热量，Key 只作鉴权头；不发训练记录和历史饮食，结果可改再保存">
           <Seg2
             label="记一餐方式"
             options={["手填", "拍照识别"]}
@@ -961,7 +970,7 @@ export function SettingsPage() {
         )}
 
         <div className="aiblock-head">教练</div>
-        <StackRow label="教练模式" sub="离线规则本地算，不联网；AI 教练用下面这套配置，会把训练饮食摘要发给所选服务商">
+        <StackRow label="教练模式" sub="离线规则本地算，不联网；AI 教练用下面这套配置，点生成时把摘要发给所选服务商：身高、当前/目标体重、热量与蛋白质目标、近4周/本周围训练次数、各动作最近表现与下次上限、疼痛/卡住动作、近7天蛋白质日均、体重周均和离线建议；不发逐组原始记录、餐名明细和照片，Key 只作鉴权头">
           <Seg2
             label="教练模式"
             options={["离线规则", "AI 教练"]}

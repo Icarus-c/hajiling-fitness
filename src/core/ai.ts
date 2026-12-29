@@ -25,6 +25,11 @@ export function customEndpointError(baseUrl: string): string | null {
     return "自定义接口地址格式不对，要填完整地址，如 https://api.example.com/v1";
   }
   if (url.username || url.password) return "接口地址里别带账号密码，Key 填在下面 Key 框里";
+  // query/hash 里常被塞 token，且拼 /chat/completions 时会拼到 ? 后面变成
+  // 坏地址：一律拒绝，让用户填干净的 base 地址（Key 走 Key 框的 Bearer 头）。
+  if (url.search || url.hash) {
+    return "接口地址别带 ?参数 或 #锚点，只填到 /v1 这样的干净地址，Key 填在下面 Key 框里";
+  }
   const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1"
     || url.hostname === "[::1]" || url.hostname === "::1";
   if (url.protocol === "https:") return null;
@@ -33,7 +38,9 @@ export function customEndpointError(baseUrl: string): string | null {
 }
 
 export function normalizeCustomEndpoint(baseUrl: string): string {
-  const u = baseUrl.trim().replace(/\/+$/, "");
+  // 防御第二层：customEndpointError 已拒绝 query/hash，这里再剥掉，
+  // 免得绕过校验的调用把 /chat/completions 拼进 ?参数 里发坏地址。
+  const u = baseUrl.trim().split(/[?#]/)[0].replace(/\/+$/, "");
   if (!u) return "";
   return u.endsWith("/chat/completions") ? u : `${u}/chat/completions`;
 }

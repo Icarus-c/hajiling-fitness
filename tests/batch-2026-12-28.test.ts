@@ -6,7 +6,7 @@ import { customEndpointError } from "../src/core/ai";
 import { muscleRecovery } from "../src/core/muscle";
 import { aiWeeklyReportPrompt, stagnationOf } from "../src/core/coach";
 import {
-  decryptBackupText, encryptBackupText, isEncryptedBackup,
+  decryptBackupText, encryptBackupText, validateEncryptedEnvelope,
 } from "../src/core/backupCrypto";
 import { seedState } from "../src/core/seed";
 import type { ExerciseDef, Routine, Session, SetEntry } from "../src/core/types";
@@ -134,15 +134,15 @@ describe("备份可选密码加密", () => {
   it("加密→信封识别→解密还原；错密码报错", async () => {
     const plain = JSON.stringify({ hello: "账本", n: 42 });
     const env = await encryptBackupText(plain, "secret123");
-    expect(isEncryptedBackup(env)).toBe(true);
+    expect(validateEncryptedEnvelope(env).ok).toBe(true);
     expect(env.ciphertext).not.toContain("账本");
     await expect(decryptBackupText(env, "secret123")).resolves.toBe(plain);
     await expect(decryptBackupText(env, "wrong-pass")).rejects.toThrow("密码不对");
   });
   it("短密码拒绝；普通备份不是加密信封", async () => {
     await expect(encryptBackupText("x", "123")).rejects.toThrow("至少 6 位");
-    expect(isEncryptedBackup({ routines: [] })).toBe(false);
-    expect(isEncryptedBackup(null)).toBe(false);
+    expect(validateEncryptedEnvelope({ routines: [] }).ok).toBe(false);
+    expect(validateEncryptedEnvelope(null).ok).toBe(false);
   });
 });
 

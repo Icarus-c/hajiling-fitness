@@ -31,12 +31,19 @@ export function sessionVolume(s: Session): number {
   return workSets(s).reduce((a, { set }) => a + (+set.weight || 0) * (+set.reps || 0), 0);
 }
 
-export function statsOverview(sessions: Session[]): StatsOverview {
-  const dates = sessions.map((s) => s.date).sort();
+/** 未来日期统一排除：统计只算今天及以前（与周容量/肌群占比同口径）。 */
+function pastSessions(sessions: Session[], today: Date): Session[] {
+  const todayKey = ymd(today);
+  return (sessions || []).filter((s) => s.date <= todayKey);
+}
+
+export function statsOverview(sessions: Session[], today = new Date()): StatsOverview {
+  const past = pastSessions(sessions, today);
+  const dates = past.map((s) => s.date).sort();
   return {
-    sessions: sessions.length,
-    totalSets: sessions.reduce((a, s) => a + workSets(s).length, 0),
-    totalVolume: sessions.reduce((a, s) => a + sessionVolume(s), 0),
+    sessions: past.length,
+    totalSets: past.reduce((a, s) => a + workSets(s).length, 0),
+    totalVolume: past.reduce((a, s) => a + sessionVolume(s), 0),
     firstDate: dates[0] ?? null,
     lastDate: dates[dates.length - 1] ?? null,
   };
@@ -268,10 +275,10 @@ export function weekdayDistribution(
   }));
 }
 
-/** 有记录的动作名，按出现场次从多到少。 */
-export function trainedExerciseNames(sessions: Session[]): string[] {
+/** 有记录的动作名，按出现场次从多到少（未来日期不计）。 */
+export function trainedExerciseNames(sessions: Session[], today = new Date()): string[] {
   const count = new Map<string, number>();
-  for (const s of sessions) {
+  for (const s of pastSessions(sessions, today)) {
     for (const e of s.entries) {
       if (e.sets.some((x) => x.done && !x.warmup)) {
         count.set(e.name, (count.get(e.name) ?? 0) + 1);
@@ -286,9 +293,9 @@ export function trainedExerciseNames(sessions: Session[]): string[] {
  * e1RM 可选动作全名单：有带重量正式组的动作都在内（徒手零重量不算），
  * 深蹲/卧推/硬拉类排最前，其余按出现场次从多到少。
  */
-export function e1rmExerciseNames(sessions: Session[]): string[] {
+export function e1rmExerciseNames(sessions: Session[], today = new Date()): string[] {
   const count = new Map<string, number>();
-  for (const s of sessions) {
+  for (const s of pastSessions(sessions, today)) {
     for (const e of s.entries) {
       if (e.sets.some((x) => x.done && !x.warmup && +x.weight > 0 && +x.reps > 0)) {
         count.set(e.name, (count.get(e.name) ?? 0) + 1);
@@ -318,11 +325,13 @@ export interface ProgressPoint {
 export function exerciseProgress(
   sessions: Session[],
   name: string | { exId?: string; name: string },
+  today = new Date(),
 ): ProgressPoint[] {
   const seed = typeof name === "string" ? { name } : name;
-  const aliases = exerciseAliases(seed, sessions);
+  const past = pastSessions(sessions, today);
+  const aliases = exerciseAliases(seed, past);
   const byDate = new Map<string, ProgressPoint>();
-  for (const s of sessions) {
+  for (const s of past) {
     for (const e of s.entries) {
       if (!entryMatchesAliases(e, aliases)) continue;
       for (const x of e.sets) {
@@ -352,7 +361,8 @@ export function frequencyHeatmap(
   sessions: Session[], weeks = 12, today = new Date(),
 ): HeatCell[][] {
   const byDate = new Map<string, { count: number; volume: number }>();
-  for (const s of sessions) {
+  // 未来日期的场次不进热力格（未来格只标记 future，计数为 0）
+  for (const s of pastSessions(sessions, today)) {
     const cur = byDate.get(s.date) ?? { count: 0, volume: 0 };
     cur.count++;
     cur.volume += sessionVolume(s);
@@ -411,15 +421,15 @@ export function isRecentDate(date: string, today = new Date(), days = 30): boole
   return diff >= 0 && diff <= days;
 }
 
-/** 每动作 PR：历史最大重量与估算 1RM（及达成日期），按最近达成排序。 */
+/** 每动作 PR：历史最大重量与估算 1RM（及达成日期），按最近达成排序；未来日期不计。 */
 export function prList(sessions: Session[], today = new Date()): PRRecord[] {
   interface Group {
     rec: PRRecord;
-    names: Set<string>;
-    exIds: Set<string>;
+    aliases: { names: Set<string>; exIds: Set<string> };
   }
   const groups: Group[] = [];
-  const sorted = sessions.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  const past = pastSessions(sessions, today);
+  const sorted = past.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   for (const s of sorted) {
     for (const e of s.entries) {
       for (const x of e.sets) {
@@ -429,11 +439,9 @@ export function prList(sessions: Session[], today = new Date()): PRRecord[] {
         if (w <= 0 && reps <= 0) continue;
         const muscle = resolveMuscle(e);
         // 身份合并：同名不同 exId（tpl-/lib-/imp-）与同 exId 改名都归一行，
-        // 与进步曲线/historyFor 同口径，不再同名裂两行、改名断榜。
-        const hits = groups.filter(
-          (g) => g.names.has(e.name.trim()) || (!!e.exId && g.exIds.has(e.exId)),
-        );
-        let group = hits[0];
+        // 与进步曲线/historyFor 同口径。分组别名以该组最早一条为锚只扩一跳，
+        // 不随记录增长、不桥接合并旧组，防复用名字/id 的动作被传递闭包误并。
+        let group = groups.find((g) => entryMatchesAliases(e, g.aliases));
         if (!group) {
           group = {
             rec: {
@@ -444,24 +452,10 @@ export function prList(sessions: Session[], today = new Date()): PRRecord[] {
               muscleName: MUSCLES.find((m) => m.id === muscle)?.name ?? "其他",
               recent: false,
             },
-            names: new Set(), exIds: new Set(),
+            aliases: exerciseAliases(e, past),
           };
           groups.push(group);
         }
-        // 一条记录同时桥接两个旧组（名对上一组、exId 对上另一组）时合并
-        for (const other of hits.slice(1)) {
-          const a = group.rec;
-          const b = other.rec;
-          if (b.maxWeight > a.maxWeight) { a.maxWeight = b.maxWeight; a.maxWeightDate = b.maxWeightDate; }
-          if (b.bestE1RM > a.bestE1RM) { a.bestE1RM = b.bestE1RM; a.bestE1RMDate = b.bestE1RMDate; }
-          if (b.maxReps > a.maxReps) { a.maxReps = b.maxReps; a.maxRepsDate = b.maxRepsDate; }
-          a.bodyweight = a.bodyweight && b.bodyweight;
-          other.names.forEach((n) => group.names.add(n));
-          other.exIds.forEach((id) => group.exIds.add(id));
-          groups.splice(groups.indexOf(other), 1);
-        }
-        group.names.add(e.name.trim());
-        if (e.exId) group.exIds.add(e.exId);
         const cur = group.rec;
         cur.name = e.name; // 显示名跟最新一次记录走
         cur.muscle = muscle;

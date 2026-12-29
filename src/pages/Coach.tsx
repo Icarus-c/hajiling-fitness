@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { markCoachSeen } from "../core/coachBadge";
-import { aiCoachPrompt, aiWeeklyReportPrompt, coachReport, reviewText } from "../core/coach";
+import {
+  aiCoachPrompt, aiWeeklyReportPrompt, coachReport, filterAiCoachOutput, reviewText,
+} from "../core/coach";
 import { coachMemoryAdvice, deloadAdvice } from "../core/p2";
 import { effectiveProteinTarget } from "../core/logic";
 import { askAiCoach } from "../core/ai";
@@ -35,10 +37,11 @@ export function CoachPage() {
     try {
       // Key 在 prefs 里是密文，调用前才解密（旧明文会先自动迁移）
       const key = await resolveProviderAiKey("coach");
-      setAiText(await askAiCoach(
+      // 展示前本地业务复核：超离线上限/疼痛加重/另编营养目标的行过滤掉
+      setAiText(filterAiCoachOutput(await askAiCoach(
         prefs.coachProvider, key, coachProviderModel(prefs),
         aiCoachPrompt(state), prefs.coachCustomBaseUrl,
-      ));
+      ), state));
     } catch (e) {
       toast(e instanceof Error ? e.message : "AI 教练没回话，先看离线建议吧");
     } finally {
@@ -57,10 +60,10 @@ export function CoachPage() {
     setWeeklyLoading(true);
     try {
       const key = await resolveProviderAiKey("coach");
-      setWeeklyText(await askAiCoach(
+      setWeeklyText(filterAiCoachOutput(await askAiCoach(
         prefs.coachProvider, key, coachProviderModel(prefs),
         aiWeeklyReportPrompt(state), prefs.coachCustomBaseUrl,
-      ));
+      ), state));
     } catch (e) {
       toast(e instanceof Error ? e.message : "AI 周报没生成，先看离线复盘吧");
     } finally {
@@ -101,7 +104,11 @@ export function CoachPage() {
             {aiLoading ? "教练思考中…" : aiText ? "重新生成" : "让 AI 教练看看"}
           </button>
           <p className="muted" style={{ marginBottom: 0, fontSize: 12.5 }}>
-            会把你的训练饮食摘要发给设置里选的 AI 服务商生成建议，不发原始记录。
+            点生成会把摘要发给设置里选的 AI 服务商：身高、当前/目标体重与方向、
+            热量与蛋白质目标、近 4 周与本周训练次数、各动作最近一次表现和下次上限、
+            疼痛/卡住动作、近 7 天蛋白质日均、体重周均趋势和离线教练建议。
+            不发逐组原始记录、餐名明细和照片；API Key 只作鉴权头发给该服务商。
+            AI 回复展示前会本地复核，超上限或让疼痛动作加重的句子会被过滤。
           </p>
           <div style={{ height: 12 }} />
           <h3 className="serif" style={{ marginTop: 0 }}>AI 周报</h3>
@@ -113,6 +120,8 @@ export function CoachPage() {
           </button>
           <p className="muted" style={{ marginBottom: 0, fontSize: 12.5 }}>
             按本周完成/亮点/问题/下周安排四节写，停滞动作会单独点名。
+            发送内容与上面 AI 教练同一份摘要（外加本周周期与停滞动作名单），
+            同样不发原始记录、餐名和照片，回复同样先本地复核再展示。
           </p>
         </div>
       )}

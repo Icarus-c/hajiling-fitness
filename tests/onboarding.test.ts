@@ -20,7 +20,7 @@ describe("空白新人种子", () => {
   it("蛋白质目标：未设按体重×目标系数，没体重为 0，手动优先", () => {
     const s = seedState();
     expect(effectiveProteinTarget(s)).toBe(0);
-    s.weighIns = [{ id: 1, date: "2027-01-01", weight: 60 }];
+    s.weighIns = [{ id: 1, date: "2026-12-01", weight: 60 }];
     s.settings.goal = "gain";
     expect(effectiveProteinTarget(s)).toBe(108); // 增肌 ×1.8
     s.settings.goal = "lose";
