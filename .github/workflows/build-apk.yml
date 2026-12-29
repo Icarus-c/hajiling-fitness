@@ -5,28 +5,40 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 权限拆分（P3-02）：顶层只读；build job 只读代码+签名 Secrets 打包，
+# 只有 publish job 拿 contents: write 发 Release 并回写 version.json
+# 的 sha256。build 阶段任何脚本被投毒也推不了代码/发不了版。
 permissions:
-  contents: write
+  contents: read
 
 # 同一 ref 的运行串行化：慢的旧运行不许在新运行之后覆盖产物
 concurrency:
   group: build-apk-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions 固定到完整 commit SHA（P3-03，防 tag 被移动投毒）；
+# SHA 于 2026-12-30 用 git ls-remote 核对各仓库 v5 tag 指向，
+# 注释为对应版本，升级时重新核对再换 SHA 与注释。
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node 24
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 21
@@ -38,6 +50,16 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
+
+      # node_modules 残缺文件被误推入库只警告不阻断（与 scripts/check.mjs
+      # 口径一致：历史残留删需电脑端 git 操作，不影响 CI npm ci 打包，
+      # 不能因此卡住发版）。
+      - name: Warn on tracked node_modules
+        run: |
+          if git ls-files node_modules | grep -q .; then
+            echo "::warning::node_modules files are tracked by git (warning only, not blocking; clean up with git rm -r --cached node_modules on a computer)"
+            git ls-files node_modules | head -20
+          fi
 
       - name: Install dependencies
         run: npm ci
@@ -95,7 +117,7 @@ jobs:
         run: ./gradlew assembleDebug
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: ${{ steps.signing.outputs.signed == 'true' && 'hajiling-fitness-release-apk' || 'hajiling-fitness-DEBUG-UNSIGNED-apk' }}
           path: |
@@ -103,17 +125,39 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      # 发布到 GitHub Release：push main 且本次推送升了 version.json
-      # （version 或 versionCode 变化）时自动发版，不需手动打 tag——
-      # gh release create 会在当前提交上自动建 v<version> tag。
-      # 应用内更新下载链接 = releases/download/v<version>/app-release.apk。
-      # 同版 Release 已存在则覆盖资产（--clobber）；没升版且同版 Release
-      # 已有 APK 时跳过，日常 push（资产批/README 等）不反复覆盖正式包。
-      # 没升版但同版 Release 不存在/缺 APK 时补发（覆盖发版流程切换等
-      # 版本已在 main、Release 却还没建的情况）。workflow_dispatch 手动
-      # 运行视为强制发当前版。
+  # 发布到 GitHub Release：push main 且本次推送升了 version.json
+  # （version 或 versionCode 变化）时自动发版，不需手动打 tag——
+  # gh release create 会在当前提交上自动建 v<version> tag。
+  # 应用内更新下载链接 = releases/download/v<version>/app-release.apk。
+  # 同版 Release 已存在则覆盖资产（--clobber）；没升版且同版 Release
+  # 已有 APK 时跳过，日常 push（资产批/README 等）不反复覆盖正式包。
+  # 没升版但同版 Release 不存在/缺 APK 时补发（覆盖发版流程切换等
+  # 版本已在 main、Release 却还没建的情况）。workflow_dispatch 手动
+  # 运行视为强制发当前版。
+  # 发版成功后把 APK 的 sha256 回写 version.json 并以 [skip ci] 提交
+  # 推回 main，应用内更新下载后按此校验（P2-17）；回写失败只警告
+  # 不回滚已发布的 Release，清单无 sha256 时客户端跳过校验。
+  publish:
+    needs: build
+    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Set up Node 24
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: hajiling-fitness-release-apk
+          path: apk-artifact
+
       - name: Publish GitHub Release (main push, version bump)
-        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -145,6 +189,12 @@ jobs:
             BUMPED=true
           fi
 
+          # 升版提交里若还留着上一版 sha256，CI 回写完成前客户端会拿
+          # 旧哈希校验新包被误拒；提醒升版时删掉 sha256 字段。
+          if [ "$BUMPED" = "true" ] && node -e "process.exit(require('./version.json').sha256 ? 0 : 1)"; then
+            echo "::warning::version.json still carries a sha256 on a version bump; it is stale until this run writes back the new one. Remove sha256 when bumping."
+          fi
+
           RELEASE_EXISTS=false
           HAS_APK=false
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -156,17 +206,51 @@ jobs:
 
           if [ "$BUMPED" != "true" ] && [ "$HAS_APK" = "true" ]; then
             echo "本次推送未升版（仍 $TAG），且同版 Release 已有 APK，跳过发版。"
+            echo "sha256 不回写：本次构建产物与已发布 APK 未必逐字节一致，不能拿它当已发布包的哈希。"
             exit 0
           fi
 
-          cp android/app/build/outputs/apk/release/*.apk app-release.apk
+          # upload-artifact 按匹配文件的公共祖先保留层级，单文件时
+          # 可能在根目录也可能在 release/ 下，find 定位不假设层级
+          APK_PATH=$(find apk-artifact -name '*.apk' | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::artifact 里没找到 APK"
+            exit 1
+          fi
+          cp "$APK_PATH" app-release.apk
           sha256sum app-release.apk > SHA256SUMS.txt
+          APK_SHA256=$(cut -d' ' -f1 SHA256SUMS.txt)
+          RELEASE_NOTES=$(printf '%s\n\nSHA256: %s' "$NOTES" "$APK_SHA256")
           if [ "$RELEASE_EXISTS" = "true" ]; then
             echo "Release $TAG 已存在，覆盖资产。"
             gh release upload "$TAG" app-release.apk SHA256SUMS.txt --clobber
-            gh release edit "$TAG" --title "二十斤 $TAG" --notes "$NOTES"
+            gh release edit "$TAG" --title "二十斤 $TAG" --notes "$RELEASE_NOTES"
           else
             echo "创建 Release $TAG（自动建 tag 于 $GITHUB_SHA）。"
             gh release create "$TAG" app-release.apk SHA256SUMS.txt \
-              --target "$GITHUB_SHA" --title "二十斤 $TAG" --notes "$NOTES"
+              --target "$GITHUB_SHA" --title "二十斤 $TAG" --notes "$RELEASE_NOTES"
+          fi
+
+          # 回写 sha256 到 version.json 推回 main（[skip ci] 防自触发）。
+          # main 在本次运行期间被推过新提交时 push 会非快进失败：
+          # 只警告不让已成功的发版变红，客户端无 sha256 时跳过校验，
+          # 下次发版或手动补写即可。
+          node -e "
+            const fs = require('fs');
+            const manifest = JSON.parse(fs.readFileSync('version.json', 'utf8'));
+            manifest.sha256 = process.argv[1];
+            fs.writeFileSync('version.json', JSON.stringify(manifest) + '\n');
+          " "$APK_SHA256"
+          if git diff --quiet -- version.json; then
+            echo "version.json sha256 已是最新，无需回写。"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add version.json
+            git commit -m "chore: version.json 写入 $TAG APK sha256 [skip ci]"
+            if git push origin HEAD:main; then
+              echo "已回写 version.json sha256=$APK_SHA256"
+            else
+              echo "::warning::sha256 回写 version.json 推送失败（main 可能已前进）；Release 已发布，客户端将跳过校验，请手动补写 sha256=$APK_SHA256"
+            fi
           fi
