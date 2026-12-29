@@ -125,10 +125,19 @@ describe("播放器本地改造", () => {
     expect(comp).toContain("ex3d-full");
     expect(comp).toContain("ex3d-glassbtn");
     expect(comp).toContain("关闭全屏");
-    expect(comp).toContain("全屏放大看细节");
+    expect(comp).not.toContain("全屏放大看细节"); // 无内嵌小窗
     expect(comp).toContain("useBackHandler(full");
+    // 真机 bug：fixed 被页面动画祖先困住→模型小/按钮没/底栏还在，
+    // 全屏必须 Portal 到 body + 藏底栏 + 取景放大铺满
+    expect(comp).toContain("createPortal(content, document.body)");
+    expect(comp).toContain('classList.add("ex3d-full-open")');
+    expect(comp).toContain("setFramingScale(full ? 0.68 : 1)");
+    expect(comp).toContain("useState(true)"); // 点开直接整层浮层，不用点放大
+    expect(comp).toContain("onClose");
     const css = readFileSync(
       join(process.cwd(), "src/styles/09-library-detail.css"), "utf8");
+    expect(css).toContain("body.ex3d-full-open nav.glass{display:none}");
+    expect(css).toContain("height:100dvh;z-index:120");
     expect(css).toContain(".ex3d-full{position:fixed;inset:0");
     expect(css).toContain(".ex3d-glassbtn{position:absolute;top:10px;right:10px");
     expect(css).toContain("border-radius:50%");
@@ -136,7 +145,7 @@ describe("播放器本地改造", () => {
     expect(css).toContain(".ex3d-full .ex3d-stage{position:absolute;inset:0");
     expect(css).toContain(".ex3d-full .ex3d-float{position:absolute");
     expect(comp).not.toContain("ex3d-note");
-    expect(css).toContain(".ex3d-full .ex3d-canvas{height:100%}");
+    expect(css).toContain(".ex3d-full .ex3d-canvas{width:100%;height:100%}");
   });
 
   it("three 锁死版本（不跟上游漂）", () => {

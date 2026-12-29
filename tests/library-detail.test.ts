@@ -248,6 +248,13 @@ describe("09-library-detail.css", () => {
     for (const c of classes) expect(library + exercise3d, c).toContain(c);
   });
 
+  it("切下一个动作滚回该卡开头（点卡片/替代进阶退阶跳转都算，关闭不滚）", () => {
+    expect(library).toContain("cardRefs");
+    expect(library).toContain("node.offsetTop");
+    expect(library).toContain("window.scrollTo");
+    expect(library).toContain("if (!openName) return;");
+  });
+
   it("详情页包含肌群小图/小人动画/B站链接/个人历史入口", () => {
     expect(library).toContain("MuscleMap");
     expect(library).toContain("ExerciseFigure");

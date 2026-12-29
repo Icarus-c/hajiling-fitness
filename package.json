@@ -43,5 +43,5 @@
     "lint": "eslint src tests scripts eslint.config.js vite.config.ts capacitor.config.ts"
   },
   "type": "module",
-  "version": "0.7.9"
+  "version": "0.7.10"
 }

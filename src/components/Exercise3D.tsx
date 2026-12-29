@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type {
   Exercise3DEntry, Exercise3DMistake,
 } from "../core/exercise3d";
@@ -27,9 +28,10 @@ const BAD = 0xe23b2e;
  * 不重建 WebGL 上下文；右上角圆 × / 系统返回键关闭。
  * 离开页面销毁 WebGL 上下文。
  */
-export function Exercise3D({ entry, name }: {
+export function Exercise3D({ entry, name, onClose }: {
   entry: Exercise3DEntry;
   name: string;
+  onClose?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<ExercisePlayer | null>(null);
@@ -43,25 +45,33 @@ export function Exercise3D({ entry, name }: {
   const [mistake, setMistake] = useState<Exercise3DMistake | null>(null);
   const [wrong, setWrong] = useState(true);
   const [nonce, setNonce] = useState(0);
-  const [full, setFull] = useState(false);
+  // 不用点放大：点开 3D 直接整层浮层呈现（用户要求），× 关闭回详情
+  const [full, setFull] = useState(true);
+  const closeFull = useCallback(() => { if (onClose) onClose(); else setFull(false); }, [onClose]);
 
   // 全屏时系统返回键先关全屏，不退详情页
-  useBackHandler(full, () => { setFull(false); return true; });
+  useBackHandler(full, () => { closeFull(); return true; });
 
-  // 全屏锁背景滚动，Esc 也能关（网页预览）
+  // 全屏锁背景滚动、藏底栏，Esc 也能关（网页预览）。
+  // 全屏层经 Portal 挂到 body：详情页祖先的入场动画会把 fixed
+  // 困成长页面坐标（舞台被拉长、模型变小、底部按钮落到页尾），
+  // 且页面层叠上下文压不过底栏 nav.glass——Portal 一次绕开。
   useEffect(() => {
+    playerRef.current?.setFramingScale(full ? 0.68 : 1);
     if (!full) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    document.body.classList.add("ex3d-full-open");
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFull(false);
+      if (e.key === "Escape") closeFull();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
+      document.body.classList.remove("ex3d-full-open");
       window.removeEventListener("keydown", onKey);
     };
-  }, [full]);
+  }, [full, closeFull]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -82,6 +92,7 @@ export function Exercise3D({ entry, name }: {
     });
     playerRef.current = player;
     player.speed = speed;
+    player.setFramingScale(full ? 0.68 : 1);
     player.load(entry.id, sex, entry.shares)
       .then((ok) => {
         if (cancelled) return;
@@ -132,7 +143,7 @@ export function Exercise3D({ entry, name }: {
     if (mistake) playerRef.current?.compare(mistake, value);
   };
 
-  return (
+  const content = (
     <div className={`ex3d${full ? " ex3d-full" : ""}`}>
       <div className="ex3d-stage">
         <canvas
@@ -147,22 +158,14 @@ export function Exercise3D({ entry, name }: {
         )}
         <button
           className="ex3d-glassbtn"
-          onClick={() => setFull(!full)}
-          aria-label={full ? "关闭全屏" : "全屏放大看细节"}
+          onClick={closeFull}
+          aria-label="关闭全屏"
         >
-          {full ? (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+          {            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"
               aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          ) : (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"
-              strokeLinejoin="round" aria-hidden="true">
-              <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />
-            </svg>
-          )}
+            </svg>}
         </button>
         {status === "loading" && (
           <p className="ex3d-overlay">
@@ -222,4 +225,11 @@ export function Exercise3D({ entry, name }: {
       </div>
     </div>
   );
+  // 全屏走 Portal 到 body（见上）；原位留等高占位，关全屏不跳滚动位置。
+  return full ? (
+    <>
+      <div className="ex3d-placeholder" aria-hidden="true" />
+      {createPortal(content, document.body)}
+    </>
+  ) : content;
 }

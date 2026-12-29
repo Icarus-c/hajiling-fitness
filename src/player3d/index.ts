@@ -88,6 +88,7 @@ export class ExercisePlayer {
   private home: View | null = null
   private opacity: number[] = []
   private muscle = 0
+  private framingScale = 1
   private mistake: Mistake | null = null
   private wrong = false
   speed = 1
@@ -215,6 +216,14 @@ export class ExercisePlayer {
     this.repaint()
     this.wake()
     return true
+  }
+
+  /** Fullscreen fill: <1 moves the camera closer so the model
+   * fills the portrait screen instead of fitting its full width. */
+  setFramingScale(scale: number) {
+    if (scale === this.framingScale) return
+    this.framingScale = scale
+    if (this.loaded) this.resize()
   }
 
   play() {
@@ -447,7 +456,7 @@ export class ExercisePlayer {
     return {
       target: new THREE.Vector3(...center),
       from: new THREE.Vector3(...from).normalize(),
-      distance: tall / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))),
+      distance: (tall / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)))) * this.framingScale,
     }
   }
 

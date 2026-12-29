@@ -287,7 +287,7 @@ function ExerciseDetail({ exercise: e, sessions, onJump, onAdd }: {
           <SectionHead seal="三" title="3D 演示" />
           {show3d ? (
             <Suspense fallback={<p className="libempty">加载 3D 播放器中…</p>}>
-              <Exercise3D entry={entry3d} name={e.name} />
+              <Exercise3D entry={entry3d} name={e.name} onClose={() => setShow3d(false)} />
             </Suspense>
           ) : (
             <button className="btn ghost ex3d-open" onClick={() => setShow3d(true)}>
@@ -347,7 +347,22 @@ export function LibraryPage() {
   const [muscle, setMuscle] = useState<MuscleId | "all">("all");
   const [keyword, setKeyword] = useState("");
   const [openName, setOpenName] = useState<string | null>(null);
+  const cardRefs = useRef(new Map<string, HTMLDivElement>());
   useBackHandler(openName !== null, () => { setOpenName(null); return true; });
+  // 切到下一个动作（点卡片或详情里点替代/进阶/退阶）滚回该动作开头：
+  // 详情是内嵌展开，不滚的话视口停在上一个动作尾部，看不到新动作标题。
+  // 用 offsetTop 累加算文档坐标，不受入场动画 transform 影响；
+  // 原生端顶部留状态栏高度，免得卡片头被状态栏压住。关闭时不滚。
+  useEffect(() => {
+    if (!openName) return;
+    const el = cardRefs.current.get(openName);
+    if (!el) return;
+    let top = 0;
+    let node: HTMLElement | null = el;
+    while (node) { top += node.offsetTop; node = node.offsetParent as HTMLElement | null; }
+    const offset = document.documentElement.classList.contains("native") ? 52 : 12;
+    window.scrollTo({ top: Math.max(0, top - offset) });
+  }, [openName]);
   const list = useMemo(
     () => filterCatalog(muscle, keyword, (id) => MUSCLE_BY_ID[id].name),
     [muscle, keyword],
@@ -400,7 +415,11 @@ export function LibraryPage() {
       {list.map((e) => {
         const open = openName === e.name;
         return (
-          <div key={e.name} className="card libcard">
+          <div key={e.name} className="card libcard"
+            ref={(el) => {
+              if (el) cardRefs.current.set(e.name, el);
+              else cardRefs.current.delete(e.name);
+            }}>
             <button
               className="libhead"
               onClick={() => setOpenName(open ? null : e.name)}
