@@ -24,5 +24,7 @@ android/
 public/logo-seal-512.png
 public/share-*.jpg
 
-# TalktoFit 3D built-in assets fetched at build time (scripts/fetch-talktofit.mjs)
+# TalktoFit 3D full pack fetched+packed at build time (scripts/fetch-talktofit.mjs)
 public/talktofit/
+public/talktofit-full.zip
+.talktofit-cache/

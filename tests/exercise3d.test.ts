@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BUILTIN_3D_IDS, EXERCISE_3D, TALKTOFIT_COMMIT, TALKTOFIT_REMOTE_BASES,
+  EXERCISE_3D, TALKTOFIT_COMMIT, TALKTOFIT_REMOTE_BASES,
   exercise3DOf, isBuiltin3D,
 } from "../src/core/exercise3d";
 import { EXERCISE_CATALOG } from "../src/core/exercises";
@@ -51,21 +51,21 @@ describe("TalktoFit 3D 映射", () => {
   });
 });
 
-describe("内置常规动作", () => {
-  it("16 个常规动作双模型 clip 都在内置清单里", () => {
-    expect(BUILTIN_3D_IDS.size).toBe(16);
-    for (const id of BUILTIN_3D_IDS) {
+describe("全套打包", () => {
+  it("113 动作双模型 clip 全在打包清单里，离线可看", () => {
+    const ids = new Set(Object.values(EXERCISE_3D).map((e) => e.id));
+    expect(ids.size).toBe(102);
+    for (const id of ids) {
       for (const sex of ["male", "female"]) {
         expect(isBuiltinAsset(`clips/${id}-${sex}.bin`), `${id}-${sex}`).toBe(true);
       }
     }
-    // 计划动作都在内置集
-    for (const name of ["杠铃深蹲", "杠铃卧推", "杠铃划船", "罗马尼亚硬拉", "高位下拉"]) {
-      expect(isBuiltin3D(exercise3DOf(name)!), name).toBe(true);
+    for (const entry of Object.values(EXERCISE_3D)) {
+      expect(isBuiltin3D(entry)).toBe(true);
     }
-    // 非常规动作走按需下载
-    expect(isBuiltinAsset("clips/machine-pec-fly-male.bin")).toBe(false);
+    expect(manifest.files).toHaveLength(542);
   });
+
 
   it("清单每项有大小与 sha256，含 rig/皮肤/器械依赖", () => {
     const paths = new Set(manifest.files.map((f) => f.path));
@@ -169,5 +169,23 @@ describe("播放器本地改造", () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), "package.json"), "utf8"));
     expect(pkg.dependencies.three).toBe("0.188.0");
+    expect(pkg.dependencies.fflate).toBe("0.8.4");
+  });
+
+  it("全套包优先解压，网络只作回退", () => {
+    const loader = readFileSync(
+      join(process.cwd(), "src/native/exercise3dAssets.ts"), "utf8");
+    expect(loader).toContain("talktofit-full.zip");
+    expect(loader).toContain("unzipSync(pack, { filter:");
+    expect(loader.indexOf("extractFromPack(path, signal)"))
+      .toBeLessThan(loader.indexOf("TALKTOFIT_REMOTE_BASES) {"));
+    const script = readFileSync(
+      join(process.cwd(), "scripts/fetch-talktofit.mjs"), "utf8");
+    expect(script).toContain("zipSync(zippable, { level: 9 })");
+    expect(script).toContain("talktofit-full.zip");
+    const library = readFileSync(
+      join(process.cwd(), "src/pages/Library.tsx"), "utf8");
+    expect(library).toContain("全套内置，离线可看");
+    expect(library).not.toContain("首次打开下载约 60KB");
   });
 });

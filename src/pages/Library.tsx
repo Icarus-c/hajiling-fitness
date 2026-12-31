@@ -294,8 +294,8 @@ function ExerciseDetail({ exercise: e, sessions, onJump, onAdd }: {
               打开 3D 演示（可旋转 · 慢放 · 错误姿势对照）
               <small>
                 {isBuiltin3D(entry3d)
-                  ? "内置模型，离线可看"
-                  : "首次打开下载约 60KB，之后缓存离线可看"}
+                  ? "全套内置，离线可看"
+                  : "首次打开下载，之后缓存离线可看"}
                 {!entry3d.exact && " · 近似演示"}
               </small>
             </button>

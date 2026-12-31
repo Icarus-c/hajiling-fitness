@@ -1,20 +1,21 @@
 /**
- * TalktoFit 3D 数据加载：常规动作内置（public/talktofit，构建时拉取），
- * 其余按需下载并缓存到 App 缓存目录，之后离线可用。
- * 下载走 jsDelivr（gzip 传输，浏览器自动解压，单动作约 60KB），
- * raw.githubusercontent 兜底；都锁定同一 commit。
- * 缓存用 Capacitor Filesystem（原生落 Cache 目录，网页预览落 IndexedDB）。
+ * TalktoFit 3D 数据加载：全套（113 动作双模型+依赖）构建时压成单个
+ * talktofit-full.zip 进 APK，App 内按需解压单个文件（fflate unzipSync
+ * filter 只解目标文件），离线可用、不依赖运行时下载网络。
+ * 包缺失/损坏时才回退旧路：缓存目录 → jsDelivr 下载 → raw 兜底
+ * （都锁定同一 commit），下载后缓存到 App 缓存目录。
  */
 import { Directory, Filesystem } from "@capacitor/filesystem";
+import { unzipSync } from "fflate";
 import { TALKTOFIT_REMOTE_BASES } from "../core/exercise3d";
 import manifest from "../core/talktofit-manifest.json";
 
-const BUILTIN_PATHS: ReadonlySet<string> = new Set(
+const PACK_PATHS: ReadonlySet<string> = new Set(
   manifest.files.map((f) => f.path),
 );
 
 export function isBuiltinAsset(path: string): boolean {
-  return BUILTIN_PATHS.has(path);
+  return PACK_PATHS.has(path);
 }
 
 /** 缓存相对路径（Cache 目录下 talktofit/…）。 */
@@ -78,8 +79,42 @@ function looksValid(path: string, buffer: ArrayBuffer): boolean {
 
 export type AssetSource = "builtin" | "cache" | "download";
 
+/** 全套压缩包字节（只拉一次，之后按文件解压复用）。 */
+let packPromise: Promise<Uint8Array> | null = null;
+
+function loadPack(signal?: AbortSignal): Promise<Uint8Array> {
+  if (!packPromise) {
+    packPromise = fetch(`${import.meta.env.BASE_URL}talktofit-full.zip`, {
+      signal,
+    }).then(async (res) => {
+      if (!res.ok) throw new Error(`3D 全套包缺失：HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    });
+    // 失败不缓存，下次重试（信号取消同理）
+    packPromise.catch(() => { packPromise = null; });
+  }
+  return packPromise;
+}
+
+/** 从全套包里解压单个文件；包里没有/解压失败返回 null 走回退。 */
+async function extractFromPack(
+  path: string, signal?: AbortSignal,
+): Promise<ArrayBuffer | null> {
+  try {
+    const pack = await loadPack(signal);
+    const out = unzipSync(pack, { filter: (f) => f.name === path });
+    const bytes = out[path];
+    if (!bytes || !looksValid(path, bytes.buffer as ArrayBuffer)) return null;
+    // 拷贝一份独立 ArrayBuffer，避免与解压内部缓冲共享
+    return bytes.slice().buffer as ArrayBuffer;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return null;
+  }
+}
+
 /**
- * 加载一个数据文件。onSource 报告来源（界面显示「下载中/已缓存」用），
+ * 加载一个数据文件。onSource 报告来源（界面显示「下载中」用），
  * 下载开始前也会先报一次 "download"。
  */
 export async function loadExercise3DAsset(
@@ -88,12 +123,12 @@ export async function loadExercise3DAsset(
   onSource?: (source: AssetSource, path: string) => void,
 ): Promise<ArrayBuffer> {
   if (isBuiltinAsset(path)) {
-    onSource?.("builtin", path);
-    const res = await fetch(`${import.meta.env.BASE_URL}talktofit/${path}`, {
-      signal,
-    });
-    if (!res.ok) throw new Error(`内置 3D 数据缺失：${path}`);
-    return res.arrayBuffer();
+    const packed = await extractFromPack(path, signal);
+    if (packed) {
+      onSource?.("builtin", path);
+      return packed;
+    }
+    // 包缺失/损坏才回退网络下载（网页预览没跑打包脚本时走这里）
   }
   const cached = await readCache(path);
   if (cached && looksValid(path, cached)) {
@@ -104,7 +139,11 @@ export async function loadExercise3DAsset(
   let lastError: unknown = null;
   for (const base of TALKTOFIT_REMOTE_BASES) {
     try {
-      const res = await fetch(`${base}/${path}`, { signal });
+      const res = await fetch(`${base}/${path}`, {
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(20000)])
+          : AbortSignal.timeout(20000),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const buffer = await res.arrayBuffer();
       if (!looksValid(path, buffer)) throw new Error("数据损坏");

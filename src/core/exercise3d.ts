@@ -3,8 +3,8 @@
  * （锁定 commit，见 TALKTOFIT_COMMIT）catalog 条目。exact=false 为近似
  * 映射（目录里没有同款，用最接近的变式演示，界面明示「近似演示」）。
  * shares/mistakes 摘自上游 catalog.json（MIT，致谢见设置·关于），
- * mistakes.label 已译中文。常规 16 个（计划 13 + 硬拉/引体/俯卧撑）
- * 双模型全依赖构建时内置；其余按需下载（CDN gzip 传输）并缓存。
+ * mistakes.label 已译中文。全套 113 动作双模型+依赖构建时压成单个
+ * talktofit-full.zip 进 APK，App 内按需解压，离线可看不靠下载网络。
  */
 
 export interface Exercise3DMistake {
@@ -26,21 +26,12 @@ export interface Exercise3DEntry {
 /** 上游锁定版本：数据/播放器都按此 commit，不跟 main 漂。 */
 export const TALKTOFIT_COMMIT = "61230a8e997d0199d31db7978fc77ba22f13c1dd";
 
-/** 按需下载源（jsDelivr 优先，raw 兜底；均为锁定 commit）。 */
+/** 回退下载源（全套包缺失时才用；jsDelivr 优先，raw 兜底，锁定 commit）。 */
 export const TALKTOFIT_REMOTE_BASES = [
   `https://cdn.jsdelivr.net/gh/cihataykas/talktofit-3d-exercises@${TALKTOFIT_COMMIT}/data`,
   `https://raw.githubusercontent.com/cihataykas/talktofit-3d-exercises/${TALKTOFIT_COMMIT}/data`,
 ] as const;
 
-/** 内置常规动作 id（双模型 + rig/皮肤/器械，构建时拉取进 public/talktofit）。 */
-export const BUILTIN_3D_IDS: ReadonlySet<string> = new Set([
-  "barbell-squat", "barbell-bench-press", "barbell-bent-over-row",
-  "standing-dumbbell-overhead-press", "lying-leg-curl",
-  "barbell-romanian-deadlift", "lat-pulldown", "barbell-incline-bench-press",
-  "machine-leg-press", "dumbbell-lateral-raise", "machine-seated-cable-row",
-  "cable-rope-pushdown", "barbell-curl", "barbell-deadlift",
-  "pull-ups", "push-up",
-]);
 
 export const EXERCISE_3D: Record<string, Exercise3DEntry> = {
   "杠铃卧推": { id: "barbell-bench-press", exact: true, shares: [1.0, 0.6, 0.6], mistakes: [{ id: "flare", region: "elbows", label: "肘部外张" }, { id: "half", region: "chest", label: "只下放半程" }, { id: "hips", region: "hips", label: "臀部离凳" }] },
@@ -163,5 +154,6 @@ export function exercise3DOf(name: string): Exercise3DEntry | null {
 }
 
 export function isBuiltin3D(entry: Exercise3DEntry): boolean {
-  return BUILTIN_3D_IDS.has(entry.id);
+  // 全套打包：113 个映射动作都在包内，离线可看
+  return Object.values(EXERCISE_3D).some((e) => e.id === entry.id);
 }
