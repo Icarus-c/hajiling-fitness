@@ -242,6 +242,46 @@ html[data-simple="1"] .check{transition:none}
 @keyframes k-hyperext-torso{0%,100%{transform:rotate(0)}50%{transform:rotate(34deg)}}
 @keyframes k-cablefly-l{0%,100%{transform:rotate(0)}50%{transform:rotate(-52deg)}}
 @keyframes k-cablefly-r{0%,100%{transform:rotate(0)}50%{transform:rotate(52deg)}}
+
+/* 补场景通用旋转/位移（transform-origin 由组件内联给关节坐标） */
+.a-rot-neg80{animation-name:k-rot-neg80}.a-rot55{animation-name:k-rot55}
+.a-rot28{animation-name:k-rot28}.a-rot-neg35{animation-name:k-rot-neg35}
+.a-rot-neg28{animation-name:k-rot-neg28}.a-rot35{animation-name:k-rot35}
+.a-rot-neg68{animation-name:k-rot-neg68}.a-bob-sm{animation-name:k-bob-sm}
+.a-rot18{animation-name:k-rot18}.a-rot-neg14{animation-name:k-rot-neg14}
+.a-rot-neg22{animation-name:k-rot-neg22}.a-twist{animation-name:k-twist}
+.a-rot20{animation-name:k-rot20}.a-rot-neg20{animation-name:k-rot-neg20}
+.a-rot-neg72{animation-name:k-rot-neg72}.a-rot62{animation-name:k-rot62}
+.a-rot-neg58{animation-name:k-rot-neg58}.a-bob{animation-name:k-bob}
+.a-rot-neg42{animation-name:k-rot-neg42}.a-rot42{animation-name:k-rot42}
+.a-rot-neg38{animation-name:k-rot-neg38}.a-rot38{animation-name:k-rot38}
+.a-bob-up{animation-name:k-bob-up}.a-sway-x{animation-name:k-sway-x}
+.a-rot-neg78{animation-name:k-rot-neg78}
+@keyframes k-rot-neg80{0%,100%{transform:rotate(0)}50%{transform:rotate(-80deg)}}
+@keyframes k-rot55{0%,100%{transform:rotate(0)}50%{transform:rotate(55deg)}}
+@keyframes k-rot28{0%,100%{transform:rotate(0)}50%{transform:rotate(28deg)}}
+@keyframes k-rot-neg35{0%,100%{transform:rotate(0)}50%{transform:rotate(-35deg)}}
+@keyframes k-rot-neg28{0%,100%{transform:rotate(0)}50%{transform:rotate(-28deg)}}
+@keyframes k-rot35{0%,100%{transform:rotate(0)}50%{transform:rotate(35deg)}}
+@keyframes k-rot-neg68{0%,100%{transform:rotate(0)}50%{transform:rotate(-68deg)}}
+@keyframes k-bob-sm{0%,100%{transform:translateY(0)}50%{transform:translateY(2px)}}
+@keyframes k-rot18{0%,100%{transform:rotate(0)}50%{transform:rotate(18deg)}}
+@keyframes k-rot-neg14{0%,100%{transform:rotate(0)}50%{transform:rotate(-14deg)}}
+@keyframes k-rot-neg22{0%,100%{transform:rotate(0)}50%{transform:rotate(-22deg)}}
+@keyframes k-twist{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg)}}
+@keyframes k-rot20{0%,100%{transform:rotate(0)}50%{transform:rotate(20deg)}}
+@keyframes k-rot-neg20{0%,100%{transform:rotate(0)}50%{transform:rotate(-20deg)}}
+@keyframes k-rot-neg72{0%,100%{transform:rotate(0)}50%{transform:rotate(-72deg)}}
+@keyframes k-rot62{0%,100%{transform:rotate(0)}50%{transform:rotate(62deg)}}
+@keyframes k-rot-neg58{0%,100%{transform:rotate(0)}50%{transform:rotate(-58deg)}}
+@keyframes k-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(13px)}}
+@keyframes k-rot-neg42{0%,100%{transform:rotate(0)}50%{transform:rotate(-42deg)}}
+@keyframes k-rot42{0%,100%{transform:rotate(0)}50%{transform:rotate(42deg)}}
+@keyframes k-rot-neg38{0%,100%{transform:rotate(0)}50%{transform:rotate(-38deg)}}
+@keyframes k-rot38{0%,100%{transform:rotate(0)}50%{transform:rotate(38deg)}}
+@keyframes k-bob-up{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes k-sway-x{0%,100%{transform:translateX(-7px)}50%{transform:translateX(7px)}}
+@keyframes k-rot-neg78{0%,100%{transform:rotate(0)}50%{transform:rotate(-78deg)}}
 html[data-simple="1"] .exfig .anim{animation:none}
 @media (prefers-reduced-motion:reduce){.exfig .anim{animation:none}}
 

@@ -17,7 +17,13 @@ export type MovementPattern =
   | "lateral" | "curl" | "pushdown" | "legpress" | "legext" | "legcurl"
   | "calf" | "core" | "fly" | "shrug" | "carry" | "abduction" | "kickback"
   | "hipthrust" | "glutebridge" | "pushup" | "pullup" | "dip"
-  | "legcurlseated" | "revfly" | "facepull" | "hyperext" | "cablefly";
+  | "legcurlseated" | "revfly" | "facepull" | "hyperext" | "cablefly"
+  | "frontraise" | "straightarm" | "nordic" | "clamshell" | "cableabduction"
+  | "cablecrunch" | "legraise" | "plank" | "deadbug" | "reversecrunch"
+  | "russiantwist" | "sideplank" | "gripper" | "wristcurl" | "overheadext"
+  | "frenchpress" | "tricepkickback" | "benchdip" | "pecdeck" | "revflymachine"
+  | "cablerearfly" | "seatedcalf" | "legpresscalf" | "cossack" | "preacher"
+  | "seatedrow" | "chestrow";
 
 export const MOVEMENT_PATTERNS: MovementPattern[] = [
   "squat", "hinge", "press", "row", "pulldown", "overhead", "lateral",
@@ -25,6 +31,12 @@ export const MOVEMENT_PATTERNS: MovementPattern[] = [
   "fly", "shrug", "carry", "abduction", "kickback",
   "hipthrust", "glutebridge", "pushup", "pullup", "dip",
   "legcurlseated", "revfly", "facepull", "hyperext", "cablefly",
+  "frontraise", "straightarm", "nordic", "clamshell", "cableabduction",
+  "cablecrunch", "legraise", "plank", "deadbug", "reversecrunch",
+  "russiantwist", "sideplank", "gripper", "wristcurl", "overheadext",
+  "frenchpress", "tricepkickback", "benchdip", "pecdeck", "revflymachine",
+  "cablerearfly", "seatedcalf", "legpresscalf", "cossack", "preacher",
+  "seatedrow", "chestrow",
 ];
 
 export const PATTERN_LABELS: Record<MovementPattern, string> = Object.fromEntries(
@@ -38,6 +50,16 @@ export const PATTERN_LABELS: Record<MovementPattern, string> = Object.fromEntrie
   pullup: "引体悬垂", dip: "双杠臂屈伸", legcurlseated: "坐姿腿弯举",
   revfly: "俯身反向飞鸟", facepull: "面拉", hyperext: "山羊挺身",
   cablefly: "站姿绳索夹胸",
+  frontraise: "前平举", straightarm: "直臂下压", nordic: "北欧腿弯举",
+  clamshell: "蚌式开合", cableabduction: "站姿绳索髋外展",
+  cablecrunch: "绳索卷腹", legraise: "悬垂举腿", plank: "平板支撑",
+  deadbug: "死虫式", reversecrunch: "反向卷腹", russiantwist: "俄罗斯转体",
+  sideplank: "侧平板支撑", gripper: "握力器捏握", wristcurl: "腕弯举",
+  overheadext: "过头臂屈伸", frenchpress: "法式臂屈伸",
+  tricepkickback: "俯身臂屈伸", benchdip: "凳上臂屈伸", pecdeck: "蝴蝶机夹胸",
+  revflymachine: "器械反向飞鸟", cablerearfly: "绳索后束飞鸟",
+  seatedcalf: "坐姿提踵", legpresscalf: "腿举机提踵", cossack: "哥萨克深蹲",
+  preacher: "牧师凳弯举", seatedrow: "坐姿绳索划船", chestrow: "胸托划船",
 } as Record<MovementPattern, string>)[p]]),
 ) as Record<MovementPattern, string>;
 
@@ -46,9 +68,9 @@ export const PATTERN_BY_NAME: Record<string, MovementPattern> = {
   杠铃卧推: "press", 上斜杠铃卧推: "press", 上斜哑铃卧推: "press",
   哑铃卧推: "press", 器械推胸: "press", 绳索夹胸: "cablefly",
   哑铃飞鸟: "fly", 俯卧撑: "pushup",
-  杠铃划船: "row", 哑铃划船: "row", 坐姿绳索划船: "row",
-  高位下拉: "pulldown", 引体向上: "pullup", 直臂下压: "pulldown",
-  T杠划船: "row", 胸托划船: "row",
+  杠铃划船: "row", 哑铃划船: "row", 坐姿绳索划船: "seatedrow",
+  高位下拉: "pulldown", 引体向上: "pullup", 直臂下压: "straightarm",
+  T杠划船: "row", 胸托划船: "chestrow",
   杠铃深蹲: "squat", 腿举机: "legpress", 哈克深蹲: "squat",
   哑铃分腿蹲: "squat", 器械腿屈伸: "legext", 史密斯深蹲: "squat",
   哑铃箭步蹲: "squat",
@@ -56,38 +78,38 @@ export const PATTERN_BY_NAME: Record<string, MovementPattern> = {
   器械腿弯举: "legcurl", 坐姿腿弯举: "legcurlseated", 山羊挺身: "hyperext",
   臀推: "hipthrust", 臀桥: "glutebridge", 坐姿髋外展: "abduction", 绳索后踢: "kickback",
   哑铃站姿推举: "overhead", 杠铃推举: "overhead", 器械推肩: "overhead",
-  哑铃前平举: "lateral", 阿诺德推举: "overhead",
+  哑铃前平举: "frontraise", 阿诺德推举: "overhead",
   哑铃侧平举: "lateral", 绳索侧平举: "lateral", 器械侧平举: "lateral",
-  面拉: "facepull", 反向飞鸟: "revfly", 绳索后束飞鸟: "revfly",
+  面拉: "facepull", 反向飞鸟: "revflymachine", 绳索后束飞鸟: "cablerearfly",
   杠铃弯举: "curl", 哑铃弯举: "curl", 锤式弯举: "curl",
-  绳索弯举: "curl", 牧师凳弯举: "curl",
-  绳索下压: "pushdown", 双杠臂屈伸: "dip", 过头臂屈伸: "pushdown",
-  杠铃法式臂屈伸: "pushdown", 器械臂屈伸: "pushdown",
-  站姿提踵: "calf", 坐姿提踵: "calf", 腿举机提踵: "calf",
-  绳索卷腹: "core", 卷腹: "core", 悬垂举腿: "core",
-  平板支撑: "core", 死虫式: "core",
-  哑铃耸肩: "shrug", 杠铃耸肩: "shrug", 哑铃腕弯举: "curl",
+  绳索弯举: "curl", 牧师凳弯举: "preacher",
+  绳索下压: "pushdown", 双杠臂屈伸: "dip", 过头臂屈伸: "overheadext",
+  杠铃法式臂屈伸: "frenchpress", 器械臂屈伸: "pushdown",
+  站姿提踵: "calf", 坐姿提踵: "seatedcalf", 腿举机提踵: "legpresscalf",
+  绳索卷腹: "cablecrunch", 卷腹: "core", 悬垂举腿: "legraise",
+  平板支撑: "plank", 死虫式: "deadbug",
+  哑铃耸肩: "shrug", 杠铃耸肩: "shrug", 哑铃腕弯举: "wristcurl",
   农夫行走: "carry",
-  下斜杠铃卧推: "press", 蝴蝶机夹胸: "fly", 上斜绳索夹胸: "cablefly",
+  下斜杠铃卧推: "press", 蝴蝶机夹胸: "pecdeck", 上斜绳索夹胸: "cablefly",
   跪姿俯卧撑: "pushup", 负重俯卧撑: "pushup",
-  对握高位下拉: "pulldown", 单臂绳索划船: "row", 器械划船: "row",
+  对握高位下拉: "pulldown", 单臂绳索划船: "row", 器械划船: "chestrow",
   反握杠铃划船: "row", 负重引体向上: "pullup",
   自重深蹲: "squat", 保加利亚分腿蹲: "squat", 杠铃颈前深蹲: "squat",
-  哥萨克深蹲: "squat", 倒蹬机: "legpress",
+  哥萨克深蹲: "cossack", 倒蹬机: "legpress",
   哑铃直腿硬拉: "hinge", 直腿硬拉: "hinge", 单腿罗马尼亚硬拉: "hinge",
-  北欧腿弯举: "legcurl",
-  蚌式开合: "abduction", 单腿臀桥: "glutebridge", 史密斯臀推: "hipthrust",
-  站姿绳索髋外展: "abduction", 单腿臀推: "hipthrust",
-  绳索前平举: "lateral", 坐姿哑铃推举: "overhead", 借力杠铃推举: "overhead",
+  北欧腿弯举: "nordic",
+  蚌式开合: "clamshell", 单腿臀桥: "glutebridge", 史密斯臀推: "hipthrust",
+  站姿绳索髋外展: "cableabduction", 单腿臀推: "hipthrust",
+  绳索前平举: "frontraise", 坐姿哑铃推举: "overhead", 借力杠铃推举: "overhead",
   单臂绳索侧平举: "lateral", 绳索交叉侧平举: "lateral",
   暂停哑铃侧平举: "lateral",
-  哑铃俯身飞鸟: "revfly", 单臂绳索后束飞鸟: "revfly",
+  哑铃俯身飞鸟: "revfly", 单臂绳索后束飞鸟: "cablerearfly",
   哑铃交替弯举: "curl", 靠墙杠铃弯举: "curl",
-  凳上臂屈伸: "dip", 绳索过头臂屈伸: "pushdown", 俯身哑铃臂屈伸: "pushdown",
+  凳上臂屈伸: "benchdip", 绳索过头臂屈伸: "overheadext", 俯身哑铃臂屈伸: "tricepkickback",
   单腿站姿提踵: "calf", 负重单腿提踵: "calf",
-  反向卷腹: "core", 俄罗斯转体: "core", 侧平板支撑: "core",
+  反向卷腹: "reversecrunch", 俄罗斯转体: "russiantwist", 侧平板支撑: "sideplank",
   绳索耸肩: "shrug", 暂停杠铃耸肩: "shrug",
-  握力器捏握: "carry", 杠铃卷腕: "curl", 负重农夫行走: "carry",
+  握力器捏握: "gripper", 杠铃卷腕: "wristcurl", 负重农夫行走: "carry",
 };
 
 export interface CatalogExercise {
@@ -326,8 +348,23 @@ export function relatedExercises(
     .map((n) => byName.get(n))
     .filter((x): x is CatalogExercise => !!x && x.name !== e.name);
   const altNames = new Set(alternatives.map((x) => x.name));
+  // 专属场景模式与原模式同族：进阶/退阶排序仍优先同族（如北欧→腿弯举）
+  const FAMILIES: MovementPattern[][] = [
+    ["nordic", "legcurl", "legcurlseated"],
+    ["core", "cablecrunch", "legraise", "plank", "deadbug", "reversecrunch", "russiantwist", "sideplank"],
+    ["row", "seatedrow", "chestrow"],
+    ["curl", "preacher", "wristcurl"],
+    ["pushdown", "overheadext", "frenchpress", "tricepkickback", "benchdip", "dip"],
+    ["lateral", "frontraise"], ["pulldown", "straightarm"],
+    ["abduction", "clamshell", "cableabduction"],
+    ["revfly", "revflymachine", "cablerearfly"],
+    ["calf", "seatedcalf", "legpresscalf"], ["squat", "cossack"],
+    ["fly", "pecdeck", "cablefly"], ["carry", "gripper"],
+  ];
+  const sameFamily = (x: CatalogExercise) => x.pattern === e.pattern
+    || FAMILIES.some((f) => f.includes(e.pattern) && f.includes(x.pattern));
   const rank = (x: CatalogExercise) => [
-    x.pattern === e.pattern ? 0 : 1,
+    sameFamily(x) ? 0 : 1,
     Math.abs(LEVEL_ORDER[x.level] - LEVEL_ORDER[e.level]),
     x.equipment === e.equipment ? 0 : 1,
     x.name,
@@ -363,6 +400,13 @@ const PULLEY_HEIGHT: Partial<Record<MovementPattern, string>> = {
   core: "滑轮调到最高位，跪姿抱绳在头侧",
   shrug: "滑轮调到最低位，双手握把垂在体侧",
   revfly: "滑轮调到与肩同高，单臂横向打开",
+  frontraise: "滑轮调到最低位，绳从腿间过向前抬",
+  straightarm: "滑轮调到最高位，退一步让绳索斜向下有张力",
+  cableabduction: "滑轮调到最低位，脚踝套环，扶架站稳",
+  cablecrunch: "滑轮调到最高位，跪姿抱绳在头侧",
+  overheadext: "滑轮调到最低位，背对滑轮绳过头顶",
+  cablerearfly: "滑轮调到与肩同高，双手交叉握对侧把手",
+  seatedrow: "滑轮调到与肚脐同高，坐稳后绳索水平",
 };
 
 /**

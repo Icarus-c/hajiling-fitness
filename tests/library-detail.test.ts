@@ -27,6 +27,34 @@ describe("动作库扩容到 100+", () => {
     }
   });
 
+  it("32 个曾错位动作各有专属场景模式（2026-12-31 补场景回归）", () => {
+    const want: Record<string, string> = {
+      哑铃前平举: "frontraise", 绳索前平举: "frontraise",
+      直臂下压: "straightarm", 北欧腿弯举: "nordic", 蚌式开合: "clamshell",
+      站姿绳索髋外展: "cableabduction", 绳索卷腹: "cablecrunch",
+      悬垂举腿: "legraise", 平板支撑: "plank", 死虫式: "deadbug",
+      反向卷腹: "reversecrunch", 俄罗斯转体: "russiantwist",
+      侧平板支撑: "sideplank", 握力器捏握: "gripper",
+      哑铃腕弯举: "wristcurl", 杠铃卷腕: "wristcurl",
+      过头臂屈伸: "overheadext", 绳索过头臂屈伸: "overheadext",
+      杠铃法式臂屈伸: "frenchpress", 俯身哑铃臂屈伸: "tricepkickback",
+      凳上臂屈伸: "benchdip", 反向飞鸟: "revflymachine",
+      绳索后束飞鸟: "cablerearfly", 单臂绳索后束飞鸟: "cablerearfly",
+      蝴蝶机夹胸: "pecdeck", 坐姿提踵: "seatedcalf",
+      腿举机提踵: "legpresscalf", 哥萨克深蹲: "cossack",
+      牧师凳弯举: "preacher", 坐姿绳索划船: "seatedrow",
+      胸托划船: "chestrow", 器械划船: "chestrow",
+    };
+    expect(Object.keys(want)).toHaveLength(32);
+    for (const [name, pat] of Object.entries(want)) {
+      expect(catalogByName(name)!.pattern, name).toBe(pat);
+    }
+    // 每个模式至少被一个动作使用（无死场景）
+    for (const pat of MOVEMENT_PATTERNS) {
+      expect(EXERCISE_CATALOG.some((e) => e.pattern === pat), pat).toBe(true);
+    }
+  });
+
   it("每行字段完整：肌群/器械/难度/要点/错误/替代/组次/起始重", () => {
     for (const e of EXERCISE_CATALOG) {
       expect(MUSCLE_BY_ID[e.muscle], e.name).toBeTruthy();
@@ -105,7 +133,7 @@ describe("替代 / 进阶 / 退阶推导", () => {
     const nordic = relatedExercises(catalogByName("北欧腿弯举")!);
     expect(nordic.harder).toEqual([]);
     expect(nordic.easier.length).toBeGreaterThan(0);
-    expect(nordic.easier[0].pattern).toBe("legcurl");
+    expect(["legcurl", "legcurlseated"]).toContain(nordic.easier[0].pattern);
   });
 
   it("全目录推导不变量：同肌群、最多 3 个、结果确定", () => {

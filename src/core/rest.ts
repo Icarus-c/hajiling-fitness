@@ -19,12 +19,12 @@ export interface RestAdvice {
 }
 
 const HEAVY_PATTERNS: ReadonlySet<MovementPattern> = new Set([
-  "squat", "hinge", "legpress",
+  "squat", "hinge", "legpress", "cossack",
 ]);
 
 const COMPOUND_PATTERNS: ReadonlySet<MovementPattern> = new Set([
   "press", "row", "pulldown", "overhead", "pushup", "pullup", "dip",
-  "hipthrust", "carry",
+  "hipthrust", "carry", "seatedrow", "chestrow", "benchdip",
 ]);
 
 const ISOLATION_KEYWORDS = [

@@ -64,7 +64,7 @@ describe("动作库目录", () => {
     expect(catalogByName("双杠臂屈伸")!.pattern).toBe("dip");
     expect(catalogByName("器械腿弯举")!.pattern).toBe("legcurl");
     expect(catalogByName("坐姿腿弯举")!.pattern).toBe("legcurlseated");
-    expect(catalogByName("反向飞鸟")!.pattern).toBe("revfly");
+    expect(catalogByName("反向飞鸟")!.pattern).toBe("revflymachine");
     expect(catalogByName("面拉")!.pattern).toBe("facepull");
     expect(catalogByName("山羊挺身")!.pattern).toBe("hyperext");
     expect(catalogByName("绳索夹胸")!.pattern).toBe("cablefly");

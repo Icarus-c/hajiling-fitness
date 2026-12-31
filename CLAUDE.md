@@ -53,7 +53,10 @@
 `seed.ts` 的 `APP_VERSION` / `APP_VERSION_CODE` 与 `package.json` 的
 `version` 须与之同步（`scripts/check.mjs` 把关，含 UI 硬编码旧版本扫描），
 apply 脚本自动读 `version.json` 注入 Android 工程，不手改脚本里的版本。
-流程与验收清单见 ARCHITECTURE「发版流程」。
+流程与验收清单见 ARCHITECTURE「发版流程」；**推前逐项过
+ARCHITECTURE「推版门槛清单台账」**（批准/版本同步/本地验证/推送内容/
+workflow 顺序/CI 确认/真机验收七道门槛，缺一不推；台账四态：
+已验/待验/暂缓/不做，记着≠做完）。
 推前删 `scripts/__pycache__`（.pyc 过不了 UTF-8 检查）。
 
 ## 协作方式
